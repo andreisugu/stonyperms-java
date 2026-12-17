@@ -20,7 +20,20 @@ jobs:
           distribution: temurin
           java-version: 25
       - run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
-      - run: ./gradlew test --no-daemon
+      - run: ./gradlew build --no-daemon
+      # The release workflows publish exactly what this step collects, and the collection
+      # fails when a module in settings.gradle.kts produced no jar - so a module that would
+      # ship nothing turns a pull request red instead of being noticed at tag time.
+      - name: Collect release assets
+        run: ./scripts/collect-release-assets.sh "$(tr -d '[:space:]' < VERSION)" dist
+      - uses: actions/upload-artifact@v4
+        # Nightly publishes on main; a pull request only needs the collection to pass.
+        if: github.event_name != 'pull_request'
+        with:
+          name: stonyperms-java-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
 
   # Java, Gate and Pumpkin release one version number. The script fetches the other two
   # VERSION files over HTTPS rather than checking those repositories out, so this job needs
@@ -32,3 +45,144 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/check-version.sh
+
+  # A rolling prerelease of every module jar, refreshed from every green `main` build.
+  # `needs` is the whole gate: this job starts only once the jars have been built and the
+  # version is in lockstep with the other two repositories, and it publishes the artifact
+  # that job uploaded instead of building again. The versioned `v*` release stays the
+  # production channel - see release.yml.
+  nightly:
+    name: Publish nightly release
+    needs: [build, version]
+    # Push or manual dispatch on main only. A pull request runs on refs/pull/<n>/merge, so it
+    # never matches this condition.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The workflow default is `contents: read`; publishing a release needs write and nothing
+    # else in this job does, so the override stays this narrow.
+    permissions:
+      contents: write
+    steps:
+      # The jars arrive from the `build` job, but the scripts that describe them and the
+      # VERSION they were named after live in the repository.
+      - uses: actions/checkout@v7
+
+      - name: Download the jars the build produced
+        uses: actions/download-artifact@v4
+        with:
+          name: stonyperms-java-dist
+          path: artifacts
+
+      - name: Check the hand-off
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c SHA256SUMS)
+          compgen -G 'artifacts/*.jar' >/dev/null || {
+            echo "::error::the artifact carries no jars"
+            exit 1
+          }
+          ls -l artifacts
+
+      - name: Write release body
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/write-release-body.sh nightly "$(tr -d '[:space:]' < VERSION)" artifacts/SHA256SUMS body.md
+
+      - name: Publish nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: nightly
+          TITLE: StonyPerms Java nightly
+        run: |
+          set -euo pipefail
+
+          assets=(artifacts/*.jar artifacts/SHA256SUMS)
+
+          # Idempotent by construction: the first green `main` build creates the rolling
+          # release, every later one moves the tag to the new commit, replaces its assets
+          # (`--clobber`) and rewrites the body. A re-run therefore never trips over the
+          # existing tag or release, and a re-run of the same commit moves the tag onto the
+          # commit it is already on. `--prerelease --latest=false` keeps the release out of
+          # the "Latest release" slot, which the versioned `v*` workflow owns.
+          #
+          # Any failing `gh release view` used to be read as "no release yet", which turned an
+          # unrelated failure (a bad token, a network error) into a confusing error from
+          # `create`. Only "not found" means absent; anything else is reported as itself.
+          release_exists=true
+          if ! view_error=$(gh release view "$TAG" 2>&1 >/dev/null); then
+            case "$view_error" in
+              *"release not found"* | *"Not Found"*) release_exists=false ;;
+              *)
+                echo "::error::gh release view $TAG failed: $view_error"
+                exit 1
+                ;;
+            esac
+          fi
+
+          if [[ "$release_exists" == true ]]; then
+            # The tag has to name the commit being published, and only the ref can do that:
+            # the API documents a release's `target_commitish` as "unused if the Git tag
+            # already exists", so `--target` alone rewrites the body and leaves the tag on the
+            # first commit ever published. The ref is a Git object, so it moves through the
+            # refs API instead.
+            #
+            # The current value is read first, so a re-run of the same commit is a no-op on
+            # this path instead of depending on how the API treats an update to the sha the
+            # ref already holds.
+            if ! tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha' 2>&1); then
+              case "$tag_sha" in
+                *"Not Found"*)
+                  # A release whose tag is gone is not a state this job creates, and
+                  # recreating the tag would republish a release nobody asked for. Only "not
+                  # found" is read as absent; anything else is itself.
+                  echo "::error::release $TAG exists but refs/tags/$TAG does not; delete the release and let the next green build recreate both"
+                  exit 1
+                  ;;
+                *)
+                  echo "::error::reading refs/tags/$TAG failed: $tag_sha"
+                  exit 1
+                  ;;
+              esac
+            fi
+
+            if [[ "$tag_sha" == "$GITHUB_SHA" ]]; then
+              echo "refs/tags/$TAG is already at $GITHUB_SHA"
+            else
+              echo "moving refs/tags/$TAG from $tag_sha to $GITHUB_SHA"
+              # force=true: moving a tag is not a fast-forward, and the API answers a
+              # non-fast-forward update to a ref with 422 when force is not set.
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+                -f sha="$GITHUB_SHA" \
+                -F force=true \
+                --jq '.object.sha'
+            fi
+
+            # Assert the move took effect rather than trusting the call: the tag naming this
+            # commit is the whole point of the step, and reading the ref back is what would
+            # have caught it staying on the first publish.
+            published_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+            if [[ "$published_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::refs/tags/$TAG is at $published_sha, expected $GITHUB_SHA"
+              exit 1
+            fi
+            echo "refs/tags/$TAG verified at $published_sha"
+
+            # Assets before the body: if an upload fails, the body still describes the bytes
+            # that are actually attached.
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            # --target after the move above, so the release metadata names the same commit the
+            # ref now does instead of disagreeing with it.
+            gh release edit "$TAG" --title "$TITLE" --notes-file body.md --prerelease --latest=false \
+              --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file body.md \
+              --prerelease \
+              --latest=false
+          fi
+
+          gh release view "$TAG" --json tagName,isPrerelease,targetCommitish,url,assets \
+            --jq '"\(.tagName) prerelease=\(.isPrerelease) target=\(.targetCommitish) url=\(.url) assets=\([.assets[].name] | sort | join(\",\"))"'

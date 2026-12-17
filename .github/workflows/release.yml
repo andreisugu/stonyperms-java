@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to rebuild (for example v0.1.0)'
+        description: 'Existing tag to rebuild (for example v0.4.0)'
         required: true
         type: string
 
@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   release:
+    name: Publish module jars
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -55,25 +56,34 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Build and test
-        run: ./gradlew clean build -PreleaseVersion="$VERSION" --no-daemon --stacktrace
-
-      - name: Collect release assets
+      # The tag names the release; VERSION names what every build here carries. The lockstep
+      # `version` job in ci.yml is what holds the three repositories together, so a tagged
+      # build that disagrees with the file is reported rather than silently renamed.
+      - name: Check tag against VERSION
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          paper="paper/build/libs/stonyperms-java-paper-${VERSION}.jar"
-          fabric="fabric/build/libs/stonyperms-java-fabric-${VERSION}.jar"
-          test -f "$paper"
-          test -f "$fabric"
-          cp "$paper" "$fabric" dist/
-          if compgen -G 'dist/*SNAPSHOT*' >/dev/null; then
-            echo "::error::SNAPSHOT artifact in release assets"
-            exit 1
+          file_version=$(tr -d '[:space:]' < VERSION)
+          if [[ "$file_version" != "$VERSION" ]]; then
+            echo "::warning::tag $TAG does not match the VERSION file's '$file_version'"
           fi
-          (cd dist && sha256sum -- *.jar | sort -k2 > SHA256SUMS)
-          cat dist/SHA256SUMS
+
+      - name: Verify spec checksums
+        run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
+
+      - name: Build and test
+        run: ./gradlew clean build -PreleaseVersion="$VERSION" --no-daemon --stacktrace
+
+      # The module list is the build's, not this workflow's: a platform module added to
+      # settings.gradle.kts shows up here without an edit, and one that produced no jar stops
+      # the release instead of shipping without it.
+      - name: Collect release assets
+        run: ./scripts/collect-release-assets.sh "$VERSION" dist
+
+      - name: Write release body
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md
 
       - name: Create GitHub Release
         env:
@@ -81,10 +91,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.jar dist/SHA256SUMS --clobber
-          else
-            gh release create "$TAG" dist/*.jar dist/SHA256SUMS \
-              --title "StonyPerms Java $TAG" \
-              --generate-notes
+
+          compgen -G 'dist/*.jar' >/dev/null || {
+            echo "::error::no jars to publish in dist"
+            exit 1
+          }
+          assets=(dist/*.jar dist/SHA256SUMS)
+          title="StonyPerms Java $TAG"
+
+          # A failing `gh release view` is not the same answer as an absent release: reading an
+          # expired token, a wrong repository or a network error as "nothing published yet"
+          # turned an unrelated failure into a confusing error from `create`.
+          release_exists=true
+          if ! view_error=$(gh release view "$TAG" 2>&1 >/dev/null); then
+            case "$view_error" in
+              *"release not found"* | *"Not Found"*) release_exists=false ;;
+              *)
+                echo "::error::gh release view $TAG failed: $view_error"
+                exit 1
+                ;;
+            esac
           fi
+
+          if [[ "$release_exists" == true ]]; then
+            # Re-running a tag replaces the assets and rewrites the body instead of failing on
+            # the release the previous run published. `--latest` is left alone: the versioned
+            # channel owns that slot, and a re-run must not move it anywhere.
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --title "$title" --notes-file body.md
+          else
+            gh release create "$TAG" "${assets[@]}" --title "$title" --notes-file body.md
+          fi
+
+          gh release view "$TAG" --json tagName,isPrerelease,targetCommitish,url,assets \
+            --jq '"\(.tagName) prerelease=\(.isPrerelease) target=\(.targetCommitish) url=\(.url) assets=\([.assets[].name] | sort | join(\",\"))"'

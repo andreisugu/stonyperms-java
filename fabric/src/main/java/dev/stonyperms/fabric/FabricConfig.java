@@ -88,7 +88,7 @@ public record FabricConfig(
                 "defaultGroup": "default",
                 "primaryGroupCalculation": "stored",
                 "auditLog": true,
-                "webBaseUrl": "https://andreisugu.github.io/gate-stonyperms",
+                "webBaseUrl": "https://stonyperms.192015145.xyz",
                 "expiryCleanupSeconds": 60,
                 "stack": {
                   "prefixEnabled": false,

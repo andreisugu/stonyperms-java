@@ -11,6 +11,7 @@
   <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
+  <a href="https://stonyperms.192015145.xyz/"><img src="https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f" alt="StonyPermsWeb" /></a>
   <img src="https://img.shields.io/badge/Platform-Paper_%26_Fabric_26.4-7c3aed?style=flat-square" alt="Paper & Fabric 26.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
   <a href="https://discord.gg/hMpK3QpXKn"><img src="https://img.shields.io/badge/Discord-Join_the_Suite-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
@@ -52,7 +53,7 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 - **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
 - **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
 - **Core (`core`):**
-  - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/).
+  - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://stonyperms.192015145.xyz/).
   - Dual persistence (`JsonLocalStorage` + `HikariCP 7.1.0` pooled `SqlLocalStorage`) conforming strictly to the canonical Go↔Java conformance spec (`core/src/test/resources/spec/`).
   - JDK-only HTTP client (`StonyPermsClient`), SSE subscriber (`StonyPermsEventStream`), revision/ETag-aware `SnapshotCache`, and `StonyPermsAPI`.
 
@@ -203,7 +204,7 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 - **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`.
 - **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/stonyperms` and `/sp` without requiring proxy-style bridge nodes.
 
-> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/) with clickable Adventure URLs in chat.
+> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat.
 
 ---
 

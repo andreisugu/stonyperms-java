@@ -16,7 +16,7 @@ public record StandaloneConfig(
         String webBaseUrl,
         long expiryCleanupSeconds) {
 
-    public static final String DEFAULT_WEB_URL = "https://andreisugu.github.io/gate-stonyperms";
+    public static final String DEFAULT_WEB_URL = "https://stonyperms.192015145.xyz";
 
     public record StackConfig(
             boolean prefixEnabled,

@@ -47,7 +47,7 @@ standalone:
   # Primary group calculation: "stored", "parents-by-weight", or "all-parents-by-weight".
   primary-group-calculation: "stored"
   audit-log: true
-  web-base-url: "https://andreisugu.github.io/gate-stonyperms"
+  web-base-url: "https://stonyperms.192015145.xyz"
   expiry-cleanup-seconds: 60
   stack:
     prefix:

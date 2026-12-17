@@ -1,4 +1,10 @@
-val releaseVersion = providers.gradleProperty("releaseVersion").getOrElse("0.2.0-SNAPSHOT")
+// The version comes from VERSION at the repository root: one number shared with
+// gate-stonyperms and stonyperms-pumpkin, so a jar is named after the version the other two
+// release. release.yml still passes -PreleaseVersion to name a tagged build after its tag.
+// See docs/versioning.md.
+val releaseVersion = providers.gradleProperty("releaseVersion")
+    .orElse(providers.fileContents(layout.projectDirectory.file("VERSION")).asText.map { it.trim() })
+    .get()
 
 allprojects {
     group = "dev.stonyperms"

@@ -128,8 +128,8 @@ Gate + gate-stonyperms (single source of truth)
 
 ### Releases & Downloads
 Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-fabric-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases):
-- **Paper:** Drop `stonyperms-java-paper-0.2.0.jar` into `plugins/`.
-- **Fabric:** Drop `stonyperms-java-fabric-0.2.0.jar` into `mods/` alongside Fabric Loader `>=0.20.0`, Fabric API, and `fabric-permissions-api`.
+- **Paper:** Drop `stonyperms-java-paper-0.4.0.jar` into `plugins/`.
+- **Fabric:** Drop `stonyperms-java-fabric-0.4.0.jar` into `mods/` alongside Fabric Loader `>=0.20.0`, Fabric API, and `fabric-permissions-api`.
 
 ### Connecting to Gate (`mode: "bridge"`)
 1. On the Gate host, enable the read API (and optionally the write tier with a **distinct** token file):
@@ -221,13 +221,13 @@ Requires JDK 25+ and network access to Maven Central, PaperMC, and Fabric.
 
 ```bash
 ./gradlew clean build check
-# Release jars without -SNAPSHOT suffix:
-./gradlew clean build -PreleaseVersion=0.2.0
+# The version comes from VERSION; override it to name a build after something else:
+./gradlew clean build -PreleaseVersion=0.5.0
 ```
 
 Outputs:
-- `paper/build/libs/stonyperms-java-paper-0.2.0.jar`
-- `fabric/build/libs/stonyperms-java-fabric-0.2.0.jar`
+- `paper/build/libs/stonyperms-java-paper-0.4.0.jar`
+- `fabric/build/libs/stonyperms-java-fabric-0.4.0.jar`
 
 ---
 
@@ -240,6 +240,7 @@ Outputs:
 - [`docs/security.md`](docs/security.md)
 - [`docs/limitations.md`](docs/limitations.md)
 - [`docs/rollout.md`](docs/rollout.md)
+- [`docs/versioning.md`](docs/versioning.md)
 
 ---
 

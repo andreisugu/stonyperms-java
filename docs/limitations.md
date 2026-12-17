@@ -1,6 +1,6 @@
 # Limitations & Operational Boundaries (v0.2)
 
-These are deliberate design boundaries in `stonyperms-java` `0.2.0` and `gate-stonyperms`.
+These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `gate-stonyperms`.
 
 ## Paper: no arbitrary on-demand permission hook
 

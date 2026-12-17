@@ -21,3 +21,14 @@ jobs:
           java-version: 25
       - run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
       - run: ./gradlew test --no-daemon
+
+  # Java, Gate and Pumpkin release one version number. The script fetches the other two
+  # VERSION files over HTTPS rather than checking those repositories out, so this job needs
+  # no sibling checkout and no JDK - only curl, which the runner image carries. It can only
+  # pass once all three bumps are on main; run `scripts/check-version.sh --local` before
+  # that. See docs/versioning.md.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./scripts/check-version.sh

@@ -72,7 +72,7 @@ jobs:
             echo "::error::SNAPSHOT artifact in release assets"
             exit 1
           fi
-          (cd dist && sha256sum *.jar | sort -k2 > SHA256SUMS)
+          (cd dist && sha256sum -- *.jar | sort -k2 > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Create GitHub Release

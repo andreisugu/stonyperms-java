@@ -37,7 +37,7 @@ public final class StonyPermsPlaceholderExpansion extends PlaceholderExpansion {
             Function<Player, Map<String, String>> playerContexts,
             Map<String, String> defaultContexts) {
         this.api = Objects.requireNonNull(api, "api");
-        this.version = version == null ? "0.2.0" : version;
+        this.version = version == null ? "unknown" : version;
         this.requiredPlugin = requiredPlugin;
         this.playerContexts = Objects.requireNonNull(playerContexts, "playerContexts");
         this.defaultContexts = defaultContexts == null ? Map.of() : Map.copyOf(defaultContexts);

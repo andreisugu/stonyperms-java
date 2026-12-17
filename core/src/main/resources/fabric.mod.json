@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "stonyperms-bridge-core",
+  "id": "stonyperms-core",
   "version": "${version}",
-  "name": "StonyPerms Bridge Core",
+  "name": "StonyPerms Java Core",
   "description": "Platform-neutral StonyPerms HTTP client and snapshot evaluator.",
   "environment": "*",
   "depends": {}

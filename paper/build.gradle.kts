@@ -4,7 +4,7 @@ plugins {
 }
 
 base {
-    archivesName.set("stonyperms-bridge-paper")
+    archivesName.set("stonyperms-java-paper")
 }
 
 java {

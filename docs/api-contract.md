@@ -1,6 +1,6 @@
 # API contract used by the bridge (v0.2 / Schema v1)
 
-The authoritative specification lives in [`gate-stonyperms/docs/http-api.md`](https://github.com/andreisugu/gate-stonyperms/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-bridge` (`0.2.0`) relies on.
+The authoritative specification lives in [`gate-stonyperms/docs/http-api.md`](https://github.com/andreisugu/gate-stonyperms/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-java` (`0.2.0`) relies on.
 
 ## Base URL, Authentication & Scope Tiers
 
@@ -8,8 +8,8 @@ The authoritative specification lives in [`gate-stonyperms/docs/http-api.md`](ht
 - Every `/v1/*` request sends `Authorization: Bearer <token>`.
 - `GET /healthz` is unauthenticated and returns `{"status":"ok"}`.
 - **Two token tiers:**
-  - **Read token** (`STONYPERMS_BRIDGE_TOKEN`, `api.token`, or `api.token-file` / `tokenFile`): required on startup (`>= 16` chars). Used for SSE, player/group/user/track reads, and `/v1/check`.
-  - **Write token** (`STONYPERMS_BRIDGE_WRITE_TOKEN`, `api.write-token` / `writeToken`, or `api.write-token-file` / `writeTokenFile`): required only when `write.enabled = true` (`false` by default). Used exclusively for mutations, `GET /v1/logs`, and `POST /v1/reload`.
+  - **Read token** (`STONYPERMS_TOKEN`, `api.token`, or `api.token-file` / `tokenFile`): required on startup (`>= 16` chars). Used for SSE, player/group/user/track reads, and `/v1/check`.
+  - **Write token** (`STONYPERMS_WRITE_TOKEN`, `api.write-token` / `writeToken`, or `api.write-token-file` / `writeTokenFile`): required only when `write.enabled = true` (`false` by default). Used exclusively for mutations, `GET /v1/logs`, and `POST /v1/reload`.
 - Both Paper and Fabric resolve token files as a **single trimmed string** (`Files.readString(path).trim()`). Do not copy a multi-line proxy rotation file verbatim to a bridge backend.
 
 ## Read & Event Endpoints Used

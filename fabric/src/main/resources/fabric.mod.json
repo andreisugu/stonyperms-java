@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "stonyperms-bridge",
+  "id": "stonyperms",
   "version": "${version}",
-  "name": "StonyPerms Bridge",
+  "name": "StonyPerms Java",
   "description": "Applies StonyPerms permissions (Gate bridge or standalone) to Fabric via fabric-permissions-api.",
   "authors": [
     "andreisugu"
@@ -11,7 +11,7 @@
   "environment": "server",
   "entrypoints": {
     "main": [
-      "dev.stonyperms.bridge.fabric.StonyPermsBridgeMod"
+      "dev.stonyperms.fabric.StonyPermsFabricMod"
     ]
   },
   "depends": {

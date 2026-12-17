@@ -1,6 +1,6 @@
 # Limitations & Operational Boundaries (v0.2)
 
-These are deliberate design boundaries in `stonyperms-bridge` `0.2.0` and `gate-stonyperms`.
+These are deliberate design boundaries in `stonyperms-java` `0.2.0` and `gate-stonyperms`.
 
 ## Paper: no arbitrary on-demand permission hook
 
@@ -22,7 +22,7 @@ Wildcards are expanded against that declared universe:
 
 ## Single-line bridge token files
 
-`gate-stonyperms` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper (`PaperBridgeConfig`) and Fabric (`FabricBridgeConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper or Fabric host.
+`gate-stonyperms` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper (`PaperConfig`) and Fabric (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper or Fabric host.
 
 ## Write path & idempotency boundaries
 
@@ -33,7 +33,7 @@ Wildcards are expanded against that declared universe:
 
 ## Contexts
 
-- Adapters automatically attach `server` (when `server-name` / `serverName` is non-empty) and `world`. Plugins or external callers needing custom context keys (region, gamemode, etc.) must pass them explicitly to `StonyPermsBridgeAPI` / `POST /v1/check` / HTTP endpoints.
+- Adapters automatically attach `server` (when `server-name` / `serverName` is non-empty) and `world`. Plugins or external callers needing custom context keys (region, gamemode, etc.) must pass them explicitly to `StonyPermsAPI` / `POST /v1/check` / HTTP endpoints.
 - During a world-change refresh, the prior world's snapshot briefly serves until the async fetch returns.
 
 ## Expiry boundaries & SSE propagation

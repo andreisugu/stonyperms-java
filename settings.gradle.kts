@@ -15,6 +15,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "stonyperms-bridge"
+rootProject.name = "stonyperms-java"
 
 include("core", "paper", "fabric")

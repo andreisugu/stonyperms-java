@@ -44,15 +44,15 @@ the public internet.
 
 ## 2. Paper
 
-1. Drop `stonyperms-bridge-paper-0.1.0-SNAPSHOT.jar` into `plugins/`.
-2. Start once to create `plugins/StonyPermsBridge/config.yml`, then stop.
+1. Drop `stonyperms-java-paper-0.1.0-SNAPSHOT.jar` into `plugins/`.
+2. Start once to create `plugins/StonyPerms/config.yml`, then stop.
 3. Configure:
 
    ```yaml
    api:
      url: "http://127.0.0.1:8737"
      token: ""
-     token-file: "token"        # relative to plugins/StonyPermsBridge/
+     token-file: "token"        # relative to plugins/StonyPerms/
      connect-timeout-ms: 1500
      request-timeout-ms: 2500
 
@@ -65,11 +65,11 @@ the public internet.
    debug: false
    ```
 
-4. Put the token in `plugins/StonyPermsBridge/token` with mode `600`, or set
-   `STONYPERMS_BRIDGE_TOKEN` in the service environment.
+4. Put the token in `plugins/StonyPerms/token` with mode `600`, or set
+   `STONYPERMS_TOKEN` in the service environment.
 
    ```bash
-   install -m 600 /path/to/copied/token plugins/StonyPermsBridge/token
+   install -m 600 /path/to/copied/token plugins/StonyPerms/token
    ```
 
 5. Restart Paper and check:
@@ -102,9 +102,9 @@ Requirements on the Fabric server:
 - Fabric API 0.166.x+26.3
 - `fabric-permissions-api` 0.7.0+ (`fabric-permissions-api-v0`)
 
-1. Drop `stonyperms-bridge-fabric-0.1.0-SNAPSHOT.jar`,
+1. Drop `stonyperms-java-fabric-0.1.0-SNAPSHOT.jar`,
    `fabric-api-*.jar`, and `fabric-permissions-api-*.jar` into `mods/`.
-2. Start once to create `config/stonyperms-bridge.json`, then stop.
+2. Start once to create `config/stonyperms.json`, then stop.
 3. Configure:
 
    ```json
@@ -126,7 +126,7 @@ Requirements on the Fabric server:
    ```
 
 4. Put the token in `config/token` (relative to the Fabric config directory)
-   with mode `600`, or set `STONYPERMS_BRIDGE_TOKEN`.
+   with mode `600`, or set `STONYPERMS_TOKEN`.
 5. Restart and check `/spb status` in the server console or as an op.
 
 ### Fabric behavior
@@ -143,7 +143,38 @@ Requirements on the Fabric server:
   permissions mod) expecting deterministic ordering: the first non-`DEFAULT`
   listener wins. Run the bridge as the only provider.
 
-## 4. Common checks
+## 4. Upgrading from StonyPermsBridge
+
+The project was renamed to StonyPerms Java, which moved the Paper plugin name
+and the Fabric mod id and therefore the config locations. The upgrade happens
+by itself on first start:
+
+| Platform | Old location | New location |
+| --- | --- | --- |
+| Paper | `plugins/StonyPermsBridge/` | `plugins/StonyPerms/` |
+| Fabric | `config/stonyperms-bridge.json` | `config/stonyperms.json` |
+
+- If only the old location exists it is moved, and the log names both paths.
+- If only the new location exists nothing happens.
+- If **both** exist the plugin logs a warning and leaves both untouched: nothing
+  is merged automatically. Copy what you still need from the old location into
+  the new one, then delete the old one.
+- The move happens before any default config is written, and it never repeats
+  once the old location is gone.
+
+Updated env var names, if you set them in a service unit:
+
+| Before | After |
+| --- | --- |
+| `STONYPERMS_BRIDGE_TOKEN` | `STONYPERMS_TOKEN` |
+| `STONYPERMS_BRIDGE_WRITE_TOKEN` | `STONYPERMS_WRITE_TOKEN` |
+| `STONYPERMS_BRIDGE_DB_PASSWORD` | `STONYPERMS_DB_PASSWORD` |
+
+Permission nodes lost the `bridge` segment as well: `stonyperms.bridge.admin`
+and `stonyperms.bridge.write` are now `stonyperms.admin` and
+`stonyperms.write`. Update any LuckPerms grants that name the old nodes.
+
+## 5. Common checks
 
 ```bash
 # proxy truth
@@ -166,7 +197,7 @@ If `/spb status` shows a last error, check in this order:
 5. For Paper, is the node declared by a plugin or present literally in the
    snapshot?
 
-## 5. Ports and network
+## 6. Ports and network
 
 | From | To | Port | Notes |
 | --- | --- | --- | --- |

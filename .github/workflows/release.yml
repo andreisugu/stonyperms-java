@@ -63,8 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          paper="paper/build/libs/stonyperms-bridge-paper-${VERSION}.jar"
-          fabric="fabric/build/libs/stonyperms-bridge-fabric-${VERSION}.jar"
+          paper="paper/build/libs/stonyperms-java-paper-${VERSION}.jar"
+          fabric="fabric/build/libs/stonyperms-java-fabric-${VERSION}.jar"
           test -f "$paper"
           test -f "$fabric"
           cp "$paper" "$fabric" dist/
@@ -85,6 +85,6 @@ jobs:
             gh release upload "$TAG" dist/*.jar dist/SHA256SUMS --clobber
           else
             gh release create "$TAG" dist/*.jar dist/SHA256SUMS \
-              --title "StonyPerms Bridge $TAG" \
+              --title "StonyPerms Java $TAG" \
               --generate-notes
           fi

@@ -1,6 +1,6 @@
 # Chaonius Integrations & Developer API (v0.2)
 
-This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `gate-stonyperms` + `stonyperms-bridge` v0.2.
+This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `gate-stonyperms` + `stonyperms-java` v0.2.
 
 ---
 
@@ -8,12 +8,12 @@ This guide covers verified production patterns for integrating Chaonius plugins,
 
 The Purpur 26.3 lobby (`cec14d00`) runs `paynow-bukkit-modern-1.0.7.jar` linked as `ChaoniusNetwork` (`627832377363660800`). Because PayNow dispatches console commands directly on the Purpur host while StonyPerms lives on Gate, use **least-privilege write delegation**:
 
-- **Purpur lobby (trusted fulfillment node only):** set `write.enabled: true`, `write.default-actor: "paynow-lobby"` (or custom actor), and provision a **single-line `0600`** `plugins/StonyPermsBridge/write.token` (or `STONYPERMS_BRIDGE_WRITE_TOKEN`) matching Gate's `api_write_token_file`.
+- **Purpur lobby (trusted fulfillment node only):** set `write.enabled: true`, `write.default-actor: "paynow-lobby"` (or custom actor), and provision a **single-line `0600`** `plugins/StonyPerms/write.token` (or `STONYPERMS_WRITE_TOKEN`) matching Gate's `api_write_token_file`.
 - **Survival & Creative Fabric backends:** keep `write.enabled: false` with **no write token** on disk, and keep `sse.enabled: true`. When PayNow runs a grant on the Purpur lobby, Gate bumps revision and pushes `user_updated` over SSE so Survival and Creative refresh within milliseconds.
 
 ### Recommended PayNow Console Commands (`/spb`)
 
-PayNow executes console commands asynchronously without requiring the target player to have a pre-existing Gate record (`BridgeCommandHandler` runs `withOnlineAutoEnsure` if an online player is not yet stored):
+PayNow executes console commands asynchronously without requiring the target player to have a pre-existing Gate record (`CommandHandler` runs `withOnlineAutoEnsure` if an online player is not yet stored):
 
 ```text
 # Grant VIP for 30 days (idempotent stacking on renewals via accumulate)
@@ -98,7 +98,7 @@ External delivery services (`chaonius-store-agent.service` on `freeVM` at `127.0
 
 ---
 
-## 3. Plugin & Mod Developer API (`StonyPermsBridgeAPI`)
+## 3. Plugin & Mod Developer API (`StonyPermsAPI`)
 
 All synchronous cache accessors are safe on the main server thread. Authoritative reads and cross-server writes return `CompletableFuture` executed on the bridge I/O executor. Write methods fail closed (`CompletableFuture.failedFuture` / `isWriteEnabled() == false`) unless `write.enabled = true`.
 
@@ -106,9 +106,9 @@ All synchronous cache accessors are safe on the main server thread. Authoritativ
 
 ```java
 // Lookup via Bukkit ServicesManager or plugin accessor
-Optional<StonyPermsBridgeAPI> apiOpt = StonyPermsBridgePlugin.getApi();
-RegisteredServiceProvider<StonyPermsBridgeAPI> rsp =
-        Bukkit.getServicesManager().getRegistration(StonyPermsBridgeAPI.class);
+Optional<StonyPermsAPI> apiOpt = StonyPermsPlugin.getApi();
+RegisteredServiceProvider<StonyPermsAPI> rsp =
+        Bukkit.getServicesManager().getRegistration(StonyPermsAPI.class);
 
 // Listen on main server thread when a player's applied snapshot updates
 @EventHandler
@@ -123,7 +123,7 @@ public void onStonyPermsUpdate(StonyPermsUserUpdateEvent event) {
 
 ```java
 // Lookup via mod accessor
-StonyPermsBridgeAPI api = StonyPermsBridgeMod.api();
+StonyPermsAPI api = StonyPermsFabricMod.api();
 
 // Register Fabric events (USER_UPDATED fires on server thread when running)
 StonyPermsEvents.USER_UPDATED.register((uuid, snapshot, previousRevision) -> {
@@ -135,12 +135,12 @@ StonyPermsEvents.CHANGE_RECEIVED.register(changeEvent -> {
 });
 ```
 
-Core reactive subscriptions are also available directly on `StonyPermsBridgeAPI` returning `AutoCloseable` handles:
+Core reactive subscriptions are also available directly on `StonyPermsAPI` returning `AutoCloseable` handles:
 
 - `api.onUserUpdated((uuid, snapshot) -> ...)`
 - `api.onChangeEvent(event -> ...)`
 
-### Key `StonyPermsBridgeAPI` Methods
+### Key `StonyPermsAPI` Methods
 
 - **Non-blocking cache reads:** `getCachedSnapshot(uuid, contexts)`, `checkCached(uuid, perm, contexts)`, `getPrimaryGroup(uuid, contexts)`, `getGroups(uuid, contexts)`, `inGroup(uuid, group, contexts)`, `getPrefix(uuid, contexts)`, `getSuffix(uuid, contexts)`, `getMeta(uuid, key, contexts)`, `getAllMeta(uuid, contexts)`.
 - **Async authoritative reads:** `fetchSnapshot`, `fetchSnapshotsBatch`, `listUsers`, `resolveUser`, `fetchUserRecord`, `fetchAllGroups`, `fetchGroup`, `fetchGroupMembers`, `fetchTracks`, `fetchTrack`, `checkAuthoritative`, `fetchHealth`.

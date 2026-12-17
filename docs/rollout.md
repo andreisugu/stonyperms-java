@@ -4,7 +4,7 @@ No live changes are part of the PRs. This is the staged path for the owner.
 
 ## Phase 0 — review only
 
-- Review `gate-stonyperms#1` (API) and `stonyperms-bridge#1` (adapters).
+- Review `gate-stonyperms#1` (API) and `stonyperms-java#1` (adapters).
 - Confirm the API contract and the resolver ordering against existing
   `/sp check` behavior on a staging Gate.
 - Confirm no secrets are committed.

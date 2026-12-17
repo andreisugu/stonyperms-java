@@ -8,7 +8,7 @@ val loaderVersion = "0.20.1"
 val fabricApiVersion = "0.166.2+26.3"
 
 base {
-    archivesName.set("stonyperms-bridge-fabric")
+    archivesName.set("stonyperms-java-fabric")
 }
 
 dependencies {

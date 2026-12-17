@@ -1,12 +1,12 @@
 <div align="center">
 
-# 🌉 StonyPerms Bridge
+# 🔐 StonyPerms Java
 
 **Dual-mode permissions manager & Paper/Fabric adapter for Minecraft 26.3 — run synced with Gate via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 
 <p>
-  <a href="https://github.com/andreisugu/stonyperms-bridge/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-bridge/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/andreisugu/stonyperms-bridge/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-bridge?style=flat-square&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
   <img src="https://img.shields.io/badge/Platform-Paper_%26_Fabric_26.3-7c3aed?style=flat-square" alt="Paper & Fabric 26.3" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
@@ -32,7 +32,7 @@
 
 ## 🔀 Two Operating Modes
 
-Choose per backend whether `stonyperms-bridge` mirrors [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) over HTTP + SSE or runs standalone directly inside Paper / Fabric:
+Choose per backend whether `stonyperms-java` mirrors [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) over HTTP + SSE or runs standalone directly inside Paper / Fabric:
 
 | Aspect | `mode: "bridge"` *(default)* | `mode: "standalone"` |
 | :--- | :--- | :--- |
@@ -46,12 +46,12 @@ Choose per backend whether `stonyperms-bridge` mirrors [`gate-stonyperms`](https
 
 ## ✨ Highlights
 
-- **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsBridgeAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
-- **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsBridgeMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
+- **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
+- **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
 - **Core (`core`):**
   - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/).
   - Dual persistence (`JsonLocalStorage` + `HikariCP 7.1.0` pooled `SqlLocalStorage`) conforming strictly to the canonical Go↔Java conformance spec (`core/src/test/resources/spec/`).
-  - JDK-only HTTP client (`StonyPermsClient`), SSE subscriber (`StonyPermsEventStream`), revision/ETag-aware `SnapshotCache`, and `StonyPermsBridgeAPI`.
+  - JDK-only HTTP client (`StonyPermsClient`), SSE subscriber (`StonyPermsEventStream`), revision/ETag-aware `SnapshotCache`, and `StonyPermsAPI`.
 
 ---
 
@@ -68,12 +68,12 @@ Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled**
 
 ### Credential Resolution Order
 In `standalone` SQL mode, passwords resolve in priority order:
-1. `STONYPERMS_BRIDGE_DB_PASSWORD` environment variable
+1. `STONYPERMS_DB_PASSWORD` environment variable
 2. `STONYPERMS_DB_PASSWORD` environment variable
 3. Inline `database.password`
 4. `database.password-file` (Paper) / `database.passwordFile` (Fabric), trimmed of trailing CR/LF
 
-**Paper (`plugins/StonyPermsBridge/config.yml`):**
+**Paper (`plugins/StonyPerms/config.yml`):**
 ```yaml
 mode: "standalone"
 standalone:
@@ -93,7 +93,7 @@ standalone:
   primary-group-calculation: "stored"
 ```
 
-**Fabric (`config/stonyperms-bridge.json`):**
+**Fabric (`config/stonyperms.json`):**
 ```json
 {
   "mode": "standalone",
@@ -123,13 +123,13 @@ Gate + gate-stonyperms (single source of truth)
         │  Bearer HTTP/JSON + GET /v1/events SSE (read tier)
         │  Opt-in write tier (write.enabled: false by default)
         ├──────────────► Paper plugin ──► PermissionAttachment / Vault / PAPI / ServicesManager
-        └──────────────► Fabric mod  ──► fabric-permissions-api / StonyPermsBridgeMod.api()
+        └──────────────► Fabric mod  ──► fabric-permissions-api / StonyPermsFabricMod.api()
 ```
 
 ### Releases & Downloads
-Download release jars (`stonyperms-bridge-paper-<version>.jar`, `stonyperms-bridge-fabric-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-bridge/releases):
-- **Paper:** Drop `stonyperms-bridge-paper-0.2.0.jar` into `plugins/`.
-- **Fabric:** Drop `stonyperms-bridge-fabric-0.2.0.jar` into `mods/` alongside Fabric Loader `>=0.20.0`, Fabric API, and `fabric-permissions-api`.
+Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-fabric-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases):
+- **Paper:** Drop `stonyperms-java-paper-0.2.0.jar` into `plugins/`.
+- **Fabric:** Drop `stonyperms-java-fabric-0.2.0.jar` into `mods/` alongside Fabric Loader `>=0.20.0`, Fabric API, and `fabric-permissions-api`.
 
 ### Connecting to Gate (`mode: "bridge"`)
 1. On the Gate host, enable the read API (and optionally the write tier with a **distinct** token file):
@@ -158,18 +158,18 @@ Download release jars (`stonyperms-bridge-paper-<version>.jar`, `stonyperms-brid
      http://127.0.0.1:8737/v1/health
    ```
 
-3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_BRIDGE_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric). Set `server-name` (`serverName` on Fabric) to match the Gate backend name used in StonyPerms contexts.
+3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric). Set `server-name` (`serverName` on Fabric) to match the Gate backend name used in StonyPerms contexts.
 
 - **Near-real-time propagation:** With `sse.enabled: true` (default), backends subscribe to `GET /v1/events` (`text/event-stream`) with exponential backoff (`1000ms`–`30000ms`), while `ETag` / `If-None-Match` polling (`refresh-seconds: 30`) provides self-healing fallback.
-- **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_BRIDGE_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/spb` mutations, `/spb log`, `/spb reload remote`, `StonyPermsBridgeAPI` writes, and Vault write calls.
+- **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/spb` mutations, `/spb log`, `/spb reload remote`, `StonyPermsAPI` writes, and Vault write calls.
 
 ### Modules
 
 | Module | Artifact | Purpose |
 | :--- | :--- | :--- |
-| `core` | library / nested Fabric jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsBridgeAPI`, CLI engine |
-| `paper` | `stonyperms-bridge-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/spb` (+ standalone `/sp`) |
-| `fabric` | `stonyperms-bridge-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/spb` (+ standalone `/sp`) |
+| `core` | library / nested Fabric jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
+| `paper` | `stonyperms-java-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/spb` (+ standalone `/sp`) |
+| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/spb` (+ standalone `/sp`) |
 
 ---
 
@@ -196,8 +196,8 @@ Download release jars (`stonyperms-bridge-paper-<version>.jar`, `stonyperms-brid
 
 ## ⌨️ Commands & Permissions
 
-- **`stonyperms.bridge.admin`** *(default `op`)* — `status`, `info`, `refresh [player]`, `check <player> <permission>`, `search <query> [page]`, `reload`, `user <player> <info|permission info|parent info>`, `group list|<name> <info|members|permission info|parent info>`, `track list|<name> info`.
-- **`stonyperms.bridge.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`.
+- **`stonyperms.admin`** *(default `op`)* — `status`, `info`, `refresh [player]`, `check <player> <permission>`, `search <query> [page]`, `reload`, `user <player> <info|permission info|parent info>`, `group list|<name> <info|members|permission info|parent info>`, `track list|<name> info`.
+- **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`.
 - **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/sp`, `/stonyperms`, and `/spb` without requiring proxy-style bridge nodes.
 
 > Running `/spb editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/) with clickable Adventure URLs in chat.
@@ -226,8 +226,8 @@ Requires JDK 25+ and network access to Maven Central, PaperMC, and Fabric.
 ```
 
 Outputs:
-- `paper/build/libs/stonyperms-bridge-paper-0.2.0.jar`
-- `fabric/build/libs/stonyperms-bridge-fabric-0.2.0.jar`
+- `paper/build/libs/stonyperms-java-paper-0.2.0.jar`
+- `fabric/build/libs/stonyperms-java-fabric-0.2.0.jar`
 
 ---
 
@@ -248,7 +248,7 @@ Outputs:
 | Project | Role | Stack |
 | :--- | :--- | :--- |
 | [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
-| **[`stonyperms-bridge`](https://github.com/andreisugu/stonyperms-bridge)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/spb` & `/sp`, Vault & PAPI | `Java 25` |
+| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/spb` & `/sp`, Vault & PAPI | `Java 25` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |
 | [`gate-discord4gate`](https://github.com/andreisugu/gate-discord4gate) | Bidirectional Discord <> Minecraft chat, slash commands & webhook avatars | `Go 1.26` |
 | [`gate-hybridforwarding`](https://github.com/andreisugu/gate-hybridforwarding) | Per-backend Velocity Modern, Legacy BungeeCord, BungeeGuard & None forwarding | `Go 1.26` |

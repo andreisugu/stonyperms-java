@@ -1,4 +1,4 @@
-# StonyPerms bridge (Paper)
+# StonyPerms Java (Paper)
 # Schema version used by automatic config migration.
 config-version: 2
 # Mode: "bridge" (backed by Gate HTTP/SSE) or "standalone" (self-contained local JSON store + command /sp).
@@ -9,13 +9,13 @@ api:
   # network (tailnet/WireGuard) and HTTPS.
   url: "http://127.0.0.1:8737"
 
-  # Read token resolution order: STONYPERMS_BRIDGE_TOKEN env var, api.token, api.token-file.
+  # Read token resolution order: STONYPERMS_TOKEN env var, api.token, api.token-file.
   # Do not commit a real token.
   token: ""
   token-file: "token"
 
   # Optional write-tier token (required only when write.enabled is true in bridge mode).
-  # Resolution order: STONYPERMS_BRIDGE_WRITE_TOKEN env var, api.write-token, api.write-token-file.
+  # Resolution order: STONYPERMS_WRITE_TOKEN env var, api.write-token, api.write-token-file.
   write-token: ""
   write-token-file: ""
 
@@ -27,10 +27,10 @@ standalone:
   # Storage engine: "json" (default flat-file), "sqlite", "mysql", "mariadb", or "postgresql".
   storage-type: "json"
   # Directory containing JSON files (or default stonyperms.db for sqlite).
-  # Relative paths resolve inside plugins/StonyPermsBridge/.
+  # Relative paths resolve inside plugins/StonyPerms/.
   storage-dir: "data"
   database:
-    file: ""                  # Optional sqlite path override (relative resolves under plugins/StonyPermsBridge/)
+    file: ""                  # Optional sqlite path override (relative resolves under plugins/StonyPerms/)
     host: "127.0.0.1"
     port: 0                   # 0 uses default port (3306 for mysql/mariadb, 5432 for postgresql)
     database: "stonyperms"
@@ -70,7 +70,7 @@ server-name: ""
 refresh-seconds: 30
 
 # If the API is unavailable, keep using the last snapshot for this long.
-# After this window, fail-closed mode removes all bridge-managed grants.
+# After this window, fail-closed mode removes all StonyPerms-managed grants.
 stale-grace-seconds: 300
 
 # When no usable snapshot exists, deny StonyPerms-managed permissions instead

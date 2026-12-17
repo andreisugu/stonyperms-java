@@ -205,7 +205,8 @@ jobs:
                 echo "removing stale asset $asset_name ($asset_id)"
                 gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
               fi
-            done < <(gh release view "$TAG" --json assets --jq '.assets[] | "\(.id) \(.name)"')
+            done < <(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                       --jq '.assets[] | "\(.id) \(.name)"')
 
             # Assets before the body: if an upload fails, the body still describes the bytes
             # that are actually attached.

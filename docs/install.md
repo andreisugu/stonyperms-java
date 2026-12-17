@@ -44,6 +44,11 @@ the public internet.
 
 ## 2. Paper
 
+Paper has no stable `26.4` release: this plugin is compiled against the newest `26.4` alpha API
+on purpose, and you should pin your Paper server build close to it. See
+[`limitations.md`](limitations.md#paper-the-264-artifact-tracks-an-alpha-api-line) before
+deploying, and stay on Paper `26.3` with the previous release if you need a stable server.
+
 1. Drop `stonyperms-java-paper-0.1.0-SNAPSHOT.jar` into `plugins/`.
 2. Start once to create `plugins/StonyPerms/config.yml`, then stop.
 3. Configure:
@@ -97,10 +102,10 @@ not use per-server contexts, it can be empty.
 
 Requirements on the Fabric server:
 
-- Minecraft 26.3
+- Minecraft 26.4
 - Fabric Loader 0.20.x
-- Fabric API 0.166.x+26.3
-- `fabric-permissions-api` 0.7.0+ (`fabric-permissions-api-v0`)
+- Fabric API 0.169.x+26.4
+- `fabric-permissions-api` 0.7.2+ (`fabric-permissions-api-v0`)
 
 1. Drop `stonyperms-java-fabric-0.1.0-SNAPSHOT.jar`,
    `fabric-api-*.jar`, and `fabric-permissions-api-*.jar` into `mods/`.
@@ -136,7 +141,7 @@ Requirements on the Fabric server:
 - `Options` (`prefix`, `suffix`, arbitrary meta keys) are provided.
 - Offline checks use the last snapshot fetched for that UUID.
 - Mods that never call `fabric-permissions-api` are not covered. That includes
-  vanilla `/gamemode`-style permission-level checks in 26.3. A future mixin
+  vanilla `/gamemode`-style permission-level checks in 26.4. A future mixin
   can map `ServerPlayer.permissions()`/command levels to StonyPerms nodes; it
   is intentionally not part of this first slice.
 - Do not run another `PermissionCheckEvent` provider (for example a second

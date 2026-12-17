@@ -2,6 +2,45 @@
 
 These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `gate-stonyperms`.
 
+## The Minecraft line this release targets
+
+All three repositories target Minecraft **26.4**, the current release: Paper, Fabric and the Gate
+plugin all speak protocol 778. Pumpkin's `pumpkin-plugin-api 0.3.0+26.4-26.70` supports 26.4 as the
+lower end of its 26.4–26.70 range, so the Pumpkin plugin sits inside the range the platform
+supports.
+
+The only pre-release surface in the suite is Paper's own API line, described next.
+
+## Paper: the 26.4 artifact tracks an alpha API line
+
+Paper has **no stable 26.4**. Every `26.4` artifact on `repo.papermc.io` is an alpha build; the
+newest at the time of writing is `26.4.build.71-alpha`, and that is the build the Paper plugin
+compiles and tests against. The last stable Paper API was the `26.3` line
+(`26.3.build.256-stable`), which is what this plugin used before.
+
+This is a deliberate choice, made so the Paper adapter, the Fabric mod and the Gate plugin all
+speak the same Minecraft line (`26.4`, protocol 778). It is not a claim that Paper's 26.4 is
+stable, and nothing in this repository should be read as one.
+
+What it means for an operator:
+
+- **Paper has not declared 26.4 production-ready.** Alpha builds are Paper's pre-release
+  channel: the API, the configuration surface and the server jar itself can change between
+  builds. A plugin compiled against `26.4.build.71-alpha` is not promised to load on
+  `26.4.build.60-alpha`, and the reverse holds too.
+- **Pin the Paper server build as well.** If you run this jar, run a Paper `26.4` build close to
+  the one above and re-test after each Paper upgrade. The plugin's failure mode is the normal
+  one for a binary API skew: a `NoSuchMethodError` or `NoClassDefFoundError` at enable time,
+  not a quiet behaviour change.
+- **If you need stability on Paper, stay on 26.3.** Use the previous StonyPerms release against
+  Paper `26.3` with a stable API. Mixed networks work: a Gate `0.84` proxy and 26.4 Fabric
+  servers will still talk to a 26.3 Paper backend, because the bridge contract between the
+  suite's halves is HTTP + SSE, not the server API.
+- **The Fabric and Gate halves are not in this position.** Fabric is pinned to Minecraft `26.4`,
+  the current release, and Gate `0.84.x` is a stable Gate release.
+- The `api-version` in `plugin.yml` is `26.4`, so Paper refuses to load the plugin on an older
+  server rather than half-running it.
+
 ## Paper: no arbitrary on-demand permission hook
 
 Bukkit's `Permissible.hasPermission(String)` is a map lookup rather than a callback hook. The Paper adapter materializes a finite permission universe:

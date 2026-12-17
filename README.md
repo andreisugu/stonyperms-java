@@ -2,13 +2,13 @@
 
 # 🔐 StonyPerms Java
 
-**Dual-mode permissions manager & Paper/Fabric adapter for Minecraft 26.3 — run synced with Gate via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
+**Dual-mode permissions manager & Paper/Fabric adapter for Minecraft 26.4 — run synced with Gate via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 
 <p>
   <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
-  <img src="https://img.shields.io/badge/Platform-Paper_%26_Fabric_26.3-7c3aed?style=flat-square" alt="Paper & Fabric 26.3" />
+  <img src="https://img.shields.io/badge/Platform-Paper_%26_Fabric_26.4-7c3aed?style=flat-square" alt="Paper & Fabric 26.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
   <a href="https://discord.gg/hMpK3QpXKn"><img src="https://img.shields.io/badge/Discord-Join_the_Suite-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
@@ -218,6 +218,9 @@ See [`docs/limitations.md`](docs/limitations.md) for platform boundaries.
 ## 🛠️ Build from Source
 
 Requires JDK 25+ and network access to Maven Central, PaperMC, and Fabric.
+
+Paper publishes no stable 26.4 yet, so the Paper artifact compiles against an alpha build of
+the 26.4 API on purpose (see [`docs/limitations.md`](docs/limitations.md#paper-the-264-artifact-tracks-an-alpha-api-line)).
 
 ```bash
 ./gradlew clean build check

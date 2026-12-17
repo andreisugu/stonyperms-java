@@ -1,11 +1,11 @@
 plugins {
-    id("net.fabricmc.fabric-loom") version "1.19.4"
+    id("net.fabricmc.fabric-loom") version "1.20.2"
     java
 }
 
-val minecraftVersion = "26.3"
+val minecraftVersion = "26.4"
 val loaderVersion = "0.20.1"
-val fabricApiVersion = "0.166.2+26.3"
+val fabricApiVersion = "0.169.4+26.4"
 
 base {
     archivesName.set("stonyperms-java-fabric")
@@ -15,7 +15,7 @@ dependencies {
     minecraft("com.mojang:minecraft:$minecraftVersion")
     implementation("net.fabricmc:fabric-loader:$loaderVersion")
     implementation("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
-    implementation("me.lucko:fabric-permissions-api:0.7.0")
+    implementation("me.lucko:fabric-permissions-api:0.7.2")
 
     implementation(project(":core"))
     include(project(":core"))

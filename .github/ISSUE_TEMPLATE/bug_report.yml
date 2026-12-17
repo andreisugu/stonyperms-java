@@ -42,7 +42,7 @@ body:
       description: |
         The Paper or Fabric loader version, the Minecraft version, the Java version, and the
         Gate version if the plugin is in bridge mode.
-      placeholder: Paper 26.3, Minecraft 26.3, Java 25
+      placeholder: Paper 26.4, Minecraft 26.4, Java 25
     validations:
       required: true
 
@@ -64,7 +64,7 @@ body:
       label: Steps to reproduce
       description: The smallest sequence that still shows the problem. A config fragment helps more than a description of one.
       placeholder: |
-        1. Install `stonyperms-java-paper-0.4.0.jar` on Paper 26.3.
+        1. Install `stonyperms-java-paper-0.4.0.jar` on Paper 26.4.
         2. Run `/stonyperms status`.
         3. ...
       render: markdown

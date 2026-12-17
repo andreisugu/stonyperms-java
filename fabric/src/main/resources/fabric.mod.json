@@ -17,8 +17,8 @@
   "depends": {
     "fabricloader": ">=0.20.0",
     "fabric-api": "*",
-    "fabric-permissions-api-v0": ">=0.7.0",
-    "minecraft": "~26.3",
+    "fabric-permissions-api-v0": ">=0.7.2",
+    "minecraft": "~26.4",
     "java": ">=25"
   }
 }

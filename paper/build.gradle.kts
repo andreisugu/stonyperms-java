@@ -12,11 +12,18 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
+// Paper publishes no stable 26.4: every 26.4 artifact on repo.papermc.io is an alpha build.
+// The newest of them is pinned on purpose so the Paper adapter tracks the same Minecraft line
+// as the Fabric and Gate halves of the suite. What that means for an operator is spelled out
+// in docs/limitations.md.
+val paperApiVersion = "26.4.build.71-alpha"
+val placeholderApiVersion = "2.12.3"
+
 dependencies {
     implementation(project(":core"))
     implementation("com.google.code.gson:gson:2.15.0")
-    compileOnly("io.papermc.paper:paper-api:26.3.build.256-stable")
-    compileOnly("me.clip:placeholderapi:2.11.6")
+    compileOnly("io.papermc.paper:paper-api:$paperApiVersion")
+    compileOnly("me.clip:placeholderapi:$placeholderApiVersion")
     compileOnly("com.github.MilkBowl:VaultAPI:1.7.1") {
         exclude(group = "org.bukkit", module = "bukkit")
     }
@@ -24,8 +31,8 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.mockito:mockito-core:5.24.0")
-    testImplementation("io.papermc.paper:paper-api:26.3.build.256-stable")
-    testImplementation("me.clip:placeholderapi:2.11.6")
+    testImplementation("io.papermc.paper:paper-api:$paperApiVersion")
+    testImplementation("me.clip:placeholderapi:$placeholderApiVersion")
     testImplementation("com.github.MilkBowl:VaultAPI:1.7.1") {
         exclude(group = "org.bukkit", module = "bukkit")
     }

@@ -1,7 +1,7 @@
 name: StonyPerms
 version: '${version}'
 main: dev.stonyperms.paper.StonyPermsPlugin
-api-version: '26.3'
+api-version: '26.4'
 description: Applies StonyPerms permissions (Gate bridge or standalone) to Paper with Vault & PlaceholderAPI support.
 author: andreisugu
 website: https://github.com/andreisugu/stonyperms-java

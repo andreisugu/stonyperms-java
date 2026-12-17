@@ -27,7 +27,6 @@ import net.fabricmc.fabric.api.util.TriState;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -131,7 +130,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             if (player == null || current == null) {
                 return TriState.DEFAULT;
             }
-            MinecraftServer srv = source instanceof CommandSourceStack stack ? stack.getServer() : null;
+            MinecraftServer srv = source.getServer();
             if (current.isOpBypassed(srv, player)) {
                 return TriState.DEFAULT;
             }
@@ -464,11 +463,8 @@ public final class StonyPermsFabricMod implements ModInitializer {
         }
     }
 
-    private static ServerPlayer player(SharedSuggestionProvider source) {
-        if (source instanceof CommandSourceStack stack) {
-            return stack.getPlayer();
-        }
-        return null;
+    private static ServerPlayer player(CommandSourceStack source) {
+        return source.getPlayer();
     }
 
     private static void send(CommandSourceStack source, String message) {

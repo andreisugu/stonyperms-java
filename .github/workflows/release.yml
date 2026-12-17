@@ -56,23 +56,21 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
-      # The tag names the release; VERSION names what every build here carries. The lockstep
-      # `version` job in ci.yml is what holds the three repositories together, so a tagged
-      # build that disagrees with the file is reported rather than silently renamed.
-      - name: Check tag against VERSION
-        shell: bash
-        run: |
-          set -euo pipefail
-          file_version=$(tr -d '[:space:]' < VERSION)
-          if [[ "$file_version" != "$VERSION" ]]; then
-            echo "::warning::tag $TAG does not match the VERSION file's '$file_version'"
-          fi
+      # There is no file to compare the tag with any more: build.gradle.kts derives the version
+      # from git, so this asserts that the tag being released is the version this commit builds
+      # as, before anything is published under the tag's name. ci.yml's `version` job makes the
+      # same assertion on every tag build.
+      - name: Assert the tag names the version this commit builds as
+        run: ./scripts/git-version.sh --tag "$TAG"
 
       - name: Verify spec checksums
         run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
 
+      # No -PreleaseVersion: the build derives the version from the tag it is checked out at,
+      # which the previous step has just asserted, so the jars are named after the release by
+      # construction rather than by a second copy of the number.
       - name: Build and test
-        run: ./gradlew clean build -PreleaseVersion="$VERSION" --no-daemon --stacktrace
+        run: ./gradlew clean build --no-daemon --stacktrace
 
       # The module list is the build's, not this workflow's: a platform module added to
       # settings.gradle.kts shows up here without an edit, and one that produced no jar stops
@@ -83,7 +81,22 @@ jobs:
       - name: Write release body
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md
+        run: |
+          set -euo pipefail
+
+          # The change history `--generate-notes` used to supply, one click away. The tag
+          # before this one is whatever `git describe` finds behind the tagged commit; a first
+          # release has none, and then the body omits the line rather than leaving it empty.
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${TAG}^" 2>/dev/null || true)
+          if [[ -z "$previous_tag" ]]; then
+            # A rewritten history can leave the previous release on a commit this tag does not
+            # descend from, and GitHub compares any two refs, so the tag itself still names it:
+            # fall back to the highest v tag that is not this one.
+            previous_tag=$(git tag --list 'v[0-9]*' --sort=-v:refname |
+              awk -v current="$TAG" '$0 != current { print; exit }' || true)
+          fi
+
+          ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md "$previous_tag"
 
       - name: Create GitHub Release
         env:

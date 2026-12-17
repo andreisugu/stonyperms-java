@@ -3,6 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    # The tag is the version, so the `version` job has to see tag builds: that is where it
+    # asserts that a tag reports its own number, which replaced keeping three VERSION files
+    # equal. See docs/versioning.md.
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -15,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # build.gradle.kts derives the version from git, so the tag has to be in the
+          # checkout; a shallow one would name the jars 0.0.0-dev.
+          fetch-depth: 0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -25,7 +33,7 @@ jobs:
       # fails when a module in settings.gradle.kts produced no jar - so a module that would
       # ship nothing turns a pull request red instead of being noticed at tag time.
       - name: Collect release assets
-        run: ./scripts/collect-release-assets.sh "$(tr -d '[:space:]' < VERSION)" dist
+        run: ./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist
       - uses: actions/upload-artifact@v4
         # Nightly publishes on main; a pull request only needs the collection to pass.
         if: github.event_name != 'pull_request'
@@ -35,16 +43,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Java, Gate and Pumpkin release one version number. The script fetches the other two
-  # VERSION files over HTTPS rather than checking those repositories out, so this job needs
-  # no sibling checkout and no JDK - only curl, which the runner image carries. It can only
-  # pass once all three bumps are on main; run `scripts/check-version.sh --local` before
-  # that. See docs/versioning.md.
+  # The tag is the version: nothing in this repository stores the number, so this job derives
+  # it from git, prints it, and validates that what came out is a version at all. On a tag
+  # build it also requires the derived version to be the tag's own, which is the enforcement
+  # that replaced comparing VERSION files across the three repositories. It needs no JDK,
+  # which is why it does not wait for the build. See docs/versioning.md.
   version:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: ./scripts/check-version.sh
+        with:
+          # git describe needs the tags and the history behind HEAD. A shallow checkout
+          # cannot answer, and scripts/git-version.sh says so instead of returning a 0.0.0
+          # that would look like an untagged build.
+          fetch-depth: 0
+      - name: Derive the version from git
+        run: |
+          set -euo pipefail
+          version=$(./scripts/git-version.sh)
+          echo "version: $version"
+      - name: A tag build reports the version its tag names
+        if: github.ref_type == 'tag'
+        run: ./scripts/git-version.sh --tag "$GITHUB_REF_NAME"
 
   # A rolling prerelease of every module jar, refreshed from every green `main` build.
   # `needs` is the whole gate: this job starts only once the jars have been built and the
@@ -65,8 +85,10 @@ jobs:
       contents: write
     steps:
       # The jars arrive from the `build` job, but the scripts that describe them and the
-      # VERSION they were named after live in the repository.
+      # version they were named after are derived from this checkout's git.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Download the jars the build produced
         uses: actions/download-artifact@v4
@@ -87,7 +109,7 @@ jobs:
       - name: Write release body
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/write-release-body.sh nightly "$(tr -d '[:space:]' < VERSION)" artifacts/SHA256SUMS body.md
+        run: ./scripts/write-release-body.sh nightly "$(./scripts/git-version.sh)" artifacts/SHA256SUMS body.md
 
       - name: Publish nightly release
         env:

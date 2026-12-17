@@ -65,7 +65,9 @@ fi
 VERSION=$1
 DIST=$2
 
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+# The version is derived from git, so it can be a release, a -dev.N+g<sha> build or a -dirty
+# one; `+` is written in a bracket expression because it is a quantifier in ERE.
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?([+][0-9A-Za-z.-]+)?$ ]]; then
     fail "version '$VERSION' is not MAJOR.MINOR.PATCH"
 fi
 if [[ -z "$DIST" ]]; then

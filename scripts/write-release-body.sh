@@ -9,6 +9,11 @@
 # bodies come from here and cannot drift into different shapes.
 #
 # Usage: scripts/write-release-body.sh <versioned|nightly> <version> <SHA256SUMS> <body-file>
+#                                     [previous-tag]
+#
+# The versioned body ends with a compare link between `previous-tag` and this release, which is
+# the change history `--generate-notes` used to supply; without a previous tag the line is left
+# out rather than left empty. The nightly has no previous tag and no line.
 #
 # This runs inside GitHub Actions and reads what the runner provides: GITHUB_SHA,
 # GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_EVENT_NAME and, when the event
@@ -27,9 +32,12 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 usage: scripts/write-release-body.sh <versioned|nightly> <version> <SHA256SUMS> <body-file>
+                                     [previous-tag]
 
 Writes the release body shared by the versioned and the nightly channel. Reads the
 GITHUB_* variables the Actions runner sets; needs `jq` and `gh`.
+
+A previous tag adds the versioned body's compare link; without one the line is omitted.
 
 Exit status: 0 the body was written; 1 an input or variable is missing; 2 bad usage.
 USAGE
@@ -54,22 +62,26 @@ case "${1:-}" in
     "") usage_error "expected a kind, a version, a SHA256SUMS file and a body file" ;;
 esac
 
-if [[ $# -ne 4 ]]; then
-    usage_error "expected <versioned|nightly> <version> <SHA256SUMS> <body-file>, got $# argument(s)"
+if [[ $# -lt 4 || $# -gt 5 ]]; then
+    usage_error "expected <versioned|nightly> <version> <SHA256SUMS> <body-file> [previous-tag], got $# argument(s)"
 fi
 
 KIND=$1
 VERSION=$2
 SUMS=$3
 BODY=$4
+PREVIOUS_TAG=${5:-}
 
 case "$KIND" in
     versioned | nightly) ;;
     *) usage_error "kind '$KIND' is not 'versioned' or 'nightly'" ;;
 esac
 
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?([+][0-9A-Za-z.-]+)?$ ]]; then
     fail "version '$VERSION' is not MAJOR.MINOR.PATCH"
+fi
+if [[ -n "$PREVIOUS_TAG" && ! "$PREVIOUS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?([+][0-9A-Za-z.-]+)?$ ]]; then
+    fail "previous tag '$PREVIOUS_TAG' is not vMAJOR.MINOR.PATCH"
 fi
 [[ -f "$SUMS" ]] || fail "no $SUMS to take asset digests from"
 [[ -s "$SUMS" ]] || fail "$SUMS is empty"
@@ -103,8 +115,11 @@ subject=${subject//|/\\|}
 {
     case "$KIND" in
         versioned)
-            printf "\`StonyPerms Java v%s\` is one jar per module of this repository, plus the\n" "$VERSION"
-            printf 'digests that identify them. Every jar is built from the tagged commit.\n\n'
+            printf "\`StonyPerms Java v%s\` publishes one jar per module, and they are not\n" "$VERSION"
+            printf "interchangeable. \`core\` is the library the platform jars bundle: it is the code\n"
+            printf "they share, and it is not what an operator installs. Install \`paper\` on a Paper\n"
+            printf "server, or \`fabric\` on a Fabric server. Downloading \`core\` on its own leaves you\n"
+            printf 'with nothing to load. Every jar is built from the tagged commit.\n\n'
             ;;
         nightly)
             printf "Rolling \`nightly\` build of the StonyPerms Java modules, from the tip of \`main\`.\n\n"
@@ -138,6 +153,13 @@ subject=${subject//|/\\|}
             printf 'and this body are replaced on every run. It is not for production use.\n'
             ;;
     esac
+
+    # The change history `--generate-notes` used to supply, one click away, and only for a
+    # released version: the nightly's tag is a rolling name with no predecessor.
+    if [[ "$KIND" == versioned && -n "$PREVIOUS_TAG" ]]; then
+        printf '\n**Full changelog**: %s/%s/compare/%s...v%s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$VERSION"
+    fi
 } >"$BODY"
 
 cat "$BODY"

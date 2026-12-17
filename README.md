@@ -221,8 +221,9 @@ Requires JDK 25+ and network access to Maven Central, PaperMC, and Fabric.
 
 ```bash
 ./gradlew clean build check
-# The version comes from VERSION; override it to name a build after something else:
-./gradlew clean build -PreleaseVersion=0.5.0
+# The version comes from git: 0.4.0 on the v0.4.0 tag, 0.4.0-dev.3+gabc1234 three commits
+# later, 0.0.0-dev+gabc1234 with no reachable tag. Name a build by tagging a commit.
+./scripts/git-version.sh
 ```
 
 Outputs:

@@ -173,7 +173,7 @@ cross-engine and cross-language portability alongside the `"json"` flat-file bac
 ### 10.1 Storage Types & Configuration
 - `storage_type` / `storageType`: `"json"` (default), `"sqlite"`, `"mysql"`, `"mariadb"`, `"postgresql"` (`"postgres"` normalized to `"postgresql"`).
 - `table_prefix` / `tablePrefix`: validated strictly against `^[a-zA-Z0-9_]{0,32}$` (default `"stonyperms_"`).
-- Password resolution order (never logged): environment variable (`STONYPERMS_DB_PASSWORD` in Java) -> inline `password` -> `password_file`/`passwordFile`.
+- Password resolution order (never logged): environment variable (`STONYPERMS_DB_PASSWORD`, or `STONYPERMS_BRIDGE_DB_PASSWORD` -> `STONYPERMS_DB_PASSWORD` in Java bridge) -> inline `password` -> `password_file`/`passwordFile`.
 
 ### 10.2 Table Layout (prefixed by `{p}`)
 1. `{p}schema_meta`: `version INTEGER PRIMARY KEY, applied_at BIGINT NOT NULL` (current schema version = `1`).

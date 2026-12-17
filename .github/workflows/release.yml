@@ -78,6 +78,12 @@ jobs:
       - name: Collect release assets
         run: ./scripts/collect-release-assets.sh "$VERSION" dist
 
+      # A dispatch reads this workflow from the branch it was launched on, but the checkout
+      # above puts the tag's tree on disk, so the body writer that runs is the tag's copy.
+      # Point github.sha at the commit actually checked out before it runs.
+      - name: Describe the built commit
+        run: echo "GITHUB_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Write release body
         env:
           GH_TOKEN: ${{ github.token }}

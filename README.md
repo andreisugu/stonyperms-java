@@ -1,6 +1,8 @@
 <div align="center">
 
-# <img src="docs/assets/golem-gem.svg" alt="StonyPerms golem gem" width="44" height="44" align="middle" /> StonyPerms Java
+<img src="docs/assets/golem-gem.svg" alt="StonyPerms golem gem" width="160" height="160" />
+
+# StonyPerms Java
 
 **Dual-mode permissions manager & Paper/Fabric adapter for Minecraft 26.4 — run synced with Gate via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 

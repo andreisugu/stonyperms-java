@@ -73,27 +73,27 @@ class WebSessionsCommandAndClientTest {
             CommandHandler handler = new CommandHandler(rwApi, platform);
             FakeWebSender admin = new FakeWebSender();
 
-            // /spb group vip editor
-            handler.execute(admin, "spb", new String[]{"group", "vip", "editor"});
+            // /stonyperms group vip editor
+            handler.execute(admin, "stonyperms", new String[]{"group", "vip", "editor"});
             assertTrue(admin.await(1, 5, TimeUnit.SECONDS));
             assertTrue(admin.messages.getFirst().contains("http://127.0.0.1:8737/editor?session=tok123"));
             assertTrue(requests.stream().anyMatch(r -> r.contains("\"targetType\":\"group\"") && r.contains("paper.custom.perm")));
 
-            // /spb applyedits sp1_demo
+            // /stonyperms applyedits sp1_demo
             admin.reset(1);
-            handler.execute(admin, "spb", new String[]{"applyedits", "sp1_demo"});
+            handler.execute(admin, "stonyperms", new String[]{"applyedits", "sp1_demo"});
             assertTrue(admin.await(1, 5, TimeUnit.SECONDS));
             assertTrue(admin.messages.getFirst().contains("rev #15"));
 
-            // /spb tree gate
+            // /stonyperms tree gate
             admin.reset(1);
-            handler.execute(admin, "spb", new String[]{"tree", "gate"});
+            handler.execute(admin, "stonyperms", new String[]{"tree", "gate"});
             assertTrue(admin.await(1, 5, TimeUnit.SECONDS));
             assertTrue(admin.messages.getFirst().contains("http://127.0.0.1:8737/tree?session=tree123"));
 
-            // /spb verbose paste
+            // /stonyperms verbose paste
             admin.reset(1);
-            handler.execute(admin, "spb", new String[]{"verbose", "paste"});
+            handler.execute(admin, "stonyperms", new String[]{"verbose", "paste"});
             assertTrue(admin.await(1, 5, TimeUnit.SECONDS));
             assertTrue(admin.messages.getFirst().contains("http://127.0.0.1:8737/verbose?session=vb123"));
 

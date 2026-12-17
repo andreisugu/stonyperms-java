@@ -63,17 +63,17 @@ class CommandHandlerTest {
 
             // Unauthorized sender denied
             FakeSender pleb = new FakeSender("Pleb", false, false);
-            handler.execute(pleb, "spb", new String[]{"status"});
+            handler.execute(pleb, "stonyperms", new String[]{"status"});
             assertTrue(pleb.messages.getFirst().contains("do not have permission"));
 
             // Admin without write denied write command
             FakeSender adminOnly = new FakeSender("Mod", true, false);
-            handler.execute(adminOnly, "spb", new String[]{"user", "Steve", "group", "add", "vip"});
+            handler.execute(adminOnly, "stonyperms", new String[]{"user", "Steve", "group", "add", "vip"});
             assertTrue(adminOnly.messages.getFirst().contains("stonyperms.write"));
 
             // Write sender blocked when write.enabled=false
             FakeSender writer = new FakeSender("Admin", true, true);
-            handler.execute(writer, "spb", new String[]{"user", "Steve", "group", "add", "vip", "30d", "server=survival"});
+            handler.execute(writer, "stonyperms", new String[]{"user", "Steve", "group", "add", "vip", "30d", "server=survival"});
             assertTrue(writer.messages.getFirst().contains("write.enabled=false"));
 
             // Tab completion hides write-only commands when write is disabled
@@ -121,7 +121,7 @@ class CommandHandlerTest {
             CommandHandler handler = new CommandHandler(rwApi, platform);
 
             FakeSender console = new FakeSender("CONSOLE", true, true);
-            handler.execute(console, "spb", new String[]{"user", "Steve", "group", "add", "vip", "30d", "server=survival"});
+            handler.execute(console, "stonyperms", new String[]{"user", "Steve", "group", "add", "vip", "30d", "server=survival"});
             assertTrue(console.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(console.messages.getFirst().contains("Updated group 'vip'"), console.messages.toString());
             assertEquals(1, steveEnsured.get());
@@ -129,7 +129,7 @@ class CommandHandlerTest {
 
             // Offline typo must NOT create offline user
             FakeSender console2 = new FakeSender("CONSOLE", true, true);
-            handler.execute(console2, "spb", new String[]{"user", "GhostTypo", "group", "add", "vip"});
+            handler.execute(console2, "stonyperms", new String[]{"user", "GhostTypo", "group", "add", "vip"});
             assertTrue(console2.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(console2.messages.getFirst().contains("user_not_found"));
             assertEquals(1, steveEnsured.get());
@@ -179,33 +179,33 @@ class CommandHandlerTest {
             FakeSender admin = new FakeSender("Console", true, true);
 
             // Quoted prefix
-            handler.execute(admin, "spb", new String[]{"user", "Steve", "meta", "setprefix", "100", "\"&a[VIP]", "\"", "server=lobby"});
+            handler.execute(admin, "stonyperms", new String[]{"user", "Steve", "meta", "setprefix", "100", "\"&a[VIP]", "\"", "server=lobby"});
             assertTrue(admin.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(b -> b.contains("&a[VIP] ")));
 
             // Group create + track append + reload remote + permission settemp + logs
             FakeSender grpSender = new FakeSender("Console", true, true);
-            handler.execute(grpSender, "spb", new String[]{"group", "vip", "create", "50", "&aVIP"});
+            handler.execute(grpSender, "stonyperms", new String[]{"group", "vip", "create", "50", "&aVIP"});
             assertTrue(grpSender.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(grpSender.messages.getFirst().contains("Created group 'vip'"));
 
             FakeSender permSender = new FakeSender("Console", true, true);
-            handler.execute(permSender, "spb", new String[]{"user", "Steve", "permission", "settemp", "fly.use", "1h", "server=lobby"});
+            handler.execute(permSender, "stonyperms", new String[]{"user", "Steve", "permission", "settemp", "fly.use", "1h", "server=lobby"});
             assertTrue(permSender.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(b -> b.contains("\"key\":\"fly.use\"") && b.contains("\"durationSeconds\":3600")));
 
             FakeSender trkSender = new FakeSender("Console", true, true);
-            handler.execute(trkSender, "spb", new String[]{"track", "ranks", "append", "mvp"});
+            handler.execute(trkSender, "stonyperms", new String[]{"track", "ranks", "append", "mvp"});
             assertTrue(trkSender.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(b -> b.contains("PUT /v1/tracks/ranks") && b.contains("\"mvp\"")));
 
             FakeSender reloadSender = new FakeSender("Console", true, true);
-            handler.execute(reloadSender, "spb", new String[]{"reload", "remote"});
+            handler.execute(reloadSender, "stonyperms", new String[]{"reload", "remote"});
             assertTrue(reloadSender.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(reloadSender.messages.getFirst().contains("Remote StonyPerms reload triggered"));
 
             FakeSender logSender = new FakeSender("Console", true, true);
-            handler.execute(logSender, "spb", new String[]{"log", "10"});
+            handler.execute(logSender, "stonyperms", new String[]{"log", "10"});
             assertTrue(logSender.awaitMessages(2, 5, TimeUnit.SECONDS));
             assertTrue(logSender.messages.stream().anyMatch(m -> m.contains("Set prefix")));
 
@@ -266,83 +266,83 @@ class CommandHandlerTest {
             FakeSender writer = new FakeSender("Admin", true, true);
 
             // search + permission info require only admin permission
-            handler.execute(adminOnly, "spb", new String[]{"search", "fly"});
+            handler.execute(adminOnly, "stonyperms", new String[]{"search", "fly"});
             assertTrue(adminOnly.awaitMessages(2, 5, TimeUnit.SECONDS));
             assertTrue(adminOnly.messages.stream().anyMatch(m -> m.contains("[G] vip -> +fly.use")));
 
             FakeSender permInfoSender = new FakeSender("Mod", true, false);
-            handler.execute(permInfoSender, "spb", new String[]{"user", "Steve", "permission", "info"});
+            handler.execute(permInfoSender, "stonyperms", new String[]{"user", "Steve", "permission", "info"});
             assertTrue(permInfoSender.awaitMessages(2, 5, TimeUnit.SECONDS));
             assertTrue(permInfoSender.messages.stream().anyMatch(m -> m.contains("essentials.fly = true")));
 
             // sync triggers remote reload and local refresh
             FakeSender syncSender = new FakeSender("Admin", true, true);
-            handler.execute(syncSender, "spb", new String[]{"sync"});
+            handler.execute(syncSender, "stonyperms", new String[]{"sync"});
             assertTrue(syncSender.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(platform.refreshAllCalls.get() >= 1);
 
             // bulkupdate preview + confirm <code>
             FakeSender bulkSender = new FakeSender("Admin", true, true);
-            handler.execute(bulkSender, "spb", new String[]{"bulkupdate", "all", "delete", "where", "permission", "~~", "essentials.*"});
+            handler.execute(bulkSender, "stonyperms", new String[]{"bulkupdate", "all", "delete", "where", "permission", "~~", "essentials.*"});
             assertTrue(bulkSender.awaitMessages(2, 5, TimeUnit.SECONDS));
             String confirmLine = bulkSender.messages.stream().filter(m -> m.contains("confirm ")).findFirst().orElseThrow();
             String code = confirmLine.replaceAll(".*confirm ([0-9a-f]+).*", "$1");
-            handler.execute(bulkSender, "spb", new String[]{"bulkupdate", "confirm", code});
+            handler.execute(bulkSender, "stonyperms", new String[]{"bulkupdate", "confirm", code});
             assertTrue(bulkSender.awaitMessages(3, 5, TimeUnit.SECONDS));
             assertTrue(bulkSender.messages.getLast().contains("Bulk update complete"));
 
             // bulkupdate --confirm bypasses preview
             FakeSender directBulk = new FakeSender("Admin", true, true);
-            handler.execute(directBulk, "spb", new String[]{"bulkupdate", "users", "update", "group", "mvp", "group == vip", "--confirm"});
+            handler.execute(directBulk, "stonyperms", new String[]{"bulkupdate", "users", "update", "group", "mvp", "group == vip", "--confirm"});
             assertTrue(directBulk.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("POST /v1/bulkupdate:") && c.contains("\"dryRun\":false") && c.contains("\"mvp\"")));
 
             // permission settemp + modifier & unsettemp
             FakeSender permSet = new FakeSender("Admin", true, true);
-            handler.execute(permSet, "spb", new String[]{"user", "Steve", "permission", "settemp", "fly.use", "true", "1h", "accumulate", "server=lobby"});
+            handler.execute(permSet, "stonyperms", new String[]{"user", "Steve", "permission", "settemp", "fly.use", "true", "1h", "accumulate", "server=lobby"});
             assertTrue(permSet.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.contains("/v1/users/Steve/permissions:") && c.contains("\"modifier\":\"accumulate\"")));
 
             FakeSender permUnset = new FakeSender("Admin", true, true);
-            handler.execute(permUnset, "spb", new String[]{"user", "Steve", "permission", "unsettemp", "fly.use", "server=lobby"});
+            handler.execute(permUnset, "stonyperms", new String[]{"user", "Steve", "permission", "unsettemp", "fly.use", "server=lobby"});
             assertTrue(permUnset.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("DELETE /v1/users/Steve/permissions?") && c.contains("tempOnly=true")));
 
             // parent settrack, cleartrack, removetemp
             FakeSender trkSet = new FakeSender("Admin", true, true);
-            handler.execute(trkSet, "spb", new String[]{"user", "Steve", "parent", "settrack", "donors", "mvp", "server=lobby"});
+            handler.execute(trkSet, "stonyperms", new String[]{"user", "Steve", "parent", "settrack", "donors", "mvp", "server=lobby"});
             assertTrue(trkSet.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("POST /v1/users/Steve/tracks/donors:") && c.contains("\"mvp\"")));
 
             FakeSender trkClear = new FakeSender("Admin", true, true);
-            handler.execute(trkClear, "spb", new String[]{"user", "Steve", "parent", "cleartrack", "donors"});
+            handler.execute(trkClear, "stonyperms", new String[]{"user", "Steve", "parent", "cleartrack", "donors"});
             assertTrue(trkClear.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("DELETE /v1/users/Steve/tracks/donors")));
 
             FakeSender remTemp = new FakeSender("Admin", true, true);
-            handler.execute(remTemp, "spb", new String[]{"user", "Steve", "parent", "removetemp", "vip"});
+            handler.execute(remTemp, "stonyperms", new String[]{"user", "Steve", "parent", "removetemp", "vip"});
             assertTrue(remTemp.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("DELETE /v1/users/Steve/parents/vip?") && c.contains("tempOnly=true")));
 
             // meta settemp + modifier, addprefix (mode=add), addtempprefix (mode=add + modifier)
             FakeSender metaTemp = new FakeSender("Admin", true, true);
-            handler.execute(metaTemp, "spb", new String[]{"user", "Steve", "meta", "settemp", "color", "gold", "30m", "replace", "server=lobby"});
+            handler.execute(metaTemp, "stonyperms", new String[]{"user", "Steve", "meta", "settemp", "color", "gold", "30m", "replace", "server=lobby"});
             assertTrue(metaTemp.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.contains("/v1/users/Steve/meta/color:") && c.contains("\"modifier\":\"replace\"")));
 
             FakeSender addPref = new FakeSender("Admin", true, true);
-            handler.execute(addPref, "spb", new String[]{"user", "Steve", "meta", "addprefix", "20", "&b[S]", "server=lobby"});
+            handler.execute(addPref, "stonyperms", new String[]{"user", "Steve", "meta", "addprefix", "20", "&b[S]", "server=lobby"});
             assertTrue(addPref.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.contains("/v1/users/Steve/prefixes:") && c.contains("\"mode\":\"add\"")));
 
             FakeSender addTempPref = new FakeSender("Admin", true, true);
-            handler.execute(addTempPref, "spb", new String[]{"user", "Steve", "meta", "addtempprefix", "30", "&e[T]", "1h", "deny"});
+            handler.execute(addTempPref, "stonyperms", new String[]{"user", "Steve", "meta", "addtempprefix", "30", "&e[T]", "1h", "deny"});
             assertTrue(addTempPref.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.contains("/v1/users/Steve/prefixes:") && c.contains("\"mode\":\"add\"") && c.contains("\"modifier\":\"deny\"")));
 
             // track clone + group permission settemp modifier
             FakeSender trkClone = new FakeSender("Admin", true, true);
-            handler.execute(trkClone, "spb", new String[]{"track", "donors", "clone", "staff"});
+            handler.execute(trkClone, "stonyperms", new String[]{"track", "donors", "clone", "staff"});
             assertTrue(trkClone.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("POST /v1/tracks:") && c.contains("\"name\":\"staff\"")));
 

@@ -37,14 +37,14 @@ adapters to restore their pre-bridge behavior. No data migration exists.
 1. Install the Paper jar on a non-production backend.
 2. Point it at the staging Gate API; set `fail-closed: false` and
    `apply-to-ops: false` for the first boot so ops stay vanilla while you validate.
-3. Verify `/spb status`, `/spb check`, and that no permissions changed
+3. Verify `/stonyperms status`, `/stonyperms check`, and that no permissions changed
    unexpectedly.
 4. Compare a sample of `player.hasPermission(...)` results (via a test plugin
    or existing commands) with `/sp check` on the proxy.
 5. Switch `fail-closed: true`, keep `apply-to-ops` as appropriate, and restart.
 6. Test the failure path: stop the API (or firewall the port), confirm cached
    snapshots serve during the grace window and grants disappear afterward.
-7. Test recovery: start the API, `/spb refresh`, confirm grants return.
+7. Test recovery: start the API, `/stonyperms refresh`, confirm grants return.
 
 Rollback: remove the plugin jar, restart Paper. Bukkit attachments are removed
 on disable; no persistent state is written by the bridge.
@@ -55,7 +55,7 @@ on disable; no persistent state is written by the bridge.
 2. Configure a different `serverName` matching Gate's backend name.
 3. Verify a mod that uses `Permissions.check` (or a small test mod) sees
    StonyPerms values, including a wildcard and a context-scoped node.
-4. Verify `/spb status` on console and as an op.
+4. Verify `/stonyperms status` on console and as an op.
 5. Repeat the failure/recovery test.
 6. Confirm no other `PermissionCheckEvent` provider is installed.
 
@@ -68,7 +68,7 @@ Rollback: remove the mod jar; no persistent state.
 - Run for at least one full cache/stale cycle and one deploy/restart.
 - Watch:
   - backend logs for refresh failures (rate-limited),
-  - `/spb status` cache size and last error,
+  - `/stonyperms status` cache size and last error,
   - proxy logs for API errors,
   - player reports of missing/extra permissions.
 - Only then roll to the remaining backends, one at a time.
@@ -84,10 +84,10 @@ Rollback: remove the mod jar; no persistent state.
 
 ## Acceptance criteria
 
-- `/sp check` and `/spb check` agree for a matrix of users, groups, wildcards,
+- `/sp check` and `/stonyperms check` agree for a matrix of users, groups, wildcards,
   negations, contexts, and temporary nodes.
 - A group change on Gate is visible on the backend within
-  `refresh-seconds` (or one `/spb refresh`).
+  `refresh-seconds` (or one `/stonyperms refresh`).
 - API outage behavior matches the configured fail-closed/stale policy.
 - No token appears in logs, config committed to git, or API responses.
 - Rollback requires removing/disabling the backend adapter; disabling the API

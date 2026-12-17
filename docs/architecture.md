@@ -43,7 +43,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
   ├─ PlaceholderAPI (%stonyperms_*%)       ├─ FabricRuntime (SSE + refresh)
   ├─ Vault Permission & Chat (softdepend)  ├─ StonyPermsEvents (USER_UPDATED /
   ├─ Bukkit ServicesManager API + Event    │    CHANGE_RECEIVED)
-  └─ /spb command                          └─ /spb command
+  └─ /stonyperms command                   └─ /stonyperms command
 ```
 
 ### Proxy Side (`gate-stonyperms`)
@@ -60,7 +60,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
   2. Inherited groups in snapshot array order (descending weight).
   3. Within each source, exact keys beat wildcards, and the longest matching wildcard wins.
 - `PermissionService` & `DefaultStonyPermsAPI`: Fail-closed / stale-grace policy, synchronous cache accessors (`getCachedSnapshot`, `checkCached`, `getPrimaryGroup`, `getGroups`, `inGroup`, `getPrefix`, `getSuffix`, `getMeta`, `getAllMeta`), async authoritative reads (`fetchSnapshot`, `fetchSnapshotsBatch`, `listUsers`, `resolveUser`, `fetchUserRecord`, `fetchAllGroups`, `fetchGroup`, `fetchGroupMembers`, `fetchTracks`, `fetchTrack`, `checkAuthoritative`, `fetchHealth`), reactive listeners (`onUserUpdated`, `onChangeEvent`), and write methods that fail closed before HTTP when `!isWriteEnabled()`.
-- `CommandHandler`: Shared `/spb` command parser and tab completer across Paper and Fabric, including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on Gate.
+- `CommandHandler`: Shared `/stonyperms` command parser and tab completer across Paper and Fabric, including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on Gate.
 
 ### Paper Adapter (`paper`)
 
@@ -72,7 +72,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
 ### Fabric Adapter (`fabric`)
 
 - Registers `fabric-permissions-api` listeners: `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`.
-- `applyToOps` (`true` default): when `false`, `FabricRuntime.isOpBypassed` returns `true` for server ops so `fabric-permissions-api` defers (`TriState.DEFAULT`) rather than applying StonyPerms grants/denials. Independently, `/spb` retains console and `playerList.isOp(...)` break-glass authorization.
+- `applyToOps` (`true` default): when `false`, `FabricRuntime.isOpBypassed` returns `true` for server ops so `fabric-permissions-api` defers (`TriState.DEFAULT`) rather than applying StonyPerms grants/denials. Independently, `/stonyperms` retains console and `playerList.isOp(...)` break-glass authorization.
 - Hooks SSE events (`user_updated` / `user_deleted` -> targeted player refresh if online; `group_updated` / `group_deleted` / `reload` / `expiry_cleanup` -> `refreshAll`), `JOIN`, and periodic polling (`refreshSeconds`).
 - Exposes `StonyPermsFabricMod.api()` and fires `StonyPermsEvents.USER_UPDATED` (on the server thread when available) and `StonyPermsEvents.CHANGE_RECEIVED`.
 
@@ -85,5 +85,5 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
 | API down, no cache, `fail-closed=true` | Deny bridge-managed permissions (`Tri.FALSE` / empty attachment); platform defaults for unmanaged nodes |
 | API down, cache within `stale-grace-seconds` | Serve cached snapshot when `use-stale-on-error=true` |
 | API down, cache past `stale-grace-seconds` | Deny if `fail-closed=true`, else fall back to platform defaults |
-| `write.enabled=false` or missing write token | Write API methods and mutating `/spb` subcommands fail closed without issuing HTTP writes |
+| `write.enabled=false` or missing write token | Write API methods and mutating `/stonyperms` subcommands fail closed without issuing HTTP writes |
 | Missing read token on startup | Adapter logs a clear error and disables itself cleanly without crashing the server |

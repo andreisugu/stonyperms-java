@@ -125,9 +125,9 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         getServer().getPluginManager().registerEvents(this, this);
-        if (getCommand("spb") != null) {
-            getCommand("spb").setExecutor(this);
-            getCommand("spb").setTabCompleter(this);
+        if (getCommand("stonyperms") != null) {
+            getCommand("stonyperms").setExecutor(this);
+            getCommand("stonyperms").setTabCompleter(this);
         }
         if (paperConfig.isStandalone()) {
             String targetDesc = localBackend != null ? localBackend.manager().storage().describeTarget() : paperConfig.standalone().storageDir().toString();
@@ -349,11 +349,14 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     private void registerStandaloneCommand() {
         unregisterStandaloneCommand();
+        // Standalone-only short code. plugin.yml owns /stonyperms in both modes, so this command
+        // deliberately carries no alias: aliasing it would shadow the plugin command and drop it
+        // from the command map on the next reload back to bridge mode.
         Command cmd = new Command(
                 "sp",
                 "StonyPerms standalone permission administration",
                 "/sp <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>",
-                List.of("stonyperms")) {
+                List.of()) {
             @Override
             public boolean execute(CommandSender sender, String commandLabel, String[] args) {
                 return StonyPermsPlugin.this.onCommand(sender, this, commandLabel, args);

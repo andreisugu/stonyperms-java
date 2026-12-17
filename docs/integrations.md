@@ -11,21 +11,21 @@ The Purpur 26.3 lobby (`cec14d00`) runs `paynow-bukkit-modern-1.0.7.jar` linked 
 - **Purpur lobby (trusted fulfillment node only):** set `write.enabled: true`, `write.default-actor: "paynow-lobby"` (or custom actor), and provision a **single-line `0600`** `plugins/StonyPerms/write.token` (or `STONYPERMS_WRITE_TOKEN`) matching Gate's `api_write_token_file`.
 - **Survival & Creative Fabric backends:** keep `write.enabled: false` with **no write token** on disk, and keep `sse.enabled: true`. When PayNow runs a grant on the Purpur lobby, Gate bumps revision and pushes `user_updated` over SSE so Survival and Creative refresh within milliseconds.
 
-### Recommended PayNow Console Commands (`/spb`)
+### Recommended PayNow Console Commands (`/stonyperms`)
 
 PayNow executes console commands asynchronously without requiring the target player to have a pre-existing Gate record (`CommandHandler` runs `withOnlineAutoEnsure` if an online player is not yet stored):
 
 ```text
 # Grant VIP for 30 days (idempotent stacking on renewals via accumulate)
-spb user {player} group accumulate vip 30d
+stonyperms user {player} group accumulate vip 30d
 
 # Or initial grant / server-scoped grant
-spb user {player} group add vip 30d
-spb user {player} group add vip 30d server=survival
+stonyperms user {player} group add vip 30d
+stonyperms user {player} group add vip 30d server=survival
 
 # Or promote along a cosmetic track / set profile metadata
-spb user {player} promote cosmetic
-spb user {player} meta set badge vip
+stonyperms user {player} promote cosmetic
+stonyperms user {player} meta set badge vip
 ```
 
 Duration syntax (`DurationParser`): supports `s`, `m`, `h`, `d`, `w`, `mo` (30d), `y`, compound tokens such as `30d12h`, or `permanent` (max 10 years / `315360000` seconds). Trailing `key=value` tokens set StonyPerms contexts (`ContextParser`).

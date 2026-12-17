@@ -75,8 +75,8 @@ the public internet.
 5. Restart Paper and check:
 
    ```text
-   /spb status
-   /spb check <player> <node>
+   /stonyperms status
+   /stonyperms check <player> <node>
    ```
 
 `server-name` must match the name Gate uses in its `server` context. If you do
@@ -127,7 +127,7 @@ Requirements on the Fabric server:
 
 4. Put the token in `config/token` (relative to the Fabric config directory)
    with mode `600`, or set `STONYPERMS_TOKEN`.
-5. Restart and check `/spb status` in the server console or as an op.
+5. Restart and check `/stonyperms status` in the server console or as an op.
 
 ### Fabric behavior
 
@@ -174,21 +174,41 @@ Permission nodes lost the `bridge` segment as well: `stonyperms.bridge.admin`
 and `stonyperms.bridge.write` are now `stonyperms.admin` and
 `stonyperms.write`. Update any LuckPerms grants that name the old nodes.
 
-## 5. Common checks
+## 5. Upgrading from `/spb`
+
+The administration command was renamed from `/spb` to `/stonyperms`. The old
+name is gone: there is no alias, so `/spb` fails as an unknown command on both
+Paper and Fabric.
+
+| Mode | After this rename |
+| --- | --- |
+| `mode: "bridge"` | `/stonyperms` only. `/sp` is still left to Gate on the proxy. |
+| `mode: "standalone"` | `/stonyperms` and `/sp`. |
+
+- Nothing else changed. Subcommands, arguments, and durations are identical, so
+  `/spb user Steve group add vip 30d` becomes
+  `/stonyperms user Steve group add vip 30d`.
+- This rename did **not** touch permission nodes. They are `stonyperms.admin`
+  and `stonyperms.write`, exactly as in section 4 above.
+- Anything that dispatches the command by name needs updating: PayNow or store
+  fulfillment console commands, RCON/scripts, command blocks, cron jobs, and any
+  permission plugin `allowed-commands` style allowlist that names `spb`.
+
+## 6. Common checks
 
 ```bash
 # proxy truth
 /sp check Steve example.node
 
 # backend snapshot/attachment
-/spb status
-/spb check Steve example.node
+/stonyperms status
+/stonyperms check Steve example.node
 
 # force a refresh after a group change
-/spb refresh Steve
+/stonyperms refresh Steve
 ```
 
-If `/spb status` shows a last error, check in this order:
+If `/stonyperms status` shows a last error, check in this order:
 
 1. Is `api_enabled = true` and is Gate listening?
 2. Does the token match (environment variable first)?
@@ -197,7 +217,7 @@ If `/spb status` shows a last error, check in this order:
 5. For Paper, is the node declared by a plugin or present literally in the
    snapshot?
 
-## 6. Ports and network
+## 7. Ports and network
 
 | From | To | Port | Notes |
 | --- | --- | --- | --- |

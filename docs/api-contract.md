@@ -37,10 +37,10 @@ When `sse.enabled` is `true` (default), `StonyPermsEventStream` opens a long-liv
 
 ### Authoritative Check & Read Diagnostics
 
-- `POST /v1/check` (`{"uuid":"...","permission":"...","contexts":{...}}`) -> `{"value":"true"|"false"|"undefined","source":"...","revision":...}`. Used by `/spb check`.
+- `POST /v1/check` (`{"uuid":"...","permission":"...","contexts":{...}}`) -> `{"value":"true"|"false"|"undefined","source":"...","revision":...}`. Used by `/stonyperms check`.
 - `GET /v1/users?group=&limit=&offset=` -> paginated `UsersPage`.
 - `GET /v1/users/by-name/{username}` -> `UserRecord` (`404 user_not_found` -> `Optional.empty()` in `resolveUser`).
-- `GET /v1/users/{id}` -> `UserRecord` by UUID or username (used by `/spb user <target> info`).
+- `GET /v1/users/{id}` -> `UserRecord` by UUID or username (used by `/stonyperms user <target> info`).
 - `GET /v1/groups`, `GET /v1/groups/{name}`, `GET /v1/groups/{name}/members` -> group list, details, and membership (`GroupMember` entries with `permanent`, `expiry`, `contexts`).
 - `GET /v1/tracks`, `GET /v1/tracks/{name}` -> track definitions.
 
@@ -49,7 +49,7 @@ When `sse.enabled` is `true` (default), `StonyPermsEventStream` opens a long-liv
 When `write.enabled = true` and a write token is configured, `StonyPermsClient` calls write/admin endpoints with:
 
 - `Authorization: Bearer <writeToken>`
-- `X-StonyPerms-Actor: <actor>` (omitted if blank; `/spb` defaults to player name / `"console"`, while programmatic API callers default to `write.default-actor`, or `"paper:<server-name>"` / `"paper"` on Paper and `"fabric:<serverName>"` / `"fabric"` on Fabric)
+- `X-StonyPerms-Actor: <actor>` (omitted if blank; `/stonyperms` defaults to player name / `"console"`, while programmatic API callers default to `write.default-actor`, or `"paper:<server-name>"` / `"paper"` on Paper and `"fabric:<serverName>"` / `"fabric"` on Fabric)
 - Optional `Idempotency-Key: <key>` (inspects `X-Idempotency-Replayed: true` into `MutationResult.replayed()`)
 
 Endpoints mapped in `StonyPermsClient`:

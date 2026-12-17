@@ -248,10 +248,11 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
     private static void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            dispatcher.register(buildCommandTree("spb"));
+            dispatcher.register(buildCommandTree("stonyperms"));
+            // /sp stays standalone-only: Gate owns /sp on the proxy, and claiming it in bridge
+            // mode is what makes the two fight over the same command name.
             if (FabricConfig.peekIsStandalone(FabricLoader.getInstance().getConfigDir())) {
                 dispatcher.register(buildCommandTree("sp"));
-                dispatcher.register(buildCommandTree("stonyperms"));
             }
         });
     }

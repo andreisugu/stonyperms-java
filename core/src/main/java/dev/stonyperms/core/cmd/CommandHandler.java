@@ -45,7 +45,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 
 /**
- * Shared execution and tab-completion engine for /spb across Paper and Fabric.
+ * Shared execution and tab-completion engine for /stonyperms across Paper and Fabric.
  */
 public final class CommandHandler {
 
@@ -458,7 +458,7 @@ public final class CommandHandler {
     }
 
     // -------------------------------------------------------------------------
-    // /spb user <target> ...
+    // /stonyperms user <target> ...
     // -------------------------------------------------------------------------
 
     private void handleUser(Object sender, String label, List<String> args) {
@@ -559,7 +559,7 @@ public final class CommandHandler {
     }
 
     // -------------------------------------------------------------------------
-    // /spb group <list | <name> ...>
+    // /stonyperms group <list | <name> ...>
     // -------------------------------------------------------------------------
 
     private void handleGroup(Object sender, String label, List<String> args) {
@@ -1069,7 +1069,7 @@ public final class CommandHandler {
     }
 
     // -------------------------------------------------------------------------
-    // /spb track <list | <name> ...>
+    // /stonyperms track <list | <name> ...>
     // -------------------------------------------------------------------------
 
     private void handleTrack(Object sender, String label, List<String> args) {
@@ -1190,7 +1190,7 @@ public final class CommandHandler {
     }
 
     // -------------------------------------------------------------------------
-    // /spb log [limit] [targetType=...] [target=...] [actor=...]
+    // /stonyperms log [limit] [targetType=...] [target=...] [actor=...]
     // -------------------------------------------------------------------------
 
     private void handleLog(Object sender, List<String> args) {

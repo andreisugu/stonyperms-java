@@ -39,7 +39,7 @@ Choose per backend whether `stonyperms-java` mirrors [`gate-stonyperms`](https:/
 | **Source of truth** | Gate proxy (`gate-stonyperms` `v0.3.0`) | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) |
 | **Network dependency** | Scoped Bearer HTTP + live `GET /v1/events` SSE | Zero Gate / HTTP requirement |
 | **Evaluation parity** | Proxy evaluates; bridge caches & materializes snapshots | Identical Java `LocalPermissionEngine` verified against `spec/` (`SHA256SUMS` in CI) |
-| **Commands exposed** | `/spb` *(never claims `/sp` so Gate keeps `/sp`)* | `/spb`, `/sp`, and `/stonyperms` |
+| **Commands exposed** | `/stonyperms` *(never claims `/sp` so Gate keeps `/sp`)* | `/stonyperms` and `/sp` |
 | **Write control** | Opt-in (`write.enabled: true` + distinct write token) | Enabled by default unless `write.enabled: false` |
 
 ---
@@ -161,15 +161,15 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric). Set `server-name` (`serverName` on Fabric) to match the Gate backend name used in StonyPerms contexts.
 
 - **Near-real-time propagation:** With `sse.enabled: true` (default), backends subscribe to `GET /v1/events` (`text/event-stream`) with exponential backoff (`1000ms`–`30000ms`), while `ETag` / `If-None-Match` polling (`refresh-seconds: 30`) provides self-healing fallback.
-- **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/spb` mutations, `/spb log`, `/spb reload remote`, `StonyPermsAPI` writes, and Vault write calls.
+- **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/stonyperms` mutations, `/stonyperms log`, `/stonyperms reload remote`, `StonyPermsAPI` writes, and Vault write calls.
 
 ### Modules
 
 | Module | Artifact | Purpose |
 | :--- | :--- | :--- |
 | `core` | library / nested Fabric jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
-| `paper` | `stonyperms-java-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/spb` (+ standalone `/sp`) |
-| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/spb` (+ standalone `/sp`) |
+| `paper` | `stonyperms-java-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` (+ standalone `/sp`) |
+| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/stonyperms` (+ standalone `/sp`) |
 
 ---
 
@@ -198,9 +198,9 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 
 - **`stonyperms.admin`** *(default `op`)* — `status`, `info`, `refresh [player]`, `check <player> <permission>`, `search <query> [page]`, `reload`, `user <player> <info|permission info|parent info>`, `group list|<name> <info|members|permission info|parent info>`, `track list|<name> info`.
 - **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`.
-- **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/sp`, `/stonyperms`, and `/spb` without requiring proxy-style bridge nodes.
+- **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/stonyperms` and `/sp` without requiring proxy-style bridge nodes.
 
-> Running `/spb editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/) with clickable Adventure URLs in chat.
+> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://andreisugu.github.io/gate-stonyperms/) with clickable Adventure URLs in chat.
 
 ---
 
@@ -248,7 +248,7 @@ Outputs:
 | Project | Role | Stack |
 | :--- | :--- | :--- |
 | [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
-| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/spb` & `/sp`, Vault & PAPI | `Java 25` |
+| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |
 | [`gate-discord4gate`](https://github.com/andreisugu/gate-discord4gate) | Bidirectional Discord <> Minecraft chat, slash commands & webhook avatars | `Go 1.26` |
 | [`gate-hybridforwarding`](https://github.com/andreisugu/gate-hybridforwarding) | Per-backend Velocity Modern, Legacy BungeeCord, BungeeGuard & None forwarding | `Go 1.26` |

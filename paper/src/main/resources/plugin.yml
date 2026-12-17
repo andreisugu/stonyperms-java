@@ -7,13 +7,13 @@ author: andreisugu
 website: https://github.com/andreisugu/stonyperms-java
 softdepend: [Vault, PlaceholderAPI]
 commands:
-  spb:
+  stonyperms:
     description: StonyPerms Java administration
-    usage: /spb <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>
+    usage: /stonyperms <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>
 permissions:
   stonyperms.admin:
     description: Inspect status and snapshots, reload StonyPerms Java, and administer users, groups, and tracks
     default: op
   stonyperms.write:
-    description: Mutate StonyPerms users, groups, and tracks via /spb or /sp
+    description: Mutate StonyPerms users, groups, and tracks via /stonyperms or /sp
     default: op

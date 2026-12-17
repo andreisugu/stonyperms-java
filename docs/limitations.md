@@ -49,4 +49,4 @@ Wildcards are expanded against that declared universe:
 ## Ops and break-glass
 
 - `apply-to-ops: true` (default) applies StonyPerms permissions to operators on both Paper and Fabric. Setting `apply-to-ops: false` skips ops (`Paper` skips attachment application; `Fabric` `isOpBypassed` yields `TriState.DEFAULT`), leaving them vanilla without denying them.
-- Fabric console and `ops.json` ops retain break-glass `/spb` access in both modes.
+- Fabric console and `ops.json` ops retain break-glass `/stonyperms` access in both modes.

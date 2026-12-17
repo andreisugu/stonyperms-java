@@ -34,11 +34,11 @@ The StonyPerms HTTP API is an internal service-to-service control interface, not
 
 - **Two command permission nodes** (both default `op`):
   - `stonyperms.admin`: diagnostics (`status`, `refresh`, `check`), local `reload`, and read-only lookups (`user info`, `group list|info|members`, `track list|info`).
-  - `stonyperms.write`: cross-server mutations (`user`, `group`, `track`), `log`, and `reload remote`. Mutating `/spb` commands also fail closed whenever `write.enabled: false`.
+  - `stonyperms.write`: cross-server mutations (`user`, `group`, `track`), `log`, and `reload remote`. Mutating `/stonyperms` commands also fail closed whenever `write.enabled: false`.
 - **Fabric `applyToOps` (`true` default) & break-glass:**
   - When `applyToOps: false`, `FabricRuntime.isOpBypassed` defers `fabric-permissions-api` checks for server ops (`TriState.DEFAULT`) rather than enforcing StonyPerms grants/denials on ops.
-  - Independently, Fabric `/spb` retains console and `ops.json` (`playerList.isOp(...)`) break-glass access so admins can always inspect or reload a broken bridge.
-  - Fabric `/spb reload` requires `hasAdminPermission`; `/spb reload remote` additionally requires `hasWritePermission` (both admin and write permission plus `write.enabled: true`).
+  - Independently, Fabric `/stonyperms` retains console and `ops.json` (`playerList.isOp(...)`) break-glass access so admins can always inspect or reload a broken bridge.
+  - Fabric `/stonyperms reload` requires `hasAdminPermission`; `/stonyperms reload remote` additionally requires `hasWritePermission` (both admin and write permission plus `write.enabled: true`).
 - **Paper zero-shading plugin isolation:** `paper/build.gradle.kts` compiles against `VaultAPI` and `PlaceholderAPI` via `compileOnly` with `softdepend: [Vault, PlaceholderAPI]` in `plugin.yml`. Neither optional dependency JAR is shaded into the plugin artifact, avoiding classpath pollution and letting Paper isolate optional integrations cleanly.
 
 ## Abuse Controls, Idempotency & Auditability
@@ -46,4 +46,4 @@ The StonyPerms HTTP API is an internal service-to-service control interface, not
 - **Per-IP rate limiting on Gate:** Default `60/s` burst `120` for reads and `15/s` burst `30` for write/admin routes (`RemoteAddr`-based, ignoring `X-Forwarded-For`), returning `429 rate_limited` + `Retry-After: 1`.
 - **Idempotency & conflict detection:** HTTP writes supporting `Idempotency-Key` verify a SHA-256 digest of canonicalized query parameters and raw JSON body, rejecting payload reuse mismatches with `409 idempotency_conflict`.
 - **Fail-closed user resolution:** User mutation paths reject unknown usernames with `404 user_not_found`; offline UUID synthesis only occurs when explicitly requested via `POST /v1/users` with `"createOffline": true`.
-- **Audit trail:** Gate records `X-StonyPerms-Actor` (defaults on `/spb` to sender username / `"console"`, and on programmatic bridge API calls to `write.default-actor` or `paper:<server>` / `fabric:<server>`) in StonyPerms' audit log and SSE change events.
+- **Audit trail:** Gate records `X-StonyPerms-Actor` (defaults on `/stonyperms` to sender username / `"console"`, and on programmatic bridge API calls to `write.default-actor` or `paper:<server>` / `fabric:<server>`) in StonyPerms' audit log and SSE change events.

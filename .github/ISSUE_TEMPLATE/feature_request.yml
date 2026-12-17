@@ -7,7 +7,7 @@ body:
       value: |
         This implementation speaks a data model and a protocol two other plugins also speak, so a
         proposal that changes either usually becomes a change in `stonyperms-java`,
-        [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) (where the canonical
+        [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) (where the canonical
         `spec/` lives) and
         [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin) together. A
         proposal for a fourth platform is a module rather than a change to `core`; see

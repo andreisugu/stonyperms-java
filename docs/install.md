@@ -7,8 +7,8 @@ owner.
 
 On the Gate host:
 
-1. Update to a `gate-stonyperms` build containing the read-only API (PR
-   `andreisugu/gate-stonyperms#1`).
+1. Update to a `stonyperms-gate` build containing the read-only API (PR
+   `andreisugu/stonyperms-gate#1`).
 2. Enable the API in `config/stonyperms.toml`:
 
    ```toml

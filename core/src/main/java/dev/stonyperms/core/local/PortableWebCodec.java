@@ -15,7 +15,7 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Encodes and decodes portable {@code sp1_} gzipped + unpadded base64url payloads
- * compatible with StonyPermsWeb ({@code gate-stonyperms/manager/web_sessions.go}).
+ * compatible with StonyPermsWeb ({@code stonyperms-gate/manager/web_sessions.go}).
  */
 public final class PortableWebCodec {
 

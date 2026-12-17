@@ -23,7 +23,7 @@ here, since the collection step is what proves it produced a jar.
 ## Does it touch the rest of the family
 
 The mirror of `spec/` under `core/src/test/resources` is canonical in
-[`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms), and the HTTP protocol is
+[`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate), and the HTTP protocol is
 shared with [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin).
 
 - [ ] No: this is internal to `stonyperms-java`.

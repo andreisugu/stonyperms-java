@@ -1,6 +1,6 @@
 # Limitations & Operational Boundaries (v0.2)
 
-These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `gate-stonyperms`.
+These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `stonyperms-gate`.
 
 ## The Minecraft line this release targets
 
@@ -61,7 +61,7 @@ Wildcards are expanded against that declared universe:
 
 ## Single-line bridge token files
 
-`gate-stonyperms` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper (`PaperConfig`) and Fabric (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper or Fabric host.
+`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper (`PaperConfig`) and Fabric (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper or Fabric host.
 
 ## Write path & idempotency boundaries
 

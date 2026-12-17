@@ -8,7 +8,7 @@ Make StonyPerms on Gate the single source of truth for Paper and Fabric server-s
 
 StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inheritance, weights, wildcards, contexts, expiry, affixes, metadata, and the audit log. Backends talk to Gate's `api.Server` over HTTP/SSE rather than reading storage files or sharing SQLite/Postgres:
 
-- **One evaluation implementation:** `gate-stonyperms` resolves effective snapshots (`EffectiveUser`) and single checks (`EvaluateUser`); the core Java `PermissionResolver` mirrors that precedence order cleanly.
+- **One evaluation implementation:** `stonyperms-gate` resolves effective snapshots (`EffectiveUser`) and single checks (`EvaluateUser`); the core Java `PermissionResolver` mirrors that precedence order cleanly.
 - **No shared database coupling:** Backends on remote hosts communicate strictly over tailnet/WireGuard or TLS without filesystem locks or DB credentials.
 - **Near-real-time invalidation + self-healing polling:** SSE (`GET /v1/events`) triggers immediate targeted refreshes while `ETag` / `If-None-Match` periodic refreshes recover automatically from transient stream drops.
 - **Opt-in, fail-closed write delegation:** Cross-server mutations go through Gate's HTTP write routes with separate write-tier authentication, `X-StonyPerms-Actor` attribution, and `Idempotency-Key` support, so Gate's in-memory manager and audit log remain the sole writer.
@@ -17,7 +17,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│ Gate + gate-stonyperms                                   │
+│ Gate + stonyperms-gate                                   │
 │  Manager ── Engine ── EventBus (ChangeEvent)             │
 │      │                                                   │
 │  api.Server (net/http, Read Tier + Opt-In Write Tier)    │
@@ -46,7 +46,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
   └─ /stonyperms command                   └─ /stonyperms command
 ```
 
-### Proxy Side (`gate-stonyperms`)
+### Proxy Side (`stonyperms-gate`)
 
 `api.Server` starts when `api_enabled = true`. `api_write_enabled` defaults to `false`; if `api_write_enabled = true` and write-token loading fails, Gate disables the write tier instead of falling back to read tokens. Overlapping tokens between read and write tiers are rejected by `api.New`. Per-IP token buckets (`api_rate_limit_*`, `api_write_rate_limit_*`) protect both tiers, and `GET /v1/events` fans out typed `ChangeEvent` records from `manager.EventBus`.
 

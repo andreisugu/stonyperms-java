@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.StringJoiner;
 
 /**
- * Authoritative Java permission calculation engine matching gate-stonyperms/engine
+ * Authoritative Java permission calculation engine matching stonyperms-gate/engine
  * and the canonical StonyPerms specification.
  */
 public final class LocalPermissionEngine {

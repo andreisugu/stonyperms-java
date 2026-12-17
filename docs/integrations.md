@@ -1,6 +1,6 @@
 # Chaonius Integrations & Developer API (v0.2)
 
-This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `gate-stonyperms` + `stonyperms-java` v0.2.
+This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `stonyperms-gate` + `stonyperms-java` v0.2.
 
 ---
 

@@ -35,11 +35,11 @@
 
 ## 🔀 Two Operating Modes
 
-Choose per backend whether `stonyperms-java` mirrors [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) over HTTP + SSE or runs standalone directly inside Paper / Fabric:
+Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) over HTTP + SSE or runs standalone directly inside Paper / Fabric:
 
 | Aspect | `mode: "bridge"` *(default)* | `mode: "standalone"` |
 | :--- | :--- | :--- |
-| **Source of truth** | Gate proxy (`gate-stonyperms` `v0.3.0`) | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) |
+| **Source of truth** | Gate proxy (`stonyperms-gate` `v0.3.0`) | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) |
 | **Network dependency** | Scoped Bearer HTTP + live `GET /v1/events` SSE | Zero Gate / HTTP requirement |
 | **Evaluation parity** | Proxy evaluates; bridge caches & materializes snapshots | Identical Java `LocalPermissionEngine` verified against `spec/` (`SHA256SUMS` in CI) |
 | **Commands exposed** | `/stonyperms` *(never claims `/sp` so Gate keeps `/sp`)* | `/stonyperms` and `/sp` |
@@ -60,11 +60,11 @@ Choose per backend whether `stonyperms-java` mirrors [`gate-stonyperms`](https:/
 
 ## 🗄️ Storage Backends (Standalone Mode)
 
-Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled** relational SQL databases using the exact same schema v1 (`spec/SPEC.md` §10) as [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms):
+Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled** relational SQL databases using the exact same schema v1 (`spec/SPEC.md` §10) as [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate):
 
 | Storage Type | Driver Bundled | Key Behavior |
 | :--- | :--- | :--- |
-| **`json`** *(default)* | Atomic JSON (`Gson`) | Reads/writes `groups.json`, `tracks.json`, `logs.json`, and `users/<uuid>.json` directly compatible with `gate-stonyperms`. |
+| **`json`** *(default)* | Atomic JSON (`Gson`) | Reads/writes `groups.json`, `tracks.json`, `logs.json`, and `users/<uuid>.json` directly compatible with `stonyperms-gate`. |
 | **`sqlite`** / `sqlite3` | `org.xerial:sqlite-jdbc:3.54.1.0` | Embedded single-file database (`<storage-dir>/stonyperms.db` by default or `database.file`), WAL journal mode, foreign keys enforced. |
 | **`mariadb`** / **`mysql`** | `org.mariadb.jdbc:mariadb-java-client:4.0.0` | Connects via MariaDB/MySQL wire protocol; uses InnoDB + `utf8mb4_bin` collation on `meta_key` columns to preserve exact key casing. |
 | **`postgresql`** / `postgres` | `org.postgresql:postgresql:42.7.14` | Full PostgreSQL support with `BIGSERIAL` log IDs, `ON CONFLICT` upserts, and standard `sslMode` mapping (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`). |
@@ -122,7 +122,7 @@ standalone:
 ## 🌉 Bridge Mode & Quick Start
 
 ```text
-Gate + gate-stonyperms (single source of truth)
+Gate + stonyperms-gate (single source of truth)
         │  Bearer HTTP/JSON + GET /v1/events SSE (read tier)
         │  Opt-in write tier (write.enabled: false by default)
         ├──────────────► Paper plugin ──► PermissionAttachment / Vault / PAPI / ServicesManager
@@ -255,7 +255,7 @@ Outputs:
 
 | Project | Role | Stack |
 | :--- | :--- | :--- |
-| [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
+| [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
 | **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |
 | [`gate-discord4gate`](https://github.com/andreisugu/gate-discord4gate) | Bidirectional Discord <> Minecraft chat, slash commands & webhook avatars | `Go 1.26` |

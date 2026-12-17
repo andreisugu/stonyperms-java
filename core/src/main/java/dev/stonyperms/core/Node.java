@@ -56,7 +56,7 @@ public record Node(
         return expiry > 0 && nowEpochSeconds >= expiry;
     }
 
-    /** Mirrors model.Node.MatchesContext in gate-stonyperms. */
+    /** Mirrors model.Node.MatchesContext in stonyperms-gate. */
     public boolean matchesContext(Map<String, String> query) {
         return MetaEntry.matchesContextMap(contexts, query);
     }
@@ -81,7 +81,7 @@ public record Node(
         return compiled;
     }
 
-    /** Mirrors model.ExpandShorthand in gate-stonyperms. */
+    /** Mirrors model.ExpandShorthand in stonyperms-gate. */
     public static List<String> expandShorthand(String pattern) {
         if (pattern == null) {
             return List.of();

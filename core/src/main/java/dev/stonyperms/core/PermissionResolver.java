@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Reimplements the evaluation order of gate-stonyperms/engine on top of a
+ * Reimplements the evaluation order of stonyperms-gate/engine on top of a
  * resolved snapshot:
  *
  * <ol>

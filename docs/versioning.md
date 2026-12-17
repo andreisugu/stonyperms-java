@@ -1,6 +1,6 @@
 # Versioning
 
-`stonyperms-java`, `gate-stonyperms` and `stonyperms-pumpkin` ship as one family: one release
+`stonyperms-java`, `stonyperms-gate` and `stonyperms-pumpkin` ship as one family: one release
 names the same version in all three repositories. The tag is that number, and nothing else is:
 no `VERSION` file, no Gradle property to edit, no copy that can fall out of step. The current
 release is the tag `v0.4.0`.
@@ -47,9 +47,9 @@ follow the same rules.
 
 ## Why Gate's number is different, and why ours is not
 
-`gate-stonyperms` cannot be stamped with `-ldflags`, because it is a library compiled into
+`stonyperms-gate` cannot be stamped with `-ldflags`, because it is a library compiled into
 someone else's proxy; it reports the version the consumer pinned, read at runtime from the
-build's own metadata. Its [docs](https://github.com/andreisugu/gate-stonyperms/blob/main/docs/versioning.md)
+build's own metadata. Its [docs](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/versioning.md)
 explain that. This repository and Pumpkin produce files, so the build can name itself, and
 both derive the name from git the same way.
 
@@ -80,7 +80,7 @@ A tag build that would be published under a number its build does not report now
 The version is not bumped; it is tagged, in all three repositories, identically:
 
 ```bash
-# in each of stonyperms-java, stonyperms-pumpkin, gate-stonyperms
+# in each of stonyperms-java, stonyperms-pumpkin, stonyperms-gate
 git tag -a v0.4.0 -m 'StonyPerms v0.4.0'
 git push origin v0.4.0
 ```
@@ -106,9 +106,9 @@ Two channels publish from this repository, and the tag decides which one:
 | Versioned | `v0.4.0` | `StonyPerms Java v0.4.0` | one jar per Gradle module, plus `SHA256SUMS` |
 | Nightly | `nightly` | `StonyPerms Java nightly` | the same jars from the tip of `main`, plus `SHA256SUMS` |
 
-The family's third repository, `gate-stonyperms`, publishes a release with no asset at all, because
+The family's third repository, `stonyperms-gate`, publishes a release with no asset at all, because
 it is a Go plugin that is compiled into Gate rather than installed as a file; its
-[`docs/versioning.md`](https://github.com/andreisugu/gate-stonyperms/blob/main/docs/versioning.md)
+[`docs/versioning.md`](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/versioning.md)
 explains why.
 
 ### The jars are not interchangeable

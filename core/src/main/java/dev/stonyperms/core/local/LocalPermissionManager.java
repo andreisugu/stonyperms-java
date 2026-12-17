@@ -2969,7 +2969,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         }
     }
 
-    // Editor payload sanitizers matching gate-stonyperms/manager/web_sessions.go
+    // Editor payload sanitizers matching stonyperms-gate/manager/web_sessions.go
 
     private GroupRecord sanitizeEditorGroup(JsonLocalStorage.StoredGroup raw) throws ApiException {
         if (raw == null) {

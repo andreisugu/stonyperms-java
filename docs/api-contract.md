@@ -1,6 +1,6 @@
 # API contract used by the bridge (v0.2 / Schema v1)
 
-The authoritative specification lives in [`gate-stonyperms/docs/http-api.md`](https://github.com/andreisugu/gate-stonyperms/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-java` (`0.4.0`) relies on.
+The authoritative specification lives in [`stonyperms-gate/docs/http-api.md`](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-java` (`0.4.0`) relies on.
 
 ## Base URL, Authentication & Scope Tiers
 

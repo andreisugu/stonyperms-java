@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Executes the shared canonical conformance suite in {@code core/src/test/resources/spec/conformance/}
- * identically to {@code gate-stonyperms/manager/conformance_test.go}.
+ * identically to {@code stonyperms-gate/manager/conformance_test.go}.
  */
 class ConformanceSuiteTest {
 

@@ -34,7 +34,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * Atomic JSON flat-file storage provider matching gate-stonyperms/storage/json.go layout:
+ * Atomic JSON flat-file storage provider matching stonyperms-gate/storage/json.go layout:
  * <ul>
  *   <li>{@code groups.json} — map of lowercase group name to StoredGroup</li>
  *   <li>{@code tracks.json} — map of lowercase track name to StoredTrack</li>
@@ -67,7 +67,7 @@ public final class JsonLocalStorage implements LocalStorage {
             List<LogEntry> logs) {
     }
 
-    // Stored wire DTOs matching gate-stonyperms/model JSON tags (`omitempty`) identically.
+    // Stored wire DTOs matching stonyperms-gate/model JSON tags (`omitempty`) identically.
     public static final class StoredNode {
         public String key;
         public boolean value;

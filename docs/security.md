@@ -22,7 +22,7 @@ The StonyPerms HTTP API is an internal service-to-service control interface, not
 - **Bridge resolution precedence:**
   - Read: `STONYPERMS_TOKEN` env var -> inline `api.token` -> `api.token-file` (`tokenFile` on Fabric).
   - Write (checked only when `write.enabled: true`): `STONYPERMS_WRITE_TOKEN` env var -> inline `api.write-token` (`writeToken`) -> `api.write-token-file` (`writeTokenFile`).
-- **Single-line bridge token nuance:** While `gate-stonyperms` accepts up to 4 newline-separated tokens in its proxy token files for zero-downtime rotation, `stonyperms-java` (`PaperConfig` and `FabricConfig`) reads each backend token file as a single trimmed string (`Files.readString(path).trim()`). Always provision each bridge backend with its own **single-token `0600` file** rather than copying a multi-line proxy rotation file verbatim.
+- **Single-line bridge token nuance:** While `stonyperms-gate` accepts up to 4 newline-separated tokens in its proxy token files for zero-downtime rotation, `stonyperms-java` (`PaperConfig` and `FabricConfig`) reads each backend token file as a single trimmed string (`Files.readString(path).trim()`). Always provision each bridge backend with its own **single-token `0600` file** rather than copying a multi-line proxy rotation file verbatim.
 
 ## Network & Transport
 

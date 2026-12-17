@@ -3,7 +3,7 @@
 `stonyperms-java` is the StonyPerms implementation for Paper and Fabric, in three Gradle
 modules: `core` holds the engine, the storage backends, the HTTP client and the command tree,
 and `paper` and `fabric` adapt all of that to one server each. The other two members of the
-family are [`gate-stonyperms`](https://github.com/andreisugu/gate-stonyperms), the Go reference
+family are [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate), the Go reference
 implementation, and [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin).
 [`docs/adding-a-platform.md`](docs/adding-a-platform.md) is the contract a fourth module would
 follow.
@@ -45,7 +45,7 @@ rather than shipping nothing, which is why this runs on every pull request and n
 time. `dist/` is in `.gitignore`.
 
 `(cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)` is not a formality: that spec is
-a mirror of `spec/` in `gate-stonyperms`, which is canonical, and the checksums are what prove
+a mirror of `spec/` in `stonyperms-gate`, which is canonical, and the checksums are what prove
 the mirror still matches.
 
 ## The checks CI runs
@@ -99,7 +99,7 @@ is not part of it.
   `CommandPlatform` implementation instead, which is the same document.
 - **The spec, if you touched it.** A change to the data model, the collections or the export
   format is a change to what the other two speak, and the canonical copy lives in
-  `gate-stonyperms`: mirror it here, regenerate `SHA256SUMS`, and say in the description what
+  `stonyperms-gate`: mirror it here, regenerate `SHA256SUMS`, and say in the description what
   the siblings will need.
 - **No secrets, and no logs that still contain them.** Tokens are the one thing this repository
   handles that must never appear in a diff.

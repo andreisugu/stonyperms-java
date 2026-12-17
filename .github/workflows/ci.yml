@@ -190,6 +190,23 @@ jobs:
             fi
             echo "refs/tags/$TAG verified at $published_sha"
 
+            # Asset names carry the derived version, which changes every night, so an
+            # upload alone would leave one generation per build. Drop the assets this run
+            # did not produce, then upload. Uses the API rather than `delete-asset` so the
+            # behaviour does not depend on a gh flag.
+            keep=()
+            for asset in "${assets[@]}"; do keep+=("$(basename "$asset")"); done
+            while read -r asset_id asset_name; do
+              still_wanted=false
+              for wanted in "${keep[@]}"; do
+                [[ "$asset_name" == "$wanted" ]] && still_wanted=true && break
+              done
+              if [[ "$still_wanted" == false ]]; then
+                echo "removing stale asset $asset_name ($asset_id)"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+              fi
+            done < <(gh release view "$TAG" --json assets --jq '.assets[] | "\(.id) \(.name)"')
+
             # Assets before the body: if an upload fails, the body still describes the bytes
             # that are actually attached.
             gh release upload "$TAG" "${assets[@]}" --clobber

@@ -90,6 +90,12 @@ for variable in GITHUB_SHA GITHUB_SERVER_URL GITHUB_REPOSITORY GITHUB_RUN_ID GIT
     [[ -n "${!variable:-}" ]] || fail "$variable is not set; this runs in Actions, not by hand"
 done
 
+# github.sha is the ref the run came from: on a rebuild dispatched from main that is main's
+# tip, not the tag the checkout put on disk. Describe what was built.
+if built_sha=$(git rev-parse HEAD 2>/dev/null) && [[ -n "$built_sha" ]]; then
+    GITHUB_SHA=$built_sha
+fi
+
 if [[ ${#GITHUB_SHA} -ge 7 ]]; then
     short_sha=${GITHUB_SHA:0:7}
 else

@@ -80,10 +80,6 @@ jobs:
 
       # A dispatch reads this workflow from the branch it was launched on, but the checkout
       # above puts the tag's tree on disk, so the body writer that runs is the tag's copy.
-      # Point github.sha at the commit actually checked out before it runs.
-      - name: Describe the built commit
-        run: echo "GITHUB_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-
       - name: Write release body
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,7 +98,12 @@ jobs:
               awk -v current="$TAG" '$0 != current { print; exit }' || true)
           fi
 
-          ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md "$previous_tag"
+          # A dispatch reads this workflow from the branch it runs on, but the checkout puts
+          # the tag on disk, so the writer that executes is the tag's copy and github.sha is
+          # the branch tip. GITHUB_SHA cannot be reassigned through GITHUB_ENV -- it is a
+          # protected default variable -- but a per-command environment does reach the writer.
+          GITHUB_SHA=$(git rev-parse HEAD) \
+            ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md "$previous_tag"
 
       - name: Create GitHub Release
         env:

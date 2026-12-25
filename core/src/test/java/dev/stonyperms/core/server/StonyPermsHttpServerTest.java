@@ -300,4 +300,187 @@ class StonyPermsHttpServerTest {
             assertTrue(limited.body().contains("rate_limited"));
         }
     }
+
+    @Test
+    void enforcesDisabledWritesDisabledSseCapacityCorsAndDelete404s(@TempDir Path tempDir) throws Exception {
+        // 1. Read-only server with SSE disabled
+        HttpServerConfig roCfg = new HttpServerConfig(
+                "127.0.0.1:0", false, List.of(READ_TOKEN), false, List.of(),
+                null, null, 30, "default", -1, -1, -1, -1, false, 1, "", "0.4.0");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir.resolve("ro")), null);
+             StonyPermsHttpServer srv = new StonyPermsHttpServer(mgr, roCfg, WebAssetProvider.empty())) {
+            srv.start();
+            URI base = URI.create("http://127.0.0.1:" + srv.boundPort());
+            HttpClient http = HttpClient.newHttpClient();
+
+            HttpResponse<String> writeDenied = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/groups"))
+                            .header("Authorization", "Bearer " + READ_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"vip\",\"weight\":10}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(403, writeDenied.statusCode());
+            assertTrue(writeDenied.body().contains("writes_disabled"));
+
+            HttpResponse<String> sseDisabled = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/events"))
+                            .header("Authorization", "Bearer " + READ_TOKEN)
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(503, sseDisabled.statusCode());
+            assertTrue(sseDisabled.body().contains("sse_disabled"));
+
+            HttpResponse<String> corsPreflight = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/editor/sessions/missing-token"))
+                            .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, corsPreflight.statusCode());
+            assertEquals("*", corsPreflight.headers().firstValue("Access-Control-Allow-Origin").orElse(""));
+
+            HttpResponse<String> missingSession = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/editor/sessions/does-not-exist"))
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, missingSession.statusCode());
+            assertTrue(missingSession.body().contains("session_not_found"));
+        }
+
+        // 2. Full delete/track/group/SSE-capacity parity
+        HttpServerConfig rwCfg = new HttpServerConfig(
+                "127.0.0.1:0", false, List.of(READ_TOKEN), true, List.of(WRITE_TOKEN),
+                null, null, 30, "default", -1, -1, -1, -1, true, 1, "", "0.4.0");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir.resolve("rw")), null);
+             StonyPermsHttpServer srv = new StonyPermsHttpServer(mgr, rwCfg, WebAssetProvider.empty())) {
+            srv.start();
+            URI base = URI.create("http://127.0.0.1:" + srv.boundPort());
+            HttpClient http = HttpClient.newHttpClient();
+
+            // SSE capacity cap = 1
+            try (StonyPermsEventStream first = new StonyPermsEventStream(
+                    base, READ_TOKEN, Duration.ofSeconds(2), 100, 1000, ignored -> {})) {
+                first.start();
+                long deadline = System.currentTimeMillis() + 5000L;
+                while (!first.connected() && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(25);
+                }
+                assertTrue(first.connected());
+
+                HttpResponse<String> second = http.send(
+                        HttpRequest.newBuilder(URI.create(base + "/v1/events"))
+                                .header("Authorization", "Bearer " + READ_TOKEN)
+                                .GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(503, second.statusCode());
+                assertTrue(second.body().contains("sse_capacity_exceeded"));
+            }
+
+            // Full CRUD + delete 404 parity via StonyPermsClient
+            try (StonyPermsClient client = new StonyPermsClient(
+                    base, READ_TOKEN, WRITE_TOKEN, Duration.ofSeconds(2), Duration.ofSeconds(5))) {
+                client.createGroup("tier1", 10, "", "tester", null);
+                client.createGroup("tier2", 20, "", "tester", null);
+                client.addGroupParent("tier2", "tier1", ParentMode.ADD, 0L, 0L, Map.of(), "tester", null);
+                client.setGroupSuffix("tier2", 5, " &7[T2]", 0L, 0L, Map.of(), "tester", null);
+                client.createTrack("ladder", List.of("default", "tier1", "tier2"), "tester", null);
+                client.setGroupTrack("tier2", "ladder", "tier1", Map.of(), "tester", null);
+                client.clearGroupTrack("tier2", "ladder", Map.of(), "tester", null);
+                client.removeGroupSuffix("tier2", 5, "tester", null);
+                ApiException missingSuffix = assertThrows(ApiException.class,
+                        () -> client.removeGroupSuffix("tier2", 5, "tester", null));
+                assertEquals(404, missingSuffix.status());
+
+                UUID uid = UUID.randomUUID();
+                client.ensureUser(uid, "Bob", "default", true, "tester", null);
+                client.setParent(uid.toString(), "tier1", ParentMode.ADD, 0L, 0L, Map.of(), false, "tester", null);
+                client.setUserTrack(uid.toString(), "ladder", "tier2", Map.of(), "tester", null);
+                assertEquals("tier1", client.demote(uid.toString(), "ladder", "tester", null).toGroup());
+                client.clearUserTrack(uid.toString(), "ladder", Map.of(), "tester", null);
+                client.setPermission(uid.toString(), "demo.node", true, 0L, 0L, Map.of(), "tester", null);
+                client.unsetPermission(uid.toString(), "demo.node", Map.of(), "tester", null);
+                ApiException missingNode = assertThrows(ApiException.class,
+                        () -> client.unsetPermission(uid.toString(), "demo.node", Map.of(), "tester", null));
+                assertEquals(404, missingNode.status());
+
+                client.setMeta(uid.toString(), "tag", "hello", "tester", null);
+                client.unsetMeta(uid.toString(), "tag", "tester", null);
+                client.setPrefix(uid.toString(), 1, "[B]", 0L, 0L, Map.of(), "tester", null);
+                client.removePrefix(uid.toString(), 1, "tester", null);
+                client.setSuffix(uid.toString(), 1, "[S]", 0L, 0L, Map.of(), "tester", null);
+                client.removeSuffix(uid.toString(), 1, "tester", null);
+                assertFalse(client.fetchGroupMembers("default").isEmpty());
+                assertEquals("Bob", client.fetchSnapshotByName("Bob", Map.of()).user().username());
+                assertEquals(1, client.listUsers("", 0, 1).users().size());
+
+                client.clearUser(uid.toString(), "all", "tester", null);
+                client.deleteUser(uid.toString(), "tester", null);
+                client.deleteTrack("ladder", "tester", null);
+                client.deleteGroup("tier2", "tester", null);
+                client.deleteGroup("tier1", "tester", null);
+            }
+        }
+    }
+
+    @Test
+    void servesHttpsWhenPemCertificateAndPkcs8KeyAreConfigured(@TempDir Path tempDir) throws Exception {
+        Path keystore = tempDir.resolve("test.p12");
+        Process proc = new ProcessBuilder(
+                "keytool", "-genkeypair", "-alias", "server",
+                "-keyalg", "RSA", "-keysize", "2048", "-validity", "2",
+                "-dname", "CN=localhost",
+                "-ext", "san=ip:127.0.0.1,dns:localhost",
+                "-keystore", keystore.toString(),
+                "-storetype", "PKCS12",
+                "-storepass", "changeit")
+                .redirectErrorStream(true)
+                .start();
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, proc.waitFor(), "keytool failed: " + output);
+
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("PKCS12");
+        try (var in = java.nio.file.Files.newInputStream(keystore)) {
+            ks.load(in, "changeit".toCharArray());
+        }
+        java.security.cert.Certificate cert = ks.getCertificate("server");
+        java.security.PrivateKey key = (java.security.PrivateKey) ks.getKey("server", "changeit".toCharArray());
+
+        Path certPem = tempDir.resolve("cert.pem");
+        Path keyPem = tempDir.resolve("key.pem");
+        java.nio.file.Files.writeString(certPem,
+                "-----BEGIN CERTIFICATE-----\n"
+                        + java.util.Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8))
+                                .encodeToString(cert.getEncoded())
+                        + "\n-----END CERTIFICATE-----\n",
+                StandardCharsets.UTF_8);
+        java.nio.file.Files.writeString(keyPem,
+                "-----BEGIN PRIVATE KEY-----\n"
+                        + java.util.Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8))
+                                .encodeToString(key.getEncoded())
+                        + "\n-----END PRIVATE KEY-----\n",
+                StandardCharsets.UTF_8);
+
+        HttpServerConfig tlsCfg = new HttpServerConfig(
+                "127.0.0.1:0", false, List.of(READ_TOKEN), false, List.of(),
+                certPem, keyPem, 30, "default", -1, -1, -1, -1, false, 4, "", "0.4.0");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir.resolve("data")), null);
+             StonyPermsHttpServer srv = new StonyPermsHttpServer(mgr, tlsCfg, WebAssetProvider.empty())) {
+            srv.start();
+            assertTrue(srv.publicBaseUrl().startsWith("https://"));
+
+            javax.net.ssl.TrustManagerFactory tmf = javax.net.ssl.TrustManagerFactory.getInstance(
+                    javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init(ks);
+            javax.net.ssl.SSLContext clientSsl = javax.net.ssl.SSLContext.getInstance("TLS");
+            clientSsl.init(null, tmf.getTrustManagers(), null);
+
+            HttpClient httpsClient = HttpClient.newBuilder().sslContext(clientSsl).build();
+            HttpResponse<String> resp = httpsClient.send(
+                    HttpRequest.newBuilder(URI.create("https://127.0.0.1:" + srv.boundPort() + "/healthz"))
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, resp.statusCode());
+            assertTrue(resp.body().contains("\"ok\""));
+        }
+    }
 }

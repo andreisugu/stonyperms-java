@@ -1,9 +1,10 @@
 # Adding a platform
 
-`stonyperms-java` is three Gradle modules: `core` holds everything that is not tied to a server,
-and `paper` and `fabric` are two worked examples of adapting it to one. This document is the
-contract a third module follows. It is written from what `paper` and `fabric` actually do, so
-when the code and this page disagree, the code is right and this page is a bug.
+`stonyperms-java` is four Gradle modules: `core` holds everything that is not tied to a server
+(including the standalone engine, stores, HTTP/SSE client, and embedded Gate-compatible HTTP/SSE/Web
+server), and `paper`, `fabric`, and `velocity` are three worked examples of adapting it. This
+document is the contract a new module follows. It is written from what the existing modules actually
+do, so when the code and this page disagree, the code is right and this page is a bug.
 
 ## What a platform module is
 
@@ -28,7 +29,7 @@ the stores, the HTTP client, the SSE reader, the whole command tree and its rend
 ```kotlin
 rootProject.name = "stonyperms-java"
 
-include("core", "paper", "fabric")
+include("core", "paper", "fabric", "velocity")
 ```
 
 Add your module there and the rest follows from it: `scripts/collect-release-assets.sh` reads

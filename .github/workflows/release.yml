@@ -66,6 +66,9 @@ jobs:
       - name: Verify spec checksums
         run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
 
+      - name: Verify bundled StonyPermsWeb assets
+        run: ./scripts/sync-web-assets.sh --check
+
       # No -PreleaseVersion: the build derives the version from the tag it is checked out at,
       # which the previous step has just asserted, so the jars are named after the release by
       # construction rather than by a second copy of the number.

@@ -172,7 +172,7 @@ class VelocityPluginTest {
                 when(lobbyConn.getServerInfo()).thenReturn(new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
 
                 when(player.getCurrentServer()).thenReturn(Optional.of(survivalConn));
-                plugin.onLogin(new LoginEvent(player));
+                plugin.onLogin(new LoginEvent(player, ""));
 
                 PermissionProvider fallback = subject -> PermissionFunction.ALWAYS_TRUE;
                 PermissionsSetupEvent setupPlayer = new PermissionsSetupEvent(player, fallback);
@@ -200,10 +200,50 @@ class VelocityPluginTest {
                 assertEquals(200, sessionJson.statusCode());
                 assertTrue(sessionJson.body().contains("\"lobby\""));
                 assertTrue(sessionJson.body().contains("\"survival\""));
+                // 5. Verify EVERY web asset required by StonyPermsHttpServer is bundled and served 200
+                for (String relPath : dev.stonyperms.core.server.StonyPermsHttpServer.requiredWebAssetPaths()) {
+                    String route = "index.html".equals(relPath) ? "/" : "/" + relPath;
+                    HttpResponse<byte[]> assetResp = http.send(
+                            HttpRequest.newBuilder(URI.create(base + route)).GET().build(),
+                            HttpResponse.BodyHandlers.ofByteArray());
+                    assertEquals(200, assetResp.statusCode(), "missing bundled web asset route: " + route);
+                    assertTrue(assetResp.body().length > 0, "empty bundled web asset: " + route);
+                }
             }
         } finally {
             plugin.onProxyShutdown(new ProxyShutdownEvent());
             assertTrue(StonyPermsVelocityPlugin.getApi().isEmpty());
         }
+    }
+
+    @Test
+    void parsesBridgeModeConfigAndRejectsMissingToken(@TempDir Path dataDir) throws Exception {
+        String bridgeToml = """
+                config_version = 1
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "%s"
+                write_enabled = true
+                write_token = "%s"
+                sse_enabled = true
+                """.formatted(READ_TOKEN, WRITE_TOKEN);
+        VelocityConfig cfg = VelocityConfig.parse(bridgeToml, dataDir, "0.4.0");
+        assertEquals(1, cfg.configVersion());
+        assertFalse(cfg.isStandalone());
+        assertEquals(URI.create("http://127.0.0.1:8737"), cfg.bridgeUrl());
+        assertEquals(READ_TOKEN, cfg.bridgeToken());
+        assertTrue(cfg.bridgeWriteEnabled());
+        assertEquals(WRITE_TOKEN, cfg.bridgeWriteToken());
+
+        String missingToken = """
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = ""
+                token_file = ""
+                """;
+        assertThrows(VelocityConfig.ConfigException.class,
+                () -> VelocityConfig.parse(missingToken, dataDir, "0.4.0"));
     }
 }

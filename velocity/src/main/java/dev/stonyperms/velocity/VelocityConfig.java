@@ -21,6 +21,8 @@ import java.util.Locale;
  */
 public final class VelocityConfig {
 
+    public static final int CURRENT_CONFIG_VERSION = 1;
+
     public static final class ConfigException extends Exception {
         public ConfigException(String message) {
             super(message);
@@ -31,6 +33,7 @@ public final class VelocityConfig {
         }
     }
 
+    private final int configVersion;
     private final String mode;
     private final boolean applyProxyPermissions;
     private final boolean applyServerContexts;
@@ -56,6 +59,7 @@ public final class VelocityConfig {
     private final long bridgeSseReconnectMaxMs;
 
     private VelocityConfig(
+            int configVersion,
             String mode,
             boolean applyProxyPermissions,
             boolean applyServerContexts,
@@ -77,6 +81,7 @@ public final class VelocityConfig {
             boolean bridgeSseEnabled,
             long bridgeSseReconnectMinMs,
             long bridgeSseReconnectMaxMs) {
+        this.configVersion = configVersion;
         this.mode = mode;
         this.applyProxyPermissions = applyProxyPermissions;
         this.applyServerContexts = applyServerContexts;
@@ -128,6 +133,7 @@ public final class VelocityConfig {
             throw new ConfigException("Invalid TOML syntax in config.toml: " + error.getMessage(), error);
         }
 
+        int configVersion = integer(root, "config_version", CURRENT_CONFIG_VERSION);
         String rawMode = str(root, "mode", "standalone").trim().toLowerCase(Locale.ROOT);
         if (!"standalone".equals(rawMode) && !"bridge".equals(rawMode)) {
             throw new ConfigException("mode must be 'standalone' or 'bridge', got: " + rawMode);
@@ -208,6 +214,7 @@ public final class VelocityConfig {
             }
 
             return new VelocityConfig(
+                    configVersion,
                     "standalone",
                     applyProxyPermissions,
                     applyServerContexts,
@@ -266,6 +273,7 @@ public final class VelocityConfig {
         long sseMaxMs = Math.max(sseMinMs, longVal(br, "sse_reconnect_max_ms", 30_000L));
 
         return new VelocityConfig(
+                configVersion,
                 "bridge",
                 applyProxyPermissions,
                 applyServerContexts,
@@ -387,6 +395,10 @@ public final class VelocityConfig {
         if (v != null) return v;
         Long lv = t.getLong(key);
         return lv == null ? def : lv.doubleValue();
+    }
+
+    public int configVersion() {
+        return configVersion;
     }
 
     public boolean isStandalone() {

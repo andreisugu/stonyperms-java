@@ -69,6 +69,13 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
 - Hooks SSE events (`user_updated` / `user_deleted` invalidate/refresh the online target; `group_updated` / `group_deleted` / `reload` / `expiry_cleanup` refresh all online players), joins, world changes, and periodic polling (`refresh-seconds`).
 - Registers `StonyPermsAPI` in Bukkit `ServicesManager`, emits synchronous `StonyPermsUserUpdateEvent` on applied snapshot changes, and registers `PlaceholderAPI` (`%stonyperms_*%`) and `Vault` (`Permission` & `Chat`) only when `integrations.*` is `true` and the optional plugin is enabled (`softdepend: [Vault, PlaceholderAPI]`; neither API jar is shaded).
 
+### Velocity Hub & Adapter (`velocity`)
+
+- Supports both `standalone` (default) and `bridge` modes via `plugins/stonyperms/config.toml`.
+- Registers an on-demand Velocity `PermissionProvider` on `PermissionsSetupEvent` mapping directly to `PermissionService.resolve(...)` with live `server=<backend>` contexts and console fallback to Velocity's default provider.
+- In `standalone` mode with `[http_api].enabled = true`, hosts `dev.stonyperms.core.server.StonyPermsHttpServer` (JDK virtual-thread HTTP/HTTPS server, `SseHub` for `GET /v1/events`, `WriteHandlers` for `/v1/*`, `IdempotencyCache`, `IpRateLimiter`, `PemTlsLoader`, and embedded StonyPermsWeb assets) so Paper, Fabric, and Pumpkin backends can bridge directly to Velocity without Gate.
+- Bundled Web UI assets under `velocity/src/main/resources/stonyperms-web/` are synced from `stonyperms-gate/web/` using `./scripts/sync-web-assets.sh` and verified by `SHA256SUMS` in both `ci.yml` and `release.yml`, as well as by `VelocityPluginTest` against `StonyPermsHttpServer.requiredWebAssetPaths()`.
+
 ### Fabric Adapter (`fabric`)
 
 - Registers `fabric-permissions-api` listeners: `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`.

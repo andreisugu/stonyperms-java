@@ -58,7 +58,7 @@ public final class FabricRuntime implements AutoCloseable {
     private final ExecutorService io;
     private final ExecutorService checks;
     private final ScheduledExecutorService scheduler;
-    private final RefreshGate refreshGate = new RefreshGate(64);
+    private final RefreshGate refreshGate = new RefreshGate(256);
     private final Map<UUID, LastSnapshot> lastSnapshots = new ConcurrentHashMap<>();
     private final java.util.Set<String> observedPermissions = ConcurrentHashMap.newKeySet();
     private final AtomicLong lastFailureLogAt = new AtomicLong();
@@ -166,7 +166,17 @@ public final class FabricRuntime implements AutoCloseable {
                     config.sseReconnectMinMs(),
                     config.sseReconnectMaxMs(),
                     this::handleSseEvent);
-            stream.setOnConnect(this::reportCatalog);
+            stream.setOnConnect(() -> {
+                MinecraftServer srv = this.server;
+                if (srv != null && !closed.get()) {
+                    srv.execute(() -> {
+                        if (!closed.get()) {
+                            reportCatalog();
+                            refreshAll(srv);
+                        }
+                    });
+                }
+            });
             this.eventStream = stream;
             stream.start();
         }
@@ -263,9 +273,20 @@ public final class FabricRuntime implements AutoCloseable {
         if (server == null || closed.get()) {
             return;
         }
+        cache.evictExpired(System.currentTimeMillis());
+        pruneOfflineLastSnapshots(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             refreshAsync(player);
         }
+    }
+
+    private void pruneOfflineLastSnapshots(MinecraftServer server) {
+        if (lastSnapshots.size() <= 1024) {
+            return;
+        }
+        lastSnapshots.entrySet().removeIf(entry ->
+                server.getPlayerList().getPlayer(entry.getKey()) == null
+                        && !service.lookup(entry.getKey(), entry.getValue().contexts()).present());
     }
 
     public void refreshByUuid(UUID uuid) {
@@ -327,6 +348,7 @@ public final class FabricRuntime implements AutoCloseable {
         }
         try {
             io.submit(() -> {
+                boolean retryNeeded = false;
                 try {
                     service.refresh(id, contexts);
                     SnapshotCache.Lookup lookup = service.lookup(id, contexts);
@@ -338,7 +360,10 @@ public final class FabricRuntime implements AutoCloseable {
                     lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
                     noteFailure();
                 } finally {
-                    refreshGate.end(key);
+                    retryNeeded = refreshGate.endAndShouldRetry(key);
+                }
+                if (retryNeeded && !closed.get()) {
+                    refreshAsync(id, contexts);
                 }
             });
         } catch (RuntimeException error) {

@@ -77,7 +77,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     private final PermissionResolver resolver = new PermissionResolver();
     private final PaperPermissionApplier applier = new PaperPermissionApplier(this);
-    private final Set<UUID> refreshing = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Boolean> refreshing = new ConcurrentHashMap<>();
     private final Set<UUID> bypassedOps = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Set<String>> managedKeys = new ConcurrentHashMap<>();
     private final Map<UUID, ScheduledTask> reapplyTasks = new ConcurrentHashMap<>();
@@ -361,7 +361,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                     newConfig.sseReconnectMinMs(),
                     newConfig.sseReconnectMaxMs(),
                     this::handleChangeEvent);
-            stream.setOnConnect(this::reportCatalog);
+            stream.setOnConnect(() -> {
+                reportCatalog();
+                refreshAllAsync();
+            });
             eventStream = stream;
             stream.start();
         }
@@ -620,6 +623,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private void refreshAllOnline() {
+        PermissionService currentService = service;
+        if (currentService != null) {
+            currentService.cache().evictExpired(System.currentTimeMillis());
+        }
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         for (Player player : players) {
             runForPlayer(player, () -> {
@@ -734,35 +741,56 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     private void refreshAsync(Player player) {
         UUID id = player.getUniqueId();
-        if (!refreshing.add(id)) {
+        java.util.concurrent.atomic.AtomicBoolean alreadyInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
+        refreshing.computeIfPresent(id, (k, retry) -> {
+            alreadyInFlight.set(true);
+            return Boolean.TRUE;
+        });
+        if (alreadyInFlight.get()) {
+            return;
+        }
+        if (refreshing.putIfAbsent(id, Boolean.FALSE) != null) {
+            refreshing.computeIfPresent(id, (k, retry) -> Boolean.TRUE);
             return;
         }
         Map<String, String> contexts = contexts(player);
-        io.submit(() -> {
-            try {
-                service.refresh(id, contexts);
-                lastError = "";
-            } catch (Exception error) {
-                lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
-                noteFailure();
-            } finally {
-                refreshing.remove(id);
-            }
-            runGlobal(() -> {
-                if (!isEnabled()) {
-                    return;
+        try {
+            io.submit(() -> {
+                boolean retryNeeded = false;
+                try {
+                    service.refresh(id, contexts);
+                    lastError = "";
+                } catch (Exception error) {
+                    lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
+                    noteFailure();
+                } finally {
+                    Boolean flag = refreshing.remove(id);
+                    retryNeeded = Boolean.TRUE.equals(flag);
                 }
-                Player online = Bukkit.getPlayer(id);
-                if (online == null) {
-                    return;
-                }
-                runForPlayer(online, () -> {
-                    if (isEnabled() && online.isOnline()) {
-                        applyPlayer(online);
+                final boolean shouldRetry = retryNeeded;
+                runGlobal(() -> {
+                    if (!isEnabled()) {
+                        return;
                     }
+                    Player online = Bukkit.getPlayer(id);
+                    if (online == null) {
+                        return;
+                    }
+                    runForPlayer(online, () -> {
+                        if (isEnabled() && online.isOnline()) {
+                            applyPlayer(online);
+                            if (shouldRetry) {
+                                refreshAsync(online);
+                            }
+                        }
+                    });
                 });
             });
-        });
+        } catch (RuntimeException error) {
+            refreshing.remove(id);
+            lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
+            noteFailure();
+        }
     }
 
     private void applyPlayer(Player player) {

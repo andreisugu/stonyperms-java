@@ -26,4 +26,21 @@ class RefreshGateTest {
         gate.end("player-c|hub");
         assertEquals(0, gate.inFlight());
     }
+
+    @Test
+    void duplicateInFlightRequestTriggersSingleCoalescedRetry() {
+        RefreshGate gate = new RefreshGate(1);
+
+        assertTrue(gate.tryBegin("player-a|lobby"));
+        // Multiple concurrent mutations while in flight coalesce into one retry signal.
+        assertFalse(gate.tryBegin("player-a|lobby"));
+        assertFalse(gate.tryBegin("player-a|lobby"));
+        assertTrue(gate.endAndShouldRetry("player-a|lobby"));
+        assertEquals(0, gate.inFlight());
+
+        // Follow-up refresh with no further concurrent calls does not loop.
+        assertTrue(gate.tryBegin("player-a|lobby"));
+        assertFalse(gate.endAndShouldRetry("player-a|lobby"));
+        assertEquals(0, gate.inFlight());
+    }
 }

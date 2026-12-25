@@ -62,17 +62,49 @@ public final class SnapshotCache {
         return entries.get(key);
     }
 
-    /** Stores a snapshot unless a newer revision is already cached. */
+    /**
+     * Stores a snapshot unless a newer revision from the same hub generation is already cached.
+     * When the hub restarts, its ETag generation token changes ({@code "sp-<generation>-..."}),
+     * allowing a restarted hub with a reset revision counter to replace stale pre-restart entries.
+     */
     public void put(Key key, Snapshot snapshot, String etag, long nowMillis) {
         if (snapshot == null) {
             return;
         }
+        String incomingGen = etagGeneration(etag);
         entries.compute(key, (ignored, existing) -> {
             if (existing != null && existing.snapshot().revision() > snapshot.revision()) {
-                return existing;
+                String existingGen = etagGeneration(existing.etag());
+                boolean hubRestarted = existingGen != null && incomingGen != null
+                        && !existingGen.equals(incomingGen);
+                if (!hubRestarted) {
+                    return existing;
+                }
             }
             return new Entry(snapshot, etag, nowMillis);
         });
+    }
+
+    /** Extracts the process generation token from a {@code "sp-<gen>-<rev>..."} ETag, or null. */
+    static String etagGeneration(String etag) {
+        if (etag == null || etag.isBlank()) {
+            return null;
+        }
+        String clean = etag.trim();
+        if (clean.startsWith("W/")) {
+            clean = clean.substring(2).trim();
+        }
+        if (clean.length() >= 2 && clean.startsWith("\"") && clean.endsWith("\"")) {
+            clean = clean.substring(1, clean.length() - 1);
+        }
+        if (!clean.startsWith("sp-")) {
+            return null;
+        }
+        int nextDash = clean.indexOf('-', 3);
+        if (nextDash <= 3) {
+            return null;
+        }
+        return clean.substring(3, nextDash);
     }
 
     /** Marks an entry as just validated, e.g. after an HTTP 304. */
@@ -87,6 +119,21 @@ public final class SnapshotCache {
 
     public void clear() {
         entries.clear();
+    }
+
+    /** Removes entries whose TTL plus stale-grace window have elapsed. */
+    public int evictExpired(long nowMillis) {
+        int removed = 0;
+        for (var it = entries.entrySet().iterator(); it.hasNext(); ) {
+            var mapEntry = it.next();
+            Entry entry = mapEntry.getValue();
+            long maxAge = entry.snapshot().effectiveTtlSeconds() * 1000L + staleGraceMillis;
+            if (Math.max(0L, nowMillis - entry.fetchedAtMillis()) > maxAge
+                    && entries.remove(mapEntry.getKey(), entry)) {
+                removed++;
+            }
+        }
+        return removed;
     }
 
     public int size() {

@@ -41,6 +41,30 @@ class SnapshotCacheTest {
     }
 
     @Test
+    void hubRestartWithNewGenerationReplacesHigherPreRestartRevision() {
+        SnapshotCache cache = new SnapshotCache(300_000);
+        Snapshot preRestart = snapshot(65);
+        Snapshot postRestart = snapshot(3);
+        cache.put(KEY, preRestart, "\"sp-genA-65-deadbeef\"", 1_000);
+        cache.put(KEY, postRestart, "\"sp-genB-3-cafebabe\"", 2_000);
+
+        SnapshotCache.Lookup lookup = cache.lookup(KEY, 2_000);
+        assertSame(postRestart, lookup.snapshot());
+        assertEquals("\"sp-genB-3-cafebabe\"", lookup.etag());
+    }
+
+    @Test
+    void sameGenerationStillRejectsOlderRevision() {
+        SnapshotCache cache = new SnapshotCache(300_000);
+        Snapshot newer = snapshot(65);
+        Snapshot older = snapshot(3);
+        cache.put(KEY, newer, "\"sp-genA-65-deadbeef\"", 1_000);
+        cache.put(KEY, older, "\"sp-genA-3-cafebabe\"", 2_000);
+
+        assertSame(newer, cache.lookup(KEY, 2_000).snapshot());
+    }
+
+    @Test
     void touchKeepsSnapshotAndExtendsFreshness() {
         SnapshotCache cache = new SnapshotCache(5_000);
         Snapshot snapshot = snapshot(1);
@@ -61,6 +85,22 @@ class SnapshotCacheTest {
 
         assertFalse(cache.lookup(new SnapshotCache.Key(ID, "server=lobby"), 1_000).present());
         assertEquals(1, cache.size());
+    }
+
+    @Test
+    void evictExpiredPrunesOnlyPastGraceEntries() {
+        SnapshotCache cache = new SnapshotCache(5_000);
+        SnapshotCache.Key oldKey = new SnapshotCache.Key(ID, "old");
+        SnapshotCache.Key freshKey = new SnapshotCache.Key(UUID.randomUUID(), "fresh");
+        cache.put(oldKey, snapshot(1), null, 1_000);
+        cache.put(freshKey, snapshot(2), null, 30_000);
+
+        int evicted = cache.evictExpired(37_000);
+
+        assertEquals(1, evicted);
+        assertEquals(1, cache.size());
+        assertFalse(cache.lookup(oldKey, 37_000).present());
+        assertEquals(SnapshotCache.State.FRESH, cache.lookup(freshKey, 37_000).state());
     }
 
     private static Snapshot snapshot(long revision) {

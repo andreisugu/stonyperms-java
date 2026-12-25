@@ -30,6 +30,7 @@ jobs:
       - run: (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
       - run: ./scripts/sync-web-assets.sh --check
       - run: ./scripts/generate-storefronts.sh --check
+      - run: python3 -m unittest discover -s scripts -p 'test_check_upstream.py' -v
       - run: ./gradlew build --no-daemon
       # The release workflows publish exactly what this step collects, and the collection
       # fails when a module in settings.gradle.kts produced no jar - so a module that would

@@ -9,8 +9,9 @@ the backward-compatible v0.2 WIT / `pumpkin-plugin-api 0.3.0+26.4-26.70` ABI) al
 **26.4.1**, the current release.
 
 Paper (`26.4.1.build.90-beta`) and NeoForge (`26.4.1.5-beta`) currently track beta API lines for 26.4.1.
-Folia's `26.4.1` line tracks Paper's prerelease line, and Quilt Loader / Quilted Fabric API (QFAPI)
-releases track the corresponding Fabric `26.4.1` toolchain.
+Folia publishes stable builds up through `26.3` (verified live with `stonyperms-java-paper-*.jar`), while
+Quilt Loader runs standard Fabric mods with standard `fabric-api` (QSL/QFAPI were discontinued in 2025/2026;
+verified live on Quilt Loader `0.30.2` + `26.3`, pending a full Quilt Loader release providing `fabricloader >= 0.20.0`).
 
 ## Paper: the 26.4.1 artifact tracks a beta API line
 
@@ -39,9 +40,9 @@ What it means for an operator:
   suite's halves is HTTP + SSE, not the server API.
 - **The Fabric and Gate halves are not in this position.** Fabric is pinned to Minecraft `26.4.1`,
   the current release, and Gate `0.84.x` is a stable Gate release.
-- The `api-version` in `plugin.yml` is `26.4`, so Paper refuses to load the plugin on an older
-  server rather than half-running it. **Folia** shares the Paper artifact and therefore shares this
-  prerelease API line; there is no separate Folia build (see the Folia section below).
+- The `api-version` in `plugin.yml` is `26.1` so the same jar loads cleanly on both Paper `26.4.1`
+  and stable Folia `26.3` without half-running on legacy pre-26.x servers. **Folia** shares the
+  Paper artifact; there is no separate Folia build (see the Folia section below).
 
 ## Folia: regionized multithreading support
 
@@ -96,11 +97,11 @@ Wildcards are expanded against that declared universe:
 
 - Listeners cover `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`. Mods relying purely on raw vanilla permission levels without `fabric-permissions-api` are not intercepted (intentionally avoiding fragile NMS/mixin `ServerPlayer.permissions()` overrides).
 - `fabric-permissions-api` uses the first non-`DEFAULT` listener; never run a second standalone permission provider mod alongside the bridge.
-- **Quilt Loader + QFAPI compatibility:**
-  - The same `stonyperms-java-fabric-*.jar` runs on **Quilt Loader** via its Fabric mod compatibility layer; `fabric.mod.json` (`environment: "server"`, plus the declared `fabricloader`, `fabric-api`, `fabric-permissions-api-v0`, `minecraft ~26.4`, and `java >=25` dependencies) is consumed as-is. There is no separate Quilt artifact or Quilt-only entrypoint; at runtime StonyPerms detects `quilt_loader` and reports `loader=Quilt`.
-  - On Quilt, install **Quilted Fabric API (QFAPI)** in place of Fabric API, matching the Minecraft `26.4.1` line, and keep `fabric-permissions-api` installed. Do not install both Fabric API and QFAPI in the same `mods/` directory.
-  - Provider exclusivity is unchanged on Quilt: StonyPerms must be the only non-`DEFAULT` `fabric-permissions-api` provider. QFAPI must provide the Fabric API modules/version matching the `26.4.1` toolchain; if QFAPI lags upstream for a Minecraft drop, use Fabric or wait for the matching QFAPI release.
-  - Quilt Loader builds whose Fabric compatibility layer satisfies the mod's `fabricloader` dependency are supported; report issues with the Quilt Loader, QFAPI, and `fabric-permissions-api` versions attached.
+- **Quilt Loader compatibility (standard Fabric API):**
+  - The same `stonyperms-java-fabric-*.jar` runs on **Quilt Loader** via its built-in Fabric mod compatibility layer; `fabric.mod.json` (`environment: "server"`, plus the declared `fabricloader >=0.18.4`, `fabric-api`, `fabric-permissions-api-v0`, `minecraft >=26.1`, and `java >=25` dependencies) is consumed as-is. There is no separate Quilt artifact or Quilt-only entrypoint; at runtime StonyPerms detects `quilt_loader` and reports `loader=Quilt`.
+  - Because QSL and Quilted Fabric API (QFAPI) were discontinued for modern Minecraft versions, install standard **Fabric API** and **`fabric-permissions-api`** alongside StonyPerms on Quilt Loader.
+  - Provider exclusivity is unchanged on Quilt: StonyPerms must be the only non-`DEFAULT` `fabric-permissions-api` provider.
+  - Quilt Loader `0.30.2` reports `fabricloader 0.19.5` (verified live on Minecraft `26.3`); full Minecraft `26.4.1` + `fabric-api` support requires a Quilt Loader release providing `fabricloader >= 0.20.0`. Report issues with the Quilt Loader, Fabric API, and `fabric-permissions-api` versions attached.
 
 ## NeoForge: `PermissionAPI` opt-in handler & beta line
 

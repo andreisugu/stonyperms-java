@@ -63,3 +63,4 @@ Whenever you touch any shared surface, update all affected modules and sibling r
 ```
 
 When `../stonyperms-gate` is present locally, prefer `./scripts/sync-web-assets.sh --check-upstream`.
+For real headless server verification (Velocity 4.4 + Paper + Fabric + NeoForge 26.4.1), run `./scripts/live-smoke.sh all`.

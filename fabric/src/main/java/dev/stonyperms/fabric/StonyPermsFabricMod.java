@@ -1,6 +1,5 @@
 package dev.stonyperms.fabric;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.stonyperms.api.StonyPermsAPI;
@@ -14,6 +13,7 @@ import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.permission.v1.PermissionContext;
 import net.fabricmc.fabric.api.permission.v1.PermissionEvents;
 import net.fabricmc.fabric.api.permission.v1.PermissionNode;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import me.lucko.fabric.api.permissions.v0.OfflineOptionRequestEvent;
 import me.lucko.fabric.api.permissions.v0.OfflinePermissionCheckEvent;
 import me.lucko.fabric.api.permissions.v0.OptionRequestEvent;
@@ -28,6 +28,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -256,12 +259,20 @@ public final class StonyPermsFabricMod implements ModInitializer {
         });
     }
 
+    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_ADMIN =
+            PermissionPredicates.custom(StonyPermsFabricMod::hasAdminPermission, true);
+    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_WRITE =
+            PermissionPredicates.custom(StonyPermsFabricMod::hasWritePermission, true);
+    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_ADMIN_OR_WRITE =
+            PermissionPredicates.custom(
+                    ctx -> hasAdminPermission(ctx) || hasWritePermission(ctx), true);
+
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(
             String cmdLabel) {
         return Commands.literal(cmdLabel)
-                .requires(source -> hasAdminPermission(source) || hasWritePermission(source))
+                .requires(REQUIRE_ADMIN_OR_WRITE)
                 .then(Commands.literal("status")
-                        .requires(StonyPermsFabricMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -270,7 +281,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                             return 1;
                         }))
                 .then(Commands.literal("info")
-                        .requires(StonyPermsFabricMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -279,7 +290,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                             return 1;
                         }))
                 .then(Commands.literal("refresh")
-                        .requires(StonyPermsFabricMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             if (current == null) {
@@ -303,9 +314,9 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                     return 1;
                                 })))
                 .then(Commands.literal("check")
-                        .requires(StonyPermsFabricMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("permission", StringArgumentType.greedyString())
+                                .then(Commands.argument("permission", StringArgument.greedyString())
                                         .executes(context -> {
                                             FabricRuntime current = runtime;
                                             if (current == null) {
@@ -313,7 +324,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                                 return 0;
                                             }
                                             ServerPlayer target = EntityArgument.getPlayer(context, "player");
-                                            String permission = StringArgumentType.getString(context, "permission");
+                                            String permission = StringArgument.getString(context, "permission");
                                             current.authoritativeCheck(target, permission).whenComplete((result, error) -> {
                                                 String message = error != null
                                                         ? "check failed: " + rootCause(error).getClass().getSimpleName()
@@ -324,7 +335,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                             return 1;
                                         }))))
                 .then(Commands.literal("reload")
-                        .requires(StonyPermsFabricMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             boolean reloaded = reload(context.getSource().getServer());
                             send(context.getSource(), reloaded
@@ -333,7 +344,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                             return reloaded ? 1 : 0;
                         })
                         .then(Commands.literal("remote")
-                                .requires(StonyPermsFabricMod::hasWritePermission)
+                                .requires(REQUIRE_WRITE)
                                 .executes(context -> dispatchShared(context, cmdLabel, "reload", "remote"))))
                 .then(sharedSubtree(cmdLabel, "search", false))
                 .then(sharedSubtree(cmdLabel, "sync", true))
@@ -353,14 +364,14 @@ public final class StonyPermsFabricMod implements ModInitializer {
             String cmdLabel, String literal, boolean writeOnly) {
         var builder = Commands.literal(literal);
         if (writeOnly) {
-            builder.requires(StonyPermsFabricMod::hasWritePermission);
+            builder.requires(REQUIRE_WRITE);
         }
         return builder
                 .executes(context -> dispatchShared(context, cmdLabel, literal, ""))
-                .then(Commands.argument("args", StringArgumentType.greedyString())
+                .then(Commands.argument("args", StringArgument.greedyString())
                         .suggests(suggestFor(literal))
                         .executes(context -> dispatchShared(
-                                context, cmdLabel, literal, StringArgumentType.getString(context, "args"))));
+                                context, cmdLabel, literal, StringArgument.getString(context, "args"))));
     }
 
     private static int dispatchShared(
@@ -378,7 +389,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
     }
 
     private static SuggestionProvider<CommandSourceStack> suggestFor(String root) {
-        return (context, builder) -> {
+        ServerOnlyCustomSuggestion suggestion = (server, context, builder) -> {
             FabricRuntime current = runtime;
             if (current == null) {
                 return builder.buildFuture();
@@ -386,7 +397,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             String remaining = builder.getRemaining();
             String[] args = combineRootAndTail(root, remaining, true);
             CommandHandler handler = new CommandHandler(
-                    current.api(), new FabricCommandPlatform(context.getSource().getServer(), current));
+                    current.api(), new FabricCommandPlatform(server, current));
             List<String> suggestions = handler.tabComplete(context.getSource(), args);
 
             int lastSpace = remaining.lastIndexOf(' ');
@@ -397,6 +408,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             }
             return offsetBuilder.buildFuture();
         };
+        return suggestion.toBrigadier();
     }
 
     static String[] combineRootAndTail(String root, String tail, boolean preserveTrailingEmpty) {
@@ -420,6 +432,47 @@ public final class StonyPermsFabricMod implements ModInitializer {
         return parts.toArray(String[]::new);
     }
 
+    private static boolean hasAdminPermission(PermissionContext ctx) {
+        if (ctx == null || ctx.type() != PermissionContext.Type.PLAYER) {
+            return true;
+        }
+        FabricRuntime current = runtime;
+        MinecraftServer srv = ctx.get(PermissionContext.SERVER);
+        if (srv == null && current != null) {
+            srv = current.server();
+        }
+        ServerPlayer player = srv == null ? null : srv.getPlayerList().getPlayer(ctx.uuid());
+        if (player == null) {
+            return false;
+        }
+        if (srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        return Permissions.check(player, "stonyperms.admin", false)
+                || Permissions.check(player, "stonyperms.*", false);
+    }
+
+    private static boolean hasWritePermission(PermissionContext ctx) {
+        if (ctx == null || ctx.type() != PermissionContext.Type.PLAYER) {
+            return true;
+        }
+        FabricRuntime current = runtime;
+        MinecraftServer srv = ctx.get(PermissionContext.SERVER);
+        if (srv == null && current != null) {
+            srv = current.server();
+        }
+        ServerPlayer player = srv == null ? null : srv.getPlayerList().getPlayer(ctx.uuid());
+        if (player == null) {
+            return false;
+        }
+        if (srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        return Permissions.check(player, "stonyperms.write", false)
+                || Permissions.check(player, "stonyperms.admin", false)
+                || Permissions.check(player, "stonyperms.*", false);
+    }
+
     private static boolean hasAdminPermission(CommandSourceStack source) {
         ServerPlayer player = source.getPlayer();
         if (player == null) {
@@ -429,7 +482,6 @@ public final class StonyPermsFabricMod implements ModInitializer {
             return true;
         }
         return Permissions.check(source, "stonyperms.admin", false)
-                || Permissions.check(source, "stonyperms.admin", false)
                 || Permissions.check(source, "stonyperms.*", false);
     }
 
@@ -484,12 +536,35 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
         @Override
         public boolean hasAdminPermission(Object sender) {
-            return sender instanceof CommandSourceStack stack && StonyPermsFabricMod.hasAdminPermission(stack);
+            if (sender instanceof CommandSourceStack stack) {
+                return StonyPermsFabricMod.hasAdminPermission(stack);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return server.getPlayerList().isOp(new NameAndId(player.getGameProfile()))
+                            || Permissions.check(player, "stonyperms.admin", false)
+                            || Permissions.check(player, "stonyperms.*", false);
+                }
+                return true;
+            }
+            return false;
         }
 
         @Override
         public boolean hasWritePermission(Object sender) {
-            return sender instanceof CommandSourceStack stack && StonyPermsFabricMod.hasWritePermission(stack);
+            if (sender instanceof CommandSourceStack stack) {
+                return StonyPermsFabricMod.hasWritePermission(stack);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return server.getPlayerList().isOp(new NameAndId(player.getGameProfile()))
+                            || Permissions.check(player, "stonyperms.write", false)
+                            || Permissions.check(player, "stonyperms.admin", false)
+                            || Permissions.check(player, "stonyperms.*", false);
+                }
+                return true;
+            }
+            return false;
         }
 
         @Override

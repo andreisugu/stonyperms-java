@@ -157,7 +157,7 @@ Requirements on the NeoForge server:
 
 1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
 2. Start once to create `config/stonyperms.json`, then stop.
-3. To route other mods' NeoForge `PermissionAPI` checks through StonyPerms, set `permissionHandler = "stonyperms:handler"` in NeoForge's server config (`config/neoforge-server.toml` or `<world>/serverconfig/neoforge-server.toml`).
+3. To route other mods' NeoForge `PermissionAPI` checks through StonyPerms, set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.
 4. Configure `config/stonyperms.json` (same schema as Fabric above: `mode: "bridge"` with `api.url` + `tokenFile` / `STONYPERMS_TOKEN`, or `mode: "standalone"` with JSON/SQLite/MariaDB/MySQL/PostgreSQL).
 5. Restart and check `/stonyperms status` in console or as an op.
 

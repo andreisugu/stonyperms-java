@@ -56,9 +56,10 @@ the mirror still matches.
 
 | Job | What it runs |
 | :--- | :--- |
-| `build` | `(cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)`, `./scripts/sync-web-assets.sh --check`, `./gradlew build --no-daemon`, then `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
+| `build` | `(cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)`, `./scripts/sync-web-assets.sh --check`, `./scripts/generate-storefronts.sh --check`, `./gradlew build --no-daemon`, then `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
 | `version` | `./scripts/git-version.sh`, and on a tag build `./scripts/git-version.sh --tag "$GITHUB_REF_NAME"` |
 | `nightly` | publishes a rolling prerelease from a green `main` build, with the jars and `SHA256SUMS` that `build` collected; there is nothing to run locally |
+| `live-smoke` (`.github/workflows/live-smoke.yml`) | boots real headless Velocity, Paper, Fabric, and NeoForge servers (`./scripts/live-smoke.sh all`) to verify plugin/mod loading, SQLite, HTTP/SSE bridge sync, embedded Web UI, and NeoForge `stonyperms:handler` |
 
 `.github/workflows/release.yml` runs the same build on a `v*` tag, collects the same assets,
 and writes the release body with `scripts/write-release-body.sh`, so a local run of the four

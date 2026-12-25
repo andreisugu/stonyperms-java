@@ -1,6 +1,5 @@
 package dev.stonyperms.neoforge;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -15,6 +14,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -23,6 +25,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionSetSupplier;
 import net.minecraft.server.players.NameAndId;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -35,6 +38,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.server.permission.PermissionAPI;
 import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
+import net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
 import org.slf4j.Logger;
@@ -144,7 +148,7 @@ public final class StonyPermsNeoForgeMod {
             if (!StonyPermsPermissionHandler.IDENTIFIER.equals(activeHandler)) {
                 LOGGER.warn(
                         "NeoForge active permission handler is '{}' instead of '{}'. "
-                                + "Set permissionHandler = \"{}\" in neoforge-server.toml to route mod PermissionAPI checks through StonyPerms.",
+                                + "Set permissionHandler = \"{}\" in config/neoforge-synced.toml to route mod PermissionAPI checks through StonyPerms.",
                         activeHandler,
                         StonyPermsPermissionHandler.IDENTIFIER,
                         StonyPermsPermissionHandler.IDENTIFIER);
@@ -269,11 +273,19 @@ public final class StonyPermsNeoForgeMod {
         }
     }
 
+    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ADMIN =
+            new NeoPermissionProviderCheck<>(StonyPermsNeoForgeMod::hasAdminPermission);
+    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_WRITE =
+            new NeoPermissionProviderCheck<>(StonyPermsNeoForgeMod::hasWritePermission);
+    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ADMIN_OR_WRITE =
+            new NeoPermissionProviderCheck<>(
+                    target -> hasAdminPermission(target) || hasWritePermission(target));
+
     private static LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(String cmdLabel) {
         return Commands.literal(cmdLabel)
-                .requires(source -> hasAdminPermission(source) || hasWritePermission(source))
+                .requires(REQUIRE_ADMIN_OR_WRITE)
                 .then(Commands.literal("status")
-                        .requires(StonyPermsNeoForgeMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             NeoForgeRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -282,7 +294,7 @@ public final class StonyPermsNeoForgeMod {
                             return 1;
                         }))
                 .then(Commands.literal("info")
-                        .requires(StonyPermsNeoForgeMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             NeoForgeRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -291,7 +303,7 @@ public final class StonyPermsNeoForgeMod {
                             return 1;
                         }))
                 .then(Commands.literal("refresh")
-                        .requires(StonyPermsNeoForgeMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             NeoForgeRuntime current = runtime;
                             if (current == null) {
@@ -315,9 +327,9 @@ public final class StonyPermsNeoForgeMod {
                                     return 1;
                                 })))
                 .then(Commands.literal("check")
-                        .requires(StonyPermsNeoForgeMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("permission", StringArgumentType.greedyString())
+                                .then(Commands.argument("permission", StringArgument.greedyString())
                                         .executes(context -> {
                                             NeoForgeRuntime current = runtime;
                                             if (current == null) {
@@ -325,7 +337,7 @@ public final class StonyPermsNeoForgeMod {
                                                 return 0;
                                             }
                                             ServerPlayer target = EntityArgument.getPlayer(context, "player");
-                                            String permission = StringArgumentType.getString(context, "permission");
+                                            String permission = StringArgument.getString(context, "permission");
                                             current.authoritativeCheck(target, permission).whenComplete((result, error) -> {
                                                 String message = error != null
                                                         ? "check failed: " + rootCause(error).getClass().getSimpleName()
@@ -336,7 +348,7 @@ public final class StonyPermsNeoForgeMod {
                                             return 1;
                                         }))))
                 .then(Commands.literal("reload")
-                        .requires(StonyPermsNeoForgeMod::hasAdminPermission)
+                        .requires(REQUIRE_ADMIN)
                         .executes(context -> {
                             boolean reloaded = reload(context.getSource().getServer());
                             send(context.getSource(), reloaded
@@ -345,7 +357,7 @@ public final class StonyPermsNeoForgeMod {
                             return reloaded ? 1 : 0;
                         })
                         .then(Commands.literal("remote")
-                                .requires(StonyPermsNeoForgeMod::hasWritePermission)
+                                .requires(REQUIRE_WRITE)
                                 .executes(context -> dispatchShared(context, cmdLabel, "reload", "remote"))))
                 .then(sharedSubtree(cmdLabel, "search", false))
                 .then(sharedSubtree(cmdLabel, "sync", true))
@@ -365,14 +377,14 @@ public final class StonyPermsNeoForgeMod {
             String cmdLabel, String literal, boolean writeOnly) {
         var builder = Commands.literal(literal);
         if (writeOnly) {
-            builder.requires(StonyPermsNeoForgeMod::hasWritePermission);
+            builder.requires(REQUIRE_WRITE);
         }
         return builder
                 .executes(context -> dispatchShared(context, cmdLabel, literal, ""))
-                .then(Commands.argument("args", StringArgumentType.greedyString())
+                .then(Commands.argument("args", StringArgument.greedyString())
                         .suggests(suggestFor(literal))
                         .executes(context -> dispatchShared(
-                                context, cmdLabel, literal, StringArgumentType.getString(context, "args"))));
+                                context, cmdLabel, literal, StringArgument.getString(context, "args"))));
     }
 
     private static int dispatchShared(
@@ -390,7 +402,7 @@ public final class StonyPermsNeoForgeMod {
     }
 
     private static SuggestionProvider<CommandSourceStack> suggestFor(String root) {
-        return (context, builder) -> {
+        ServerOnlyCustomSuggestion suggestion = (server, context, builder) -> {
             NeoForgeRuntime current = runtime;
             if (current == null) {
                 return builder.buildFuture();
@@ -398,7 +410,7 @@ public final class StonyPermsNeoForgeMod {
             String remaining = builder.getRemaining();
             String[] args = combineRootAndTail(root, remaining, true);
             CommandHandler handler = new CommandHandler(
-                    current.api(), new NeoForgeCommandPlatform(context.getSource().getServer(), current));
+                    current.api(), new NeoForgeCommandPlatform(server, current));
             List<String> suggestions = handler.tabComplete(context.getSource(), args);
 
             int lastSpace = remaining.lastIndexOf(' ');
@@ -409,6 +421,7 @@ public final class StonyPermsNeoForgeMod {
             }
             return offsetBuilder.buildFuture();
         };
+        return suggestion.toBrigadier();
     }
 
     static String[] combineRootAndTail(String root, String tail, boolean preserveTrailingEmpty) {
@@ -432,12 +445,16 @@ public final class StonyPermsNeoForgeMod {
         return parts.toArray(String[]::new);
     }
 
-    static boolean hasAdminPermission(CommandSourceStack source) {
-        ServerPlayer player = source.getPlayer();
+    static boolean hasAdminPermission(PermissionSetSupplier target) {
+        if (target == null) {
+            return false;
+        }
+        ServerPlayer player = target.player();
         if (player == null) {
             return true;
         }
-        if (source.getServer().getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+        MinecraftServer srv = target instanceof CommandSourceStack stack ? stack.getServer() : currentServer();
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             return true;
         }
         NeoForgeRuntime current = runtime;
@@ -454,12 +471,16 @@ public final class StonyPermsNeoForgeMod {
         }
     }
 
-    static boolean hasWritePermission(CommandSourceStack source) {
-        ServerPlayer player = source.getPlayer();
+    static boolean hasWritePermission(PermissionSetSupplier target) {
+        if (target == null) {
+            return false;
+        }
+        ServerPlayer player = target.player();
         if (player == null) {
             return true;
         }
-        if (source.getServer().getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+        MinecraftServer srv = target instanceof CommandSourceStack stack ? stack.getServer() : currentServer();
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             return true;
         }
         NeoForgeRuntime current = runtime;
@@ -546,12 +567,24 @@ public final class StonyPermsNeoForgeMod {
 
         @Override
         public boolean hasAdminPermission(Object sender) {
-            return sender instanceof CommandSourceStack stack && StonyPermsNeoForgeMod.hasAdminPermission(stack);
+            if (sender instanceof PermissionSetSupplier supplier) {
+                return StonyPermsNeoForgeMod.hasAdminPermission(supplier);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                return ctx.entity() == null;
+            }
+            return false;
         }
 
         @Override
         public boolean hasWritePermission(Object sender) {
-            return sender instanceof CommandSourceStack stack && StonyPermsNeoForgeMod.hasWritePermission(stack);
+            if (sender instanceof PermissionSetSupplier supplier) {
+                return StonyPermsNeoForgeMod.hasWritePermission(supplier);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                return ctx.entity() == null;
+            }
+            return false;
         }
 
         @Override

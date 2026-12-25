@@ -27,7 +27,7 @@ import java.util.function.Supplier;
  * NeoForge {@link IPermissionHandler} backed by StonyPerms snapshots.
  *
  * <p>Activated by setting {@code permissionHandler = "stonyperms:handler"} in NeoForge's server
- * configuration ({@code neoforge-server.toml}). Supports {@code BOOLEAN}, {@code STRING},
+ * configuration ({@code config/neoforge-synced.toml}). Supports {@code BOOLEAN}, {@code STRING},
  * {@code INTEGER}, and {@code COMPONENT} permission nodes, dynamic contexts, OP bypass, and
  * clean fallback to each node's default resolver when StonyPerms evaluates {@code UNDEFINED}.
  */

@@ -1,0 +1,68 @@
+name: Live Server Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "core/src/main/**"
+      - "paper/**"
+      - "fabric/**"
+      - "neoforge/**"
+      - "velocity/**"
+      - "scripts/live-smoke.sh"
+      - ".github/workflows/live-smoke.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "paper/build.gradle.kts"
+      - "fabric/build.gradle.kts"
+      - "neoforge/build.gradle.kts"
+      - "velocity/build.gradle.kts"
+      - "scripts/live-smoke.sh"
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Space-separated targets (all, velocity, paper, fabric, neoforge)"
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Headless Velocity + Paper + Fabric + NeoForge
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Cache downloaded headless server runtimes
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/stonyperms-live-smoke
+          key: live-smoke-${{ hashFiles('velocity/build.gradle.kts', 'paper/build.gradle.kts', 'fabric/build.gradle.kts', 'neoforge/build.gradle.kts') }}
+
+      - name: Build platform jars
+        run: ./gradlew assemble --no-daemon
+
+      - name: Run headless live server smoke tests
+        env:
+          TARGETS: ${{ inputs.targets || 'all' }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          ./scripts/live-smoke.sh $TARGETS

@@ -60,7 +60,7 @@ Wildcards are expanded against that declared universe:
 
 ## NeoForge: `PermissionAPI` opt-in handler & beta line
 
-- NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `neoforge-server.toml` (defaults to `neoforge:default_handler`). Set `permissionHandler = "stonyperms:handler"` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms.
+- NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `config/neoforge-synced.toml` (defaults to `neoforge:default_handler`). Set `permissionHandler = "stonyperms:handler"` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms.
 - Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted.
 - NeoForge `26.4.1.5-beta` is currently on a beta API line for Minecraft `26.4.1`; pin your NeoForge server build close to the tested version.
 

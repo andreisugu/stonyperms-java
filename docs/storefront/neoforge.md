@@ -38,7 +38,7 @@
 
 1. Download `stonyperms-java-neoforge-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
 2. Drop the jar into your NeoForge server's `mods/` folder (requires **Minecraft 26.4.1**, **NeoForge 26.4.1.5-beta**, and **Java 25+**).
-3. Set `permissionHandler = "stonyperms:handler"` in NeoForge's server config (`config/neoforge-server.toml` or `<world>/serverconfig/neoforge-server.toml`) so other mods' `PermissionAPI` checks route through StonyPerms.
+3. Set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` so other mods' `PermissionAPI` checks route through StonyPerms.
 4. Start once to generate `config/stonyperms.json`.
 
 ### Standalone Example (`config/stonyperms.json`)

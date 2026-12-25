@@ -178,7 +178,7 @@ Create a read token (\`openssl rand -hex 32 > plugins/stonyperms/api.token\`) an
 | :--- | :--- | :--- |
 | **StonyPerms Velocity** *(this listing)* | Velocity \`${VELOCITY_API_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\` + QFAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms NeoForge** | NeoForge \`${NEOFORGE_MC_VER}\` (\`PermissionAPI\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
@@ -295,7 +295,7 @@ sse:
 | :--- | :--- | :--- |
 | **StonyPerms Paper** *(this listing)* | Paper / Folia \`${PAPER_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\` + QFAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms NeoForge** | NeoForge \`${NEOFORGE_MC_VER}\` (\`PermissionAPI\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
@@ -325,9 +325,9 @@ cat > "$STAGE/fabric.md" <<EOF
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
-**StonyPerms Fabric** is a server-side permissions mod for **Minecraft ${FABRIC_MC_VER}** on **Fabric** and **Quilt** (Fabric / Quilt Loader \`${FABRIC_LOADER_VER}+\`, Fabric API \`${FABRIC_API_VER}\` or Quilted Fabric API / QFAPI, Java \`${JAVA_VER}+\`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+**StonyPerms Fabric** is a server-side permissions mod for **Minecraft ${FABRIC_MC_VER}** on **Fabric** and **Quilt** (Fabric Loader \`${FABRIC_LOADER_VER}+\` or Quilt Loader, standard Fabric API \`${FABRIC_API_VER}\`, Java \`${JAVA_VER}+\`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
 
-**Platforms:** Fabric \`${FABRIC_MC_VER}\` · Quilt Loader (with QFAPI + \`fabric-permissions-api\`) — one Fabric mod jar serves both loaders.
+**Platforms:** Fabric \`${FABRIC_MC_VER}\` · Quilt Loader (native Fabric mod support + standard Fabric API + \`fabric-permissions-api\`) — one Fabric mod jar serves both loaders.
 
 ---
 
@@ -335,8 +335,8 @@ cat > "$STAGE/fabric.md" <<EOF
 
 - **Minecraft:** \`${FABRIC_MC_VER}\` (server-side only — vanilla clients connect without installing any mods)
 - **Java:** \`${JAVA_VER}+\`
-- **Fabric Loader or Quilt Loader:** \`${FABRIC_LOADER_VER}+\` on Fabric, or Quilt Loader with Quilted Fabric API (QFAPI)
-- **Fabric API:** \`${FABRIC_API_VER}\` (or matching \`${FABRIC_MC_VER}\` release) on Fabric — replaced by **Quilted Fabric API (QFAPI)** on Quilt Loader
+- **Fabric Loader or Quilt Loader:** \`${FABRIC_LOADER_VER}+\` on Fabric, or Quilt Loader with matching Fabric compatibility
+- **Fabric API:** \`${FABRIC_API_VER}\` (or matching \`${FABRIC_MC_VER}\` release) — used on both Fabric and Quilt Loader (QSL/QFAPI are discontinued)
 - **fabric-permissions-api:** \`${FABRIC_PERMS_VER}+\` (\`fabric-permissions-api-v0\`)
 
 ---
@@ -352,7 +352,7 @@ cat > "$STAGE/fabric.md" <<EOF
 
 ## Key Features
 
-- **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads on **Quilt Loader**. On Quilt, install **Quilted Fabric API (QFAPI)** in place of Fabric API alongside \`fabric-permissions-api\` — the same \`stonyperms-java-fabric-<version>.jar\` works on both loaders, with no separate Quilt artifact.
+- **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads natively on **Quilt Loader** via \`fabric.mod.json\` with standard **Fabric API** and \`fabric-permissions-api\` — the same \`stonyperms-java-fabric-<version>.jar\` works on both loaders with no separate Quilt build or discontinued QFAPI required.
 - **On-Demand \`fabric-permissions-api\` Provider:** Answers online, offline, and Permission API v1 identifier checks with full exact, wildcard (\`*\`, \`mod.*\`), shorthand, RE2 regex (\`r=...\`), expiry, and context (\`server\`, \`world\`) evaluation.
 - **Options / Meta Provider:** Serves \`prefix\`, \`suffix\`, and arbitrary metadata keys directly through \`fabric-permissions-api\` \`Options\`.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
@@ -365,7 +365,7 @@ cat > "$STAGE/fabric.md" <<EOF
 ## Installation & Quick Start
 
 1. Download \`stonyperms-java-fabric-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
-2. Place \`stonyperms-java-fabric-<version>.jar\`, **Fabric API** (or **Quilted Fabric API / QFAPI** on Quilt Loader), and **fabric-permissions-api** into your server's \`mods/\` directory.
+2. Place \`stonyperms-java-fabric-<version>.jar\`, **Fabric API**, and **fabric-permissions-api** into your server's \`mods/\` directory.
 3. Start once to generate \`config/stonyperms.json\`.
 
 ### Standalone Example (\`config/stonyperms.json\`)
@@ -401,9 +401,9 @@ cat > "$STAGE/fabric.md" <<EOF
 
 ## Platform Compatibility & Storefront Tags
 
-- **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and **Quilt Loader** (with **Quilted Fabric API / QFAPI** and \`fabric-permissions-api\`). No separate Quilt build is needed; Quilt's Fabric compatibility layer loads the standard Fabric mod metadata and entrypoints.
+- **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and natively on **Quilt Loader** (with standard **Fabric API** and \`fabric-permissions-api\`). No separate Quilt build or discontinued QSL/QFAPI is needed; Quilt's Fabric compatibility layer loads the standard \`fabric.mod.json\` metadata, JiJ libraries, and entrypoints.
 - **Recommended Modrinth / CurseForge platform tags:** \`Fabric\`, \`Quilt\`, \`Server\`, \`Permissions\`, \`fabric-permissions-api\` (loaders: Fabric, Quilt; environment: server-only).
-- **Quilt setup:** Install Quilt Loader for \`${FABRIC_MC_VER}\`, **Quilted Fabric API (QFAPI)** matching \`${FABRIC_MC_VER}\`, \`fabric-permissions-api\` \`${FABRIC_PERMS_VER}+\`, and \`stonyperms-java-fabric-<version>.jar\` in \`mods/\`; do not install both Fabric API and QFAPI together.
+- **Quilt setup:** Install Quilt Loader for \`${FABRIC_MC_VER}\` (with \`fabricloader\` compatibility satisfying Fabric API), standard **Fabric API** \`${FABRIC_API_VER}\`, \`fabric-permissions-api\` \`${FABRIC_PERMS_VER}+\`, and \`stonyperms-java-fabric-<version>.jar\` in \`mods/\`.
 
 ---
 
@@ -513,7 +513,7 @@ ${NEOFORGE_PRERELEASE_NOTE}
 | **StonyPerms NeoForge** *(this listing)* | NeoForge \`${NEOFORGE_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\` + QFAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` / Quilt (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
 
@@ -545,7 +545,7 @@ Auto-generated, storefront-ready Markdown descriptions for each Java variant usi
 ## Format Notes
 
 - **Descriptions:** Copy the contents of the variant's `.md` file directly into Modrinth, Hangar, or CurseForge's Markdown description editor.
-- **Platform tags:** Publish **StonyPerms Paper** with the `Paper` and `Folia` platform tags (Hangar supports both; Modrinth/CurseForge use the Paper/Folia loaders). Publish **StonyPerms Fabric** with the `Fabric` and `Quilt` platform tags (Quilt Loader via Quilted Fabric API / QFAPI).
+- **Platform tags:** Publish **StonyPerms Paper** with the `Paper` and `Folia` platform tags (Hangar supports both; Modrinth/CurseForge use the Paper/Folia loaders). Publish **StonyPerms Fabric** with the `Fabric` and `Quilt` platform tags (standard Fabric mod jar loaded natively by Quilt Loader with Fabric API).
 - **Images:** Uses `PNG` banners hosted from `raw.githubusercontent.com` plus `img.shields.io` dynamic release/platform badges so images render reliably without raw HTML width hacks. Upload [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) (`512x512` PNG) as each project's storefront icon/avatar (meets CurseForge's >=400x400 PNG requirement as well as Modrinth and Hangar).
 - **Auto-updated:** Regenerated from `core/build.gradle.kts`, `paper/build.gradle.kts`, `fabric/build.gradle.kts`, `neoforge/build.gradle.kts`, and `velocity/build.gradle.kts` by `./scripts/generate-storefronts.sh` and verified in CI (`--check`) plus `.github/workflows/storefront-sync.yml`.
 EOF

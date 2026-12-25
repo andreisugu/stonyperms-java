@@ -9,9 +9,9 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
-**StonyPerms Fabric** is a server-side permissions mod for **Minecraft 26.4.1** on **Fabric** and **Quilt** (Fabric / Quilt Loader `0.20.1+`, Fabric API `0.170.1+26.4.1` or Quilted Fabric API / QFAPI, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+**StonyPerms Fabric** is a server-side permissions mod for **Minecraft 26.4.1** on **Fabric** and **Quilt** (Fabric Loader `0.20.1+` or Quilt Loader, standard Fabric API `0.170.1+26.4.1`, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
 
-**Platforms:** Fabric `26.4.1` · Quilt Loader (with QFAPI + `fabric-permissions-api`) — one Fabric mod jar serves both loaders.
+**Platforms:** Fabric `26.4.1` · Quilt Loader (native Fabric mod support + standard Fabric API + `fabric-permissions-api`) — one Fabric mod jar serves both loaders.
 
 ---
 
@@ -19,8 +19,8 @@
 
 - **Minecraft:** `26.4.1` (server-side only — vanilla clients connect without installing any mods)
 - **Java:** `25+`
-- **Fabric Loader or Quilt Loader:** `0.20.1+` on Fabric, or Quilt Loader with Quilted Fabric API (QFAPI)
-- **Fabric API:** `0.170.1+26.4.1` (or matching `26.4.1` release) on Fabric — replaced by **Quilted Fabric API (QFAPI)** on Quilt Loader
+- **Fabric Loader or Quilt Loader:** `0.20.1+` on Fabric, or Quilt Loader with matching Fabric compatibility
+- **Fabric API:** `0.170.1+26.4.1` (or matching `26.4.1` release) — used on both Fabric and Quilt Loader (QSL/QFAPI are discontinued)
 - **fabric-permissions-api:** `0.7.2+` (`fabric-permissions-api-v0`)
 
 ---
@@ -36,7 +36,7 @@
 
 ## Key Features
 
-- **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads on **Quilt Loader**. On Quilt, install **Quilted Fabric API (QFAPI)** in place of Fabric API alongside `fabric-permissions-api` — the same `stonyperms-java-fabric-<version>.jar` works on both loaders, with no separate Quilt artifact.
+- **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads natively on **Quilt Loader** via `fabric.mod.json` with standard **Fabric API** and `fabric-permissions-api` — the same `stonyperms-java-fabric-<version>.jar` works on both loaders with no separate Quilt build or discontinued QFAPI required.
 - **On-Demand `fabric-permissions-api` Provider:** Answers online, offline, and Permission API v1 identifier checks with full exact, wildcard (`*`, `mod.*`), shorthand, RE2 regex (`r=...`), expiry, and context (`server`, `world`) evaluation.
 - **Options / Meta Provider:** Serves `prefix`, `suffix`, and arbitrary metadata keys directly through `fabric-permissions-api` `Options`.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
@@ -49,7 +49,7 @@
 ## Installation & Quick Start
 
 1. Download `stonyperms-java-fabric-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
-2. Place `stonyperms-java-fabric-<version>.jar`, **Fabric API** (or **Quilted Fabric API / QFAPI** on Quilt Loader), and **fabric-permissions-api** into your server's `mods/` directory.
+2. Place `stonyperms-java-fabric-<version>.jar`, **Fabric API**, and **fabric-permissions-api** into your server's `mods/` directory.
 3. Start once to generate `config/stonyperms.json`.
 
 ### Standalone Example (`config/stonyperms.json`)
@@ -85,9 +85,9 @@
 
 ## Platform Compatibility & Storefront Tags
 
-- **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and **Quilt Loader** (with **Quilted Fabric API / QFAPI** and `fabric-permissions-api`). No separate Quilt build is needed; Quilt's Fabric compatibility layer loads the standard Fabric mod metadata and entrypoints.
+- **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and natively on **Quilt Loader** (with standard **Fabric API** and `fabric-permissions-api`). No separate Quilt build or discontinued QSL/QFAPI is needed; Quilt's Fabric compatibility layer loads the standard `fabric.mod.json` metadata, JiJ libraries, and entrypoints.
 - **Recommended Modrinth / CurseForge platform tags:** `Fabric`, `Quilt`, `Server`, `Permissions`, `fabric-permissions-api` (loaders: Fabric, Quilt; environment: server-only).
-- **Quilt setup:** Install Quilt Loader for `26.4.1`, **Quilted Fabric API (QFAPI)** matching `26.4.1`, `fabric-permissions-api` `0.7.2+`, and `stonyperms-java-fabric-<version>.jar` in `mods/`; do not install both Fabric API and QFAPI together.
+- **Quilt setup:** Install Quilt Loader for `26.4.1` (with `fabricloader` compatibility satisfying Fabric API), standard **Fabric API** `0.170.1+26.4.1`, `fabric-permissions-api` `0.7.2+`, and `stonyperms-java-fabric-<version>.jar` in `mods/`.
 
 ---
 

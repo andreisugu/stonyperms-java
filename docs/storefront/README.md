@@ -12,6 +12,6 @@ Auto-generated, storefront-ready Markdown descriptions for each Java variant usi
 ## Format Notes
 
 - **Descriptions:** Copy the contents of the variant's `.md` file directly into Modrinth, Hangar, or CurseForge's Markdown description editor.
-- **Platform tags:** Publish **StonyPerms Paper** with the `Paper` and `Folia` platform tags (Hangar supports both; Modrinth/CurseForge use the Paper/Folia loaders). Publish **StonyPerms Fabric** with the `Fabric` and `Quilt` platform tags (Quilt Loader via Quilted Fabric API / QFAPI).
+- **Platform tags:** Publish **StonyPerms Paper** with the `Paper` and `Folia` platform tags (Hangar supports both; Modrinth/CurseForge use the Paper/Folia loaders). Publish **StonyPerms Fabric** with the `Fabric` and `Quilt` platform tags (standard Fabric mod jar loaded natively by Quilt Loader with Fabric API).
 - **Images:** Uses `PNG` banners hosted from `raw.githubusercontent.com` plus `img.shields.io` dynamic release/platform badges so images render reliably without raw HTML width hacks. Upload [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) (`512x512` PNG) as each project's storefront icon/avatar (meets CurseForge's >=400x400 PNG requirement as well as Modrinth and Hangar).
 - **Auto-updated:** Regenerated from `core/build.gradle.kts`, `paper/build.gradle.kts`, `fabric/build.gradle.kts`, `neoforge/build.gradle.kts`, and `velocity/build.gradle.kts` by `./scripts/generate-storefronts.sh` and verified in CI (`--check`) plus `.github/workflows/storefront-sync.yml`.

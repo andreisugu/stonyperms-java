@@ -5,14 +5,14 @@
   StonyPerms Java
 </h1>
 
-**Dual-mode permissions manager, Velocity hub & Paper/Fabric adapter for Minecraft 26.4.1 — run synced with Gate or Velocity via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
+**Dual-mode permissions manager, Velocity hub & Paper/Fabric/NeoForge adapter for Minecraft 26.4.1 — run synced with Gate or Velocity via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 
 <p>
   <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
   <a href="https://stonyperms.192015145.xyz/"><img src="https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f" alt="StonyPermsWeb" /></a>
-  <img src="https://img.shields.io/badge/Platform-Paper_%7C_Fabric_26.4.1_%7C_Velocity_4.4-7c3aed?style=flat-square" alt="Paper, Fabric 26.4.1 & Velocity 4.4" />
+  <img src="https://img.shields.io/badge/Platform-Paper_%7C_Fabric_%7C_NeoForge_26.4.1_%7C_Velocity_4.4-7c3aed?style=flat-square" alt="Paper, Fabric, NeoForge 26.4.1 & Velocity 4.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
   <a href="https://discord.gg/hMpK3QpXKn"><img src="https://img.shields.io/badge/Discord-Join_the_Suite-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
@@ -53,6 +53,7 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 - **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/stonyperms` and `/sp`, runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper, Fabric, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
 - **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
 - **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
+- **NeoForge (`neoforge`):** Registers a native NeoForge `IPermissionHandler` (`stonyperms:handler`) via `PermissionGatherEvent.Handler` supporting `BOOLEAN`, `STRING`, `INTEGER`, and `COMPONENT` `PermissionNode`s + dynamic contexts, resends Brigadier command trees on snapshot arrival, formats chat/tablist prefixes, bundles runtime libraries cleanly via `jarJar`, and exposes `StonyPermsNeoForgeMod.api()` + `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
 - **Core (`core`):**
   - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://stonyperms.192015145.xyz/).
   - Dual persistence (`JsonLocalStorage` + `HikariCP 7.1.0` pooled `SqlLocalStorage`) conforming strictly to the canonical Go↔Java conformance spec (`core/src/test/resources/spec/`).
@@ -175,6 +176,8 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 | `core` | library / nested Fabric jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
 | `paper` | `stonyperms-java-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` (+ standalone `/sp`) |
 | `fabric` | `stonyperms-java-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/stonyperms` (+ standalone `/sp`) |
+| `neoforge` | `stonyperms-java-neoforge-*.jar` | NeoForge mod (`IPermissionHandler` `stonyperms:handler`), chat/display formatting, `NeoForgeEvents`, `/stonyperms` (+ standalone `/sp`) |
+| `velocity` | `stonyperms-java-velocity-*.jar` | Velocity 4.4 proxy hub & bridge, Gate-compatible HTTP/SSE server, embedded StonyPermsWeb UI, `/stonyperms` & `/sp` |
 
 ---
 
@@ -237,6 +240,7 @@ the 26.4.1 API on purpose (see [`docs/limitations.md`](docs/limitations.md#paper
 Outputs:
 - `paper/build/libs/stonyperms-java-paper-<version>.jar`
 - `fabric/build/libs/stonyperms-java-fabric-<version>.jar`
+- `neoforge/build/libs/stonyperms-java-neoforge-<version>.jar`
 - `velocity/build/libs/stonyperms-java-velocity-<version>.jar`
 - `core/build/libs/core-<version>.jar`
 
@@ -252,7 +256,7 @@ Outputs:
 - [`docs/limitations.md`](docs/limitations.md)
 - [`docs/rollout.md`](docs/rollout.md)
 - [`docs/versioning.md`](docs/versioning.md)
-- [`docs/storefront/README.md`](docs/storefront/README.md) — auto-updated storefront descriptions & PNG assets for Velocity, Paper, and Fabric
+- [`docs/storefront/README.md`](docs/storefront/README.md) — auto-updated storefront descriptions & PNG assets for Velocity, Paper, Fabric, and NeoForge
 
 ---
 

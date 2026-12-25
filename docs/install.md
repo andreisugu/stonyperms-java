@@ -148,7 +148,20 @@ Requirements on the Fabric server:
   permissions mod) expecting deterministic ordering: the first non-`DEFAULT`
   listener wins. Run the bridge as the only provider.
 
-## 3b. Velocity (Full Proxy Hub or Bridge)
+## 3b. NeoForge
+
+Requirements on the NeoForge server:
+
+- Minecraft 26.4.1 (Java 25+)
+- NeoForge `26.4.1.x` (currently tracks NeoForge's `26.4.1` beta line)
+
+1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
+2. Start once to create `config/stonyperms.json`, then stop.
+3. To route other mods' NeoForge `PermissionAPI` checks through StonyPerms, set `permissionHandler = "stonyperms:handler"` in NeoForge's server config (`config/neoforge-server.toml` or `<world>/serverconfig/neoforge-server.toml`).
+4. Configure `config/stonyperms.json` (same schema as Fabric above: `mode: "bridge"` with `api.url` + `tokenFile` / `STONYPERMS_TOKEN`, or `mode: "standalone"` with JSON/SQLite/MariaDB/MySQL/PostgreSQL).
+5. Restart and check `/stonyperms status` in console or as an op.
+
+## 3c. Velocity (Full Proxy Hub or Bridge)
 
 Drop `stonyperms-java-velocity-<version>.jar` into Velocity's `plugins/` folder (Velocity `4.4.x`, Java 25+) and start once to generate `plugins/stonyperms/config.toml`.
 

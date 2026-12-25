@@ -1,0 +1,28 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="Apache-2.0"
+issueTrackerURL="https://github.com/andreisugu/stonyperms-java/issues"
+
+[[mods]]
+modId="stonyperms"
+version="${version}"
+displayName="StonyPerms Java"
+displayURL="https://stonyperms.192015145.xyz/"
+authors="Andrei"
+description='''
+Dual-mode StonyPerms permissions mod for NeoForge — syncs with StonyPerms Gate or Velocity over HTTP + live SSE (bridge), or runs self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (standalone).
+'''
+
+[[dependencies.stonyperms]]
+modId="neoforge"
+type="required"
+versionRange="[26.4.1,)"
+ordering="NONE"
+side="SERVER"
+
+[[dependencies.stonyperms]]
+modId="minecraft"
+type="required"
+versionRange="[26.4.1,26.5)"
+ordering="NONE"
+side="SERVER"

@@ -1,8 +1,8 @@
 # Adding a platform
 
-`stonyperms-java` is four Gradle modules: `core` holds everything that is not tied to a server
+`stonyperms-java` is five Gradle modules: `core` holds everything that is not tied to a server
 (including the standalone engine, stores, HTTP/SSE client, and embedded Gate-compatible HTTP/SSE/Web
-server), and `paper`, `fabric`, and `velocity` are three worked examples of adapting it. This
+server), and `paper`, `fabric`, `neoforge`, and `velocity` are four worked examples of adapting it. This
 document is the contract a new module follows. It is written from what the existing modules actually
 do, so when the code and this page disagree, the code is right and this page is a bug.
 
@@ -29,7 +29,7 @@ the stores, the HTTP client, the SSE reader, the whole command tree and its rend
 ```kotlin
 rootProject.name = "stonyperms-java"
 
-include("core", "paper", "fabric", "velocity")
+include("core", "paper", "fabric", "neoforge", "velocity")
 ```
 
 Add your module there and the rest follows from it: `scripts/collect-release-assets.sh` reads
@@ -202,7 +202,7 @@ version is `project.version` rather than a constant.
 than assuming:
 
 ```bash
-grep -rn 'org.bukkit\|io.papermc\|net.minecraft\|net.fabricmc' core/src/main
+grep -rn 'org.bukkit\|io.papermc\|net.minecraft\|net.fabricmc\|net.neoforged\|com.velocitypowered' core/src/main
 ```
 
 That prints nothing today, and a pull request that makes it print something is asking for a

@@ -7,6 +7,7 @@ on:
       - "core/build.gradle.kts"
       - "paper/build.gradle.kts"
       - "fabric/build.gradle.kts"
+      - "neoforge/build.gradle.kts"
       - "velocity/build.gradle.kts"
       - "scripts/generate-storefronts.sh"
       - ".github/workflows/storefront-sync.yml"

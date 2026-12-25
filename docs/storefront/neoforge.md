@@ -1,0 +1,93 @@
+![StonyPerms NeoForge](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-neoforge.png)
+
+[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1-ef4444?style=flat-square)](https://neoforged.net/)
+[![NeoForge](https://img.shields.io/badge/NeoForge-26.4.1.5--beta-f59e0b?style=flat-square)](https://neoforged.net/)
+[![Java](https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
+
+**StonyPerms NeoForge** is a server-side permissions mod for **Minecraft 26.4.1** on **NeoForge** (`26.4.1.5-beta`, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+
+> **Build note:** NeoForge `26.4.1` currently tracks a prerelease API line (`26.4.1.5-beta`). Pin your NeoForge server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md).
+
+---
+
+## Two Operating Modes
+
+| Mode | Best For | Storage / Source of Truth | Commands |
+| :--- | :--- | :--- | :--- |
+| **`standalone`** | Single NeoForge servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (`3.54.1.0`), **MariaDB/MySQL** (`4.0.0`), or **PostgreSQL** (`42.7.14`) via HikariCP `7.1.0` | `/stonyperms` and `/sp` |
+| **`bridge`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live `GET /v1/events` SSE | `/stonyperms` *(leaves `/sp` to the proxy)* |
+
+---
+
+## Key Features
+
+- **Native NeoForge `IPermissionHandler` (`stonyperms:handler`):** Registers via `PermissionGatherEvent.Handler` and answers online (`ServerPlayer`) and offline (`UUID`) `PermissionNode` checks (`BOOLEAN`, `STRING`, `INTEGER`, `COMPONENT`) with dynamic context forwarding and clean fallback to each node's default resolver on `UNDEFINED`.
+- **Full Evaluation Spec:** Exact nodes, wildcards (`*`, `mod.*`), explicit denials, shorthand expansion, RE2 regex (`r=...`), expiry, inheritance weights, tracks, and `server` / `world` / `dimension-type` / `gamemode` contexts.
+- **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
+- **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (`meta.nickname` / `meta.nick`).
+- **Self-Contained `jarJar` Packaging:** Bundles `core`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods.
+- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge `PermissionNode`s for `/stonyperms editor` and `/stonyperms tree`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat links, and posts `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
+
+---
+
+## Installation & Quick Start
+
+1. Download `stonyperms-java-neoforge-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+2. Drop the jar into your NeoForge server's `mods/` folder (requires **Minecraft 26.4.1**, **NeoForge 26.4.1.5-beta**, and **Java 25+**).
+3. Set `permissionHandler = "stonyperms:handler"` in NeoForge's server config (`config/neoforge-server.toml` or `<world>/serverconfig/neoforge-server.toml`) so other mods' `PermissionAPI` checks route through StonyPerms.
+4. Start once to generate `config/stonyperms.json`.
+
+### Standalone Example (`config/stonyperms.json`)
+
+```json
+{
+  "mode": "standalone",
+  "standalone": {
+    "storageType": "sqlite",
+    "storageDir": "stonyperms/data",
+    "defaultGroup": "default"
+  }
+}
+```
+
+### Bridge Example (`config/stonyperms.json`)
+
+```json
+{
+  "mode": "bridge",
+  "serverName": "modded",
+  "api": {
+    "url": "http://127.0.0.1:8737",
+    "tokenFile": "token"
+  },
+  "sse": {
+    "enabled": true
+  }
+}
+```
+
+---
+
+## StonyPerms Family
+
+| Variant | Platform | Downloads |
+| :--- | :--- | :--- |
+| **StonyPerms NeoForge** *(this listing)* | NeoForge `26.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Velocity** | Velocity `4.4.1` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper `26.4.1` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric `26.4.1` (`fabric-permissions-api`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+
+---
+
+## Links & Support
+
+- **Web Editor & Wiki:** [stonyperms.192015145.xyz](https://stonyperms.192015145.xyz/)
+- **Source & Docs:** [github.com/andreisugu/stonyperms-java](https://github.com/andreisugu/stonyperms-java)
+- **Install Guide:** [docs/install.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/install.md)
+- **Community Discord:** [discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)

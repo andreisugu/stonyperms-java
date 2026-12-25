@@ -66,6 +66,10 @@ FABRIC_LOADER_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "loaderVers
 FABRIC_API_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "fabricApiVersion")
 FABRIC_PERMS_VER=$(extract_dep_ver "$REPO_ROOT/fabric/build.gradle.kts" "me\.lucko:fabric-permissions-api")
 
+NEOFORGE_MC_VER=$(extract_val "$REPO_ROOT/neoforge/build.gradle.kts" "minecraftVersion")
+NEOFORGE_VER=$(extract_val "$REPO_ROOT/neoforge/build.gradle.kts" "neoForgeVersion")
+NEOFORGE_VER_BADGE=$(printf '%s' "$NEOFORGE_VER" | sed 's/-/--/g; s/+/%2B/g')
+
 VELOCITY_API_VER=$(extract_val "$REPO_ROOT/velocity/build.gradle.kts" "velocityApiVersion")
 VELOCITY_MINOR=$(printf '%s' "$VELOCITY_API_VER" | awk -F. '{ print $1 "." $2 }')
 
@@ -74,7 +78,7 @@ SQLITE_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.xerial:sql
 MARIADB_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.mariadb\.jdbc:mariadb-java-client")
 POSTGRES_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.postgresql:postgresql")
 
-for var_name in JAVA_VER PAPER_API_VER PAPER_MC_VER PAPI_VER FABRIC_MC_VER FABRIC_LOADER_VER FABRIC_API_VER FABRIC_PERMS_VER VELOCITY_API_VER HIKARI_VER SQLITE_VER MARIADB_VER POSTGRES_VER; do
+for var_name in JAVA_VER PAPER_API_VER PAPER_MC_VER PAPI_VER FABRIC_MC_VER FABRIC_LOADER_VER FABRIC_API_VER FABRIC_PERMS_VER NEOFORGE_MC_VER NEOFORGE_VER VELOCITY_API_VER HIKARI_VER SQLITE_VER MARIADB_VER POSTGRES_VER; do
     if [[ -z "${!var_name}" ]]; then
         printf 'generate-storefronts: failed to extract %s from Gradle build scripts\n' "$var_name" >&2
         exit 1
@@ -85,6 +89,13 @@ PAPER_PRERELEASE_NOTE=""
 case "$PAPER_API_VER" in
     *-alpha* | *-beta*)
         PAPER_PRERELEASE_NOTE="> **Build note:** Paper \`${PAPER_MC_VER}\` currently tracks a prerelease API line (\`${PAPER_API_VER}\`). Pin your Paper server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md)."
+        ;;
+esac
+
+NEOFORGE_PRERELEASE_NOTE=""
+case "$NEOFORGE_VER" in
+    *-alpha* | *-beta*)
+        NEOFORGE_PRERELEASE_NOTE="> **Build note:** NeoForge \`${NEOFORGE_MC_VER}\` currently tracks a prerelease API line (\`${NEOFORGE_VER}\`). Pin your NeoForge server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md)."
         ;;
 esac
 
@@ -168,6 +179,7 @@ Create a read token (\`openssl rand -hex 32 > plugins/stonyperms/api.token\`) an
 | **StonyPerms Velocity** *(this listing)* | Velocity \`${VELOCITY_API_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms NeoForge** | NeoForge \`${NEOFORGE_MC_VER}\` (\`PermissionAPI\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
 
@@ -272,6 +284,7 @@ sse:
 | **StonyPerms Paper** *(this listing)* | Paper \`${PAPER_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms NeoForge** | NeoForge \`${NEOFORGE_MC_VER}\` (\`PermissionAPI\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
 
@@ -377,6 +390,7 @@ cat > "$STAGE/fabric.md" <<EOF
 | **StonyPerms Fabric** *(this listing)* | Fabric \`${FABRIC_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms NeoForge** | NeoForge \`${NEOFORGE_MC_VER}\` (\`PermissionAPI\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
 
@@ -391,7 +405,106 @@ cat > "$STAGE/fabric.md" <<EOF
 EOF
 
 # -----------------------------------------------------------------------------
-# 4. Index README
+# 4. NeoForge StoreFront README (Modrinth / CurseForge)
+# -----------------------------------------------------------------------------
+cat > "$STAGE/neoforge.md" <<EOF
+![StonyPerms NeoForge](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-neoforge.png)
+
+[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
+[![Minecraft](https://img.shields.io/badge/Minecraft-${NEOFORGE_MC_VER}-ef4444?style=flat-square)](https://neoforged.net/)
+[![NeoForge](https://img.shields.io/badge/NeoForge-${NEOFORGE_VER_BADGE}-f59e0b?style=flat-square)](https://neoforged.net/)
+[![Java](https://img.shields.io/badge/Java-${JAVA_VER}+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
+
+**StonyPerms NeoForge** is a server-side permissions mod for **Minecraft ${NEOFORGE_MC_VER}** on **NeoForge** (\`${NEOFORGE_VER}\`, Java \`${JAVA_VER}+\`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+
+${NEOFORGE_PRERELEASE_NOTE}
+
+---
+
+## Two Operating Modes
+
+| Mode | Best For | Storage / Source of Truth | Commands |
+| :--- | :--- | :--- | :--- |
+| **\`standalone\`** | Single NeoForge servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+
+---
+
+## Key Features
+
+- **Native NeoForge \`IPermissionHandler\` (\`stonyperms:handler\`):** Registers via \`PermissionGatherEvent.Handler\` and answers online (\`ServerPlayer\`) and offline (\`UUID\`) \`PermissionNode\` checks (\`BOOLEAN\`, \`STRING\`, \`INTEGER\`, \`COMPONENT\`) with dynamic context forwarding and clean fallback to each node's default resolver on \`UNDEFINED\`.
+- **Full Evaluation Spec:** Exact nodes, wildcards (\`*\`, \`mod.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), expiry, inheritance weights, tracks, and \`server\` / \`world\` / \`dimension-type\` / \`gamemode\` contexts.
+- **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
+- **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
+- **Self-Contained \`jarJar\` Packaging:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods.
+- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge \`PermissionNode\`s for \`/stonyperms editor\` and \`/stonyperms tree\`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat links, and posts \`NeoForgeEvents\` on \`NeoForge.EVENT_BUS\`.
+
+---
+
+## Installation & Quick Start
+
+1. Download \`stonyperms-java-neoforge-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+2. Drop the jar into your NeoForge server's \`mods/\` folder (requires **Minecraft ${NEOFORGE_MC_VER}**, **NeoForge ${NEOFORGE_VER}**, and **Java ${JAVA_VER}+**).
+3. Set \`permissionHandler = "stonyperms:handler"\` in NeoForge's server config (\`config/neoforge-server.toml\` or \`<world>/serverconfig/neoforge-server.toml\`) so other mods' \`PermissionAPI\` checks route through StonyPerms.
+4. Start once to generate \`config/stonyperms.json\`.
+
+### Standalone Example (\`config/stonyperms.json\`)
+
+\`\`\`json
+{
+  "mode": "standalone",
+  "standalone": {
+    "storageType": "sqlite",
+    "storageDir": "stonyperms/data",
+    "defaultGroup": "default"
+  }
+}
+\`\`\`
+
+### Bridge Example (\`config/stonyperms.json\`)
+
+\`\`\`json
+{
+  "mode": "bridge",
+  "serverName": "modded",
+  "api": {
+    "url": "http://127.0.0.1:8737",
+    "tokenFile": "token"
+  },
+  "sse": {
+    "enabled": true
+  }
+}
+\`\`\`
+
+---
+
+## StonyPerms Family
+
+| Variant | Platform | Downloads |
+| :--- | :--- | :--- |
+| **StonyPerms NeoForge** *(this listing)* | NeoForge \`${NEOFORGE_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+
+---
+
+## Links & Support
+
+- **Web Editor & Wiki:** [stonyperms.192015145.xyz](https://stonyperms.192015145.xyz/)
+- **Source & Docs:** [github.com/andreisugu/stonyperms-java](https://github.com/andreisugu/stonyperms-java)
+- **Install Guide:** [docs/install.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/install.md)
+- **Community Discord:** [discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)
+EOF
+
+# -----------------------------------------------------------------------------
+# 5. Index README
 # -----------------------------------------------------------------------------
 cat > "$STAGE/README.md" <<'EOF'
 # StoreFront Descriptions (`stonyperms-java`)
@@ -403,17 +516,18 @@ Auto-generated, storefront-ready Markdown descriptions for each Java variant usi
 | **StonyPerms Velocity** | [`velocity.md`](velocity.md) | Modrinth, Hangar, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-velocity.png`](../assets/storefront-banner-velocity.png) |
 | **StonyPerms Paper** | [`paper.md`](paper.md) | Modrinth, Hangar, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-paper.png`](../assets/storefront-banner-paper.png) |
 | **StonyPerms Fabric** | [`fabric.md`](fabric.md) | Modrinth, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-fabric.png`](../assets/storefront-banner-fabric.png) |
+| **StonyPerms NeoForge** | [`neoforge.md`](neoforge.md) | Modrinth, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-neoforge.png`](../assets/storefront-banner-neoforge.png) |
 
 ## Format Notes
 
 - **Descriptions:** Copy the contents of the variant's `.md` file directly into Modrinth, Hangar, or CurseForge's Markdown description editor.
 - **Images:** Uses `PNG` banners hosted from `raw.githubusercontent.com` plus `img.shields.io` dynamic release/platform badges so images render reliably without raw HTML width hacks. Upload [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) (`512x512` PNG) as each project's storefront icon/avatar (meets CurseForge's >=400x400 PNG requirement as well as Modrinth and Hangar).
-- **Auto-updated:** Regenerated from `core/build.gradle.kts`, `paper/build.gradle.kts`, `fabric/build.gradle.kts`, and `velocity/build.gradle.kts` by `./scripts/generate-storefronts.sh` and verified in CI (`--check`) plus `.github/workflows/storefront-sync.yml`.
+- **Auto-updated:** Regenerated from `core/build.gradle.kts`, `paper/build.gradle.kts`, `fabric/build.gradle.kts`, `neoforge/build.gradle.kts`, and `velocity/build.gradle.kts` by `./scripts/generate-storefronts.sh` and verified in CI (`--check`) plus `.github/workflows/storefront-sync.yml`.
 EOF
 
 if [[ "$CHECK" == true ]]; then
     drift=0
-    for f in velocity.md paper.md fabric.md README.md; do
+    for f in velocity.md paper.md fabric.md neoforge.md README.md; do
         if [[ ! -f "$OUT_DIR/$f" ]] || ! cmp -s "$STAGE/$f" "$OUT_DIR/$f"; then
             printf 'generate-storefronts: drift detected in docs/storefront/%s\n' "$f" >&2
             diff -u "$OUT_DIR/$f" "$STAGE/$f" >&2 || true
@@ -432,5 +546,6 @@ mkdir -p "$OUT_DIR"
 cp "$STAGE/velocity.md" "$OUT_DIR/velocity.md"
 cp "$STAGE/paper.md" "$OUT_DIR/paper.md"
 cp "$STAGE/fabric.md" "$OUT_DIR/fabric.md"
+cp "$STAGE/neoforge.md" "$OUT_DIR/neoforge.md"
 cp "$STAGE/README.md" "$OUT_DIR/README.md"
-printf 'generate-storefronts: wrote docs/storefront/{velocity.md,paper.md,fabric.md,README.md}\n'
+printf 'generate-storefronts: wrote docs/storefront/{velocity.md,paper.md,fabric.md,neoforge.md,README.md}\n'

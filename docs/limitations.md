@@ -4,11 +4,11 @@ These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `stonype
 
 ## The Minecraft line this release targets
 
-Paper, Fabric and the Gate plugin target Minecraft **26.4.1**, the current release. Pumpkin's
+Paper, Fabric, NeoForge and the Gate plugin target Minecraft **26.4.1**, the current release. Pumpkin's
 `pumpkin-plugin-api 0.3.0+26.4-26.70` targets the 26.4 line (26.4–26.70) until upstream publishes
 a 26.4.1-targeting stable API.
 
-The only pre-release surface in the suite is Paper's own API line, described next.
+Paper (`26.4.1.build.90-beta`) and NeoForge (`26.4.1.5-beta`) currently track beta API lines for 26.4.1.
 
 ## Paper: the 26.4.1 artifact tracks a beta API line
 
@@ -57,6 +57,12 @@ Wildcards are expanded against that declared universe:
 
 - Listeners cover `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`. Mods relying purely on raw vanilla permission levels without `fabric-permissions-api` are not intercepted (intentionally avoiding fragile NMS/mixin `ServerPlayer.permissions()` overrides).
 - `fabric-permissions-api` uses the first non-`DEFAULT` listener; never run a second standalone permission provider mod alongside the bridge.
+
+## NeoForge: `PermissionAPI` opt-in handler & beta line
+
+- NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `neoforge-server.toml` (defaults to `neoforge:default_handler`). Set `permissionHandler = "stonyperms:handler"` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms.
+- Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted.
+- NeoForge `26.4.1.5-beta` is currently on a beta API line for Minecraft `26.4.1`; pin your NeoForge server build close to the tested version.
 
 ## Single-line bridge token files
 

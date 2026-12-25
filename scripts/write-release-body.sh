@@ -124,7 +124,7 @@ subject=${subject//|/\\|}
             printf "\`StonyPerms Java v%s\` publishes one jar per module, and they are not\n" "$VERSION"
             printf "interchangeable. \`core\` is the library the platform jars bundle: it is the code\n"
             printf "they share, and it is not what an operator installs. Install \`paper\` on a Paper\n"
-            printf "server, \`fabric\` on a Fabric server, or \`velocity\` on a Velocity proxy. Downloading\n"
+            printf "server, \`fabric\` on a Fabric server, \`neoforge\` on a NeoForge server, or \`velocity\` on a Velocity proxy. Downloading\n"
             printf "\`core\` on its own leaves you with nothing to load. Every jar is built from the tagged commit.\n\n"
             ;;
         nightly)

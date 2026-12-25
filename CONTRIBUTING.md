@@ -1,8 +1,8 @@
 # Contributing
 
-`stonyperms-java` is the StonyPerms implementation for Velocity, Paper and Fabric, in four Gradle
+`stonyperms-java` is the StonyPerms implementation for Velocity, Paper, Fabric, and NeoForge, in five Gradle
 modules: `core` holds the engine, the storage backends, the HTTP client, the embedded Gate-compatible
-HTTP/SSE/Web UI server, and the command tree; `velocity`, `paper`, and `fabric` adapt all of that to
+HTTP/SSE/Web UI server, and the command tree; `velocity`, `paper`, `fabric`, and `neoforge` adapt all of that to
 each platform. The other two members of the family are
 [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate), the Go reference implementation,
 and [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin).
@@ -75,7 +75,7 @@ A subject line, imperative, one change:
 core: render network nickname from StonyPerms meta
 ```
 
-A `scope:` prefix is common here (`core:`, `paper:`, `fabric:`, `velocity:`, `ci:`, `version:`, `docs:`) but
+A `scope:` prefix is common here (`core:`, `paper:`, `fabric:`, `neoforge:`, `velocity:`, `ci:`, `version:`, `docs:`) but
 is not enforced, and a `feat!:` marker on a breaking change is why the `/stonyperms` rename is
 findable in the log. Add a body when the reason for the change is not obvious from the diff, and
 say why rather than what.

@@ -4,9 +4,9 @@ These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `stonype
 
 ## The Minecraft line this release targets
 
-Paper, Folia, Fabric, Quilt, NeoForge and the Gate plugin target Minecraft **26.4.1**, the current release. Pumpkin's
-`pumpkin-plugin-api 0.3.0+26.4-26.70` targets the 26.4 line (26.4–26.70) until upstream publishes
-a 26.4.1-targeting stable API.
+Paper, Folia, Fabric, Quilt, NeoForge, the Gate plugin, and PumpkinMC (`0.3.1+26.4.1-26.70`, using
+the backward-compatible v0.2 WIT / `pumpkin-plugin-api 0.3.0+26.4-26.70` ABI) all target Minecraft
+**26.4.1**, the current release.
 
 Paper (`26.4.1.build.90-beta`) and NeoForge (`26.4.1.5-beta`) currently track beta API lines for 26.4.1.
 Folia's `26.4.1` line tracks Paper's prerelease line, and Quilt Loader / Quilted Fabric API (QFAPI)

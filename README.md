@@ -18,6 +18,7 @@
 </p>
 
 <p>
+  <a href="#-stonyperms-family">Family</a> •
   <a href="#-two-operating-modes">Modes</a> •
   <a href="#-highlights">Highlights</a> •
   <a href="#-storage-backends-standalone-mode">Storage Backends</a> •
@@ -34,13 +35,29 @@
 
 ---
 
+## 💎 StonyPerms Family
+
+StonyPerms is one unified permissions suite across proxies and Minecraft server platforms — sharing a single [specification](https://github.com/andreisugu/stonyperms-gate/tree/main/spec), interoperable `JSON` / `SQLite` / `MariaDB` / `PostgreSQL` storage, live HTTP + SSE sync, and the [**StonyPermsWeb**](https://stonyperms.192015145.xyz/) editor & wiki.
+
+| Variant | Platforms | Role | Repository | Downloads & Listing |
+| :--- | :--- | :--- | :--- | :--- |
+| **StonyPerms Gate** | Minekube Gate (`Go 1.26`) | Proxy Hub, Reference Engine, Canonical `spec/` & `web/` | [`andreisugu/stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | [Releases](https://github.com/andreisugu/stonyperms-gate/releases/latest) · [StoreFront](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/storefront/gate.md) |
+| **StonyPerms Velocity** *(this repo)* | Velocity `4.4.x` (`Java 25`) | Proxy Hub (HTTP/SSE + Web UI) or Bridge | **[`andreisugu/stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** (`:velocity`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) · [StoreFront](docs/storefront/velocity.md) |
+| **StonyPerms Paper** *(this repo)* | Paper & **Folia** `26.4.1` (`Java 25`) | Bridge or Standalone (`Vault` + `PlaceholderAPI`) | **[`andreisugu/stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** (`:paper`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) · [StoreFront](docs/storefront/paper.md) |
+| **StonyPerms Fabric** *(this repo)* | Fabric & **Quilt** `26.4.1` (`Java 25`) | Bridge or Standalone (`fabric-permissions-api` / QFAPI) | **[`andreisugu/stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** (`:fabric`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) · [StoreFront](docs/storefront/fabric.md) |
+| **StonyPerms NeoForge** *(this repo)* | NeoForge `26.4.1` (`Java 25`) | Bridge or Standalone (`stonyperms:handler`) | **[`andreisugu/stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** (`:neoforge`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) · [StoreFront](docs/storefront/neoforge.md) |
+| **StonyPerms Pumpkin** | PumpkinMC `0.3.1` (`26.4.1` Java / `1.26.70` Bedrock, Rust WASM) | Bridge or Standalone (`JSON` / `SQLite`) | [`andreisugu/stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-pumpkin/releases/tag/nightly) · [StoreFront](https://github.com/andreisugu/stonyperms-pumpkin/blob/main/docs/storefront/pumpkin.md) |
+| **StonyPermsWeb** | Browser (Embedded + GitHub Pages) | Live Permissions Editor, Verbose & Tree Viewer, Wiki | [`stonyperms-gate/web`](https://github.com/andreisugu/stonyperms-gate/tree/main/web) | [Open Live App](https://stonyperms.192015145.xyz/) |
+
+---
+
 ## 🔀 Two Operating Modes
 
 Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) over HTTP + SSE or runs standalone directly inside Paper / Folia / Fabric / Quilt / NeoForge:
 
 | Aspect | `mode: "bridge"` *(default)* | `mode: "standalone"` |
 | :--- | :--- | :--- |
-| **Source of truth** | Gate proxy (`stonyperms-gate` `v0.3.0`) | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) |
+| **Source of truth** | Gate or Velocity proxy hub (`stonyperms-gate` / `:velocity`) | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) |
 | **Network dependency** | Scoped Bearer HTTP + live `GET /v1/events` SSE | Zero Gate / HTTP requirement |
 | **Evaluation parity** | Proxy evaluates; bridge caches & materializes snapshots | Identical Java `LocalPermissionEngine` verified against `spec/` (`SHA256SUMS` in CI) |
 | **Commands exposed** | `/stonyperms` *(never claims `/sp` so Gate keeps `/sp`)* | `/stonyperms` and `/sp` |
@@ -84,9 +101,8 @@ Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled**
 ### Credential Resolution Order
 In `standalone` SQL mode, passwords resolve in priority order:
 1. `STONYPERMS_DB_PASSWORD` environment variable
-2. `STONYPERMS_DB_PASSWORD` environment variable
-3. Inline `database.password`
-4. `database.password-file` (Paper / Folia) / `database.passwordFile` (Fabric / Quilt), trimmed of trailing CR/LF
+2. Inline `database.password`
+3. `database.password-file` (Paper / Folia) / `database.passwordFile` (Fabric / Quilt / NeoForge), trimmed of trailing CR/LF
 
 **Paper / Folia (`plugins/StonyPerms/config.yml`):**
 ```yaml
@@ -278,7 +294,8 @@ Outputs:
 | Project | Role | Stack |
 | :--- | :--- | :--- |
 | [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
-| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper / Folia & Fabric / Quilt standalone/bridge permissions, Velocity hub, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
+| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper / Folia, Fabric / Quilt, NeoForge & Velocity standalone/bridge permissions, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
+| [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin) | PumpkinMC WASM bridge/standalone permissions, JSON/SQLite | `Rust` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |
 | [`gate-discord4gate`](https://github.com/andreisugu/gate-discord4gate) | Bidirectional Discord <> Minecraft chat, slash commands & webhook avatars | `Go 1.26` |
 | [`gate-hybridforwarding`](https://github.com/andreisugu/gate-hybridforwarding) | Per-backend Velocity Modern, Legacy BungeeCord, BungeeGuard & None forwarding | `Go 1.26` |

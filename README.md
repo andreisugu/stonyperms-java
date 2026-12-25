@@ -252,6 +252,7 @@ Outputs:
 - [`docs/limitations.md`](docs/limitations.md)
 - [`docs/rollout.md`](docs/rollout.md)
 - [`docs/versioning.md`](docs/versioning.md)
+- [`docs/storefront/README.md`](docs/storefront/README.md) — auto-updated storefront descriptions & PNG assets for Velocity, Paper, and Fabric
 
 ---
 

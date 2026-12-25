@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+#
+# generate-storefronts.sh - generate auto-updated per-variant storefront READMEs for stonyperms-java.
+#
+# Reads live Minecraft, Paper, Fabric, Velocity, Java, and SQL driver pins directly from Gradle
+# build scripts so Modrinth, Hangar, and CurseForge descriptions never drift.
+#
+# Usage:
+#   scripts/generate-storefronts.sh           # regenerate docs/storefront/ in place
+#   scripts/generate-storefronts.sh --check   # verify committed files match generated output
+#
+# Exit status: 0 up to date / generated; 1 drift detected in --check mode; 2 bad usage.
+
+set -euo pipefail
+
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+OUT_DIR="$REPO_ROOT/docs/storefront"
+CHECK=false
+
+usage() {
+    cat <<'USAGE'
+usage: scripts/generate-storefronts.sh [--check]
+
+Generates dedicated storefront-ready Markdown descriptions for Velocity, Paper, and Fabric
+under docs/storefront/ using live dependency pins from Gradle build scripts.
+
+  --check     exit 1 if committed files under docs/storefront/ differ from generated output
+  -h, --help  show this message
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --check)
+            CHECK=true
+            shift
+            ;;
+        *)
+            printf 'generate-storefronts: unknown argument %s\n' "$1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+extract_val() {
+    local file="$1" key="$2"
+    sed -nE "s/^[[:space:]]*val[[:space:]]+${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$file" | head -n 1
+}
+
+extract_dep_ver() {
+    local file="$1" coord="$2"
+    sed -nE "s/.*\"${coord}:([^\"]+)\".*/\1/p" "$file" | head -n 1
+}
+
+JAVA_VER=$(sed -nE 's/.*JavaVersion\.VERSION_([0-9]+).*/\1/p' "$REPO_ROOT/core/build.gradle.kts" | head -n 1)
+PAPER_API_VER=$(extract_val "$REPO_ROOT/paper/build.gradle.kts" "paperApiVersion")
+PAPER_MC_VER=$(printf '%s' "$PAPER_API_VER" | sed -E 's/^([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/')
+PAPI_VER=$(extract_val "$REPO_ROOT/paper/build.gradle.kts" "placeholderApiVersion")
+
+FABRIC_MC_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "minecraftVersion")
+FABRIC_LOADER_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "loaderVersion")
+FABRIC_API_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "fabricApiVersion")
+FABRIC_PERMS_VER=$(extract_dep_ver "$REPO_ROOT/fabric/build.gradle.kts" "me\.lucko:fabric-permissions-api")
+
+VELOCITY_API_VER=$(extract_val "$REPO_ROOT/velocity/build.gradle.kts" "velocityApiVersion")
+VELOCITY_MINOR=$(printf '%s' "$VELOCITY_API_VER" | awk -F. '{ print $1 "." $2 }')
+
+HIKARI_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "com\.zaxxer:HikariCP")
+SQLITE_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.xerial:sqlite-jdbc")
+MARIADB_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.mariadb\.jdbc:mariadb-java-client")
+POSTGRES_VER=$(extract_dep_ver "$REPO_ROOT/core/build.gradle.kts" "org\.postgresql:postgresql")
+
+for var_name in JAVA_VER PAPER_API_VER PAPER_MC_VER PAPI_VER FABRIC_MC_VER FABRIC_LOADER_VER FABRIC_API_VER FABRIC_PERMS_VER VELOCITY_API_VER HIKARI_VER SQLITE_VER MARIADB_VER POSTGRES_VER; do
+    if [[ -z "${!var_name}" ]]; then
+        printf 'generate-storefronts: failed to extract %s from Gradle build scripts\n' "$var_name" >&2
+        exit 1
+    fi
+done
+
+PAPER_PRERELEASE_NOTE=""
+case "$PAPER_API_VER" in
+    *-alpha* | *-beta*)
+        PAPER_PRERELEASE_NOTE="> **Build note:** Paper \`${PAPER_MC_VER}\` currently tracks a prerelease API line (\`${PAPER_API_VER}\`). Pin your Paper server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md)."
+        ;;
+esac
+
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+
+# -----------------------------------------------------------------------------
+# 1. Velocity StoreFront README (Modrinth / Hangar / CurseForge)
+# -----------------------------------------------------------------------------
+cat > "$STAGE/velocity.md" <<EOF
+![StonyPerms Velocity](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-velocity.png)
+
+[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
+[![Velocity](https://img.shields.io/badge/Velocity-${VELOCITY_API_VER}-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
+[![Java](https://img.shields.io/badge/Java-${JAVA_VER}+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
+
+**StonyPerms Velocity** is a full proxy permissions engine, Gate-compatible HTTP + live SSE permissions hub, and embedded **StonyPermsWeb** UI host for **Velocity ${VELOCITY_MINOR}.x** (built against Velocity API \`${VELOCITY_API_VER}\`, Java \`${JAVA_VER}+\`).
+
+Run Velocity as your network's standalone single source of truth — Paper, Fabric, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in \`bridge\` mode to an upstream Gate or Velocity hub.
+
+---
+
+## Key Features
+
+- **Native Velocity Permissions (\`PermissionsSetupEvent\`):** On-demand \`PermissionProvider\` with exact nodes, wildcards (\`*\`, \`prefix.*\`), explicit denials, shorthand expansion (\`{a,b}\`, \`(a|b)\`, \`{1-N}\`), RE2 regular expressions (\`r=...\`), and live \`server=<backend>\` contexts.
+- **Full Gate-Compatible HTTP + Live SSE Hub (\`[http_api]\`):** Opt-in embedded HTTP/HTTPS server exposing \`/v1/*\` snapshots, \`GET /v1/events\` SSE live invalidation, dual-tier read/write bearer tokens with rotation, per-IP rate limits, \`ETag\` caching, and idempotent audited writes.
+- **Bundled StonyPermsWeb UI with Live Save:** Serves the full Web Permissions Editor (\`/sp editor\`), Verbose Viewer (\`/sp verbose paste\`), and Permission Tree (\`/sp tree\`) directly from Velocity with one-click **Live Save**, or portable \`sp1_\` apply codes when the HTTP server is disabled. Try the [live demo](https://stonyperms.192015145.xyz/).
+- **Multi-Backend Storage (JSON + HikariCP \`${HIKARI_VER}\` SQL):**
+  - **JSON** *(default)* — crash-safe atomic flat files interchangeable with StonyPerms Gate and Pumpkin.
+  - **SQLite** (\`${SQLITE_VER}\`), **MariaDB / MySQL** (\`${MARIADB_VER}\`), and **PostgreSQL** (\`${POSTGRES_VER}\`) implementing canonical schema v1.
+- **Complete Admin CLI:** Registers \`/sp\` and \`/stonyperms\` with full \`user\`, \`group\`, \`track\`, \`check\`, \`search\`, \`bulkupdate\`, \`export\`/\`import\`, \`networksync\`, \`verbose\`, \`editor\`, \`tree\`, and \`log\` trees.
+
+---
+
+## Installation & Quick Start
+
+1. Download \`stonyperms-java-velocity-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+2. Drop the jar into Velocity's \`plugins/\` directory (requires **Velocity ${VELOCITY_MINOR}.x** and **Java ${JAVA_VER}+**).
+3. Start Velocity once to generate \`plugins/stonyperms/config.toml\`.
+
+### Enable the HTTP/SSE Hub & Embedded Web UI (\`plugins/stonyperms/config.toml\`)
+
+\`\`\`toml
+mode = "standalone"
+
+[standalone]
+storage_type = "json" # json | sqlite | mysql | mariadb | postgresql
+
+[http_api]
+enabled = true
+listen = "127.0.0.1:8737"
+token_file = "api.token"
+sse_enabled = true
+# editor_public_url = "https://perms.example.com"
+\`\`\`
+
+Create a read token (\`openssl rand -hex 32 > plugins/stonyperms/api.token\`) and point your **Paper**, **Fabric**, or **PumpkinMC** backends at \`http://127.0.0.1:8737\` (or your private tailnet/TLS address).
+
+---
+
+## Common Commands
+
+| Command | Action |
+| :--- | :--- |
+| \`/sp editor\` | Open the embedded StonyPermsWeb editor with Live Save |
+| \`/sp user <player> parent add <group>\` | Add a player to a group |
+| \`/sp user <player> parent addtemp <group> 7d\` | Grant a temporary rank |
+| \`/sp group <group> permission set <node> true server=survival\` | Set a backend-scoped permission |
+| \`/sp group <group> meta setprefix 50 "&c[Admin] "\` | Set a weighted prefix |
+| \`/sp networksync\` | Reload storage and broadcast SSE updates to all connected backends |
+
+---
+
+## StonyPerms Family
+
+| Variant | Platform | Downloads |
+| :--- | :--- | :--- |
+| **StonyPerms Velocity** *(this listing)* | Velocity \`${VELOCITY_API_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+
+---
+
+## Links & Support
+
+- **Web Editor & Wiki:** [stonyperms.192015145.xyz](https://stonyperms.192015145.xyz/)
+- **Source & Docs:** [github.com/andreisugu/stonyperms-java](https://github.com/andreisugu/stonyperms-java)
+- **Install Guide:** [docs/install.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/install.md)
+- **Community Discord:** [discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)
+EOF
+
+# -----------------------------------------------------------------------------
+# 2. Paper StoreFront README (Modrinth / Hangar / CurseForge)
+# -----------------------------------------------------------------------------
+cat > "$STAGE/paper.md" <<EOF
+![StonyPerms Paper](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-paper.png)
+
+[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
+[![Paper](https://img.shields.io/badge/Paper-${PAPER_MC_VER}-ef4444?style=flat-square)](https://papermc.io/software/paper)
+[![Java](https://img.shields.io/badge/Java-${JAVA_VER}+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
+
+**StonyPerms Paper** is a dual-mode permissions plugin for **Paper ${PAPER_MC_VER}** (Java \`${JAVA_VER}+\`). Run it **standalone** with local JSON or SQL storage (SQLite, MariaDB/MySQL, PostgreSQL), or run it in **bridge mode** synced in real time with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+
+${PAPER_PRERELEASE_NOTE}
+
+---
+
+## Two Operating Modes
+
+| Mode | Best For | Storage / Source of Truth | Commands |
+| :--- | :--- | :--- | :--- |
+| **\`standalone\`** | Single Paper servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+
+---
+
+## Key Features
+
+- **Native Bukkit Permission Materialization:** Applies resolved permissions, wildcards (\`*\`, \`plugin.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), contexts (\`server\`, \`world\`), and temporary expiries directly into per-player Bukkit \`PermissionAttachment\`s.
+- **Vault & PlaceholderAPI Built In:** Zero-shade soft integrations for **Vault** (\`Permission\` and \`Chat\`) and **PlaceholderAPI** (\`${PAPI_VER}\` compatible, \`%stonyperms_*%\` placeholders).
+- **Chat & Tablist Formatting:** Built-in prefix/suffix chat and tablist formatting with network nickname support (\`meta.nickname\` / \`meta.nick\`).
+- **StonyPermsWeb Editor Integration:** Running \`/stonyperms editor\` (or \`/sp editor\` standalone) collects registered Bukkit plugin permissions and live world names automatically and opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure links.
+- **Resilient Failure Handling:** Configurable \`fail-closed\`, \`use-stale-on-error\`, \`stale-grace-seconds\`, and \`apply-to-ops\` policies so transient network glitches never lock out online players.
+- **Developer API:** Exposes \`StonyPermsAPI\` via Bukkit \`ServicesManager\` and fires \`StonyPermsUserUpdateEvent\`.
+
+---
+
+## Installation & Quick Start
+
+1. Download \`stonyperms-java-paper-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+2. Drop the jar into your Paper server's \`plugins/\` folder (requires **Paper ${PAPER_MC_VER}** and **Java ${JAVA_VER}+**).
+3. Start once to generate \`plugins/StonyPerms/config.yml\`.
+
+### Standalone Example (\`plugins/StonyPerms/config.yml\`)
+
+\`\`\`yaml
+mode: "standalone"
+standalone:
+  storage-type: "sqlite" # json | sqlite | mysql | mariadb | postgresql
+  storage-dir: "data"
+  default-group: "default"
+\`\`\`
+
+### Bridge Example (\`plugins/StonyPerms/config.yml\`)
+
+\`\`\`yaml
+mode: "bridge"
+server-name: "survival"
+api:
+  url: "http://127.0.0.1:8737"
+  token-file: "token" # chmod 600, or set STONYPERMS_TOKEN env var
+sse:
+  enabled: true
+\`\`\`
+
+---
+
+## PlaceholderAPI Placeholders
+
+| Placeholder | Description |
+| :--- | :--- |
+| \`%stonyperms_primary_group%\` / \`%stonyperms_primary_group_display%\` | Primary group key / display name |
+| \`%stonyperms_prefix%\` / \`%stonyperms_suffix%\` | Effective prefix / suffix |
+| \`%stonyperms_groups%\` / \`%stonyperms_inherited_groups%\` | Comma-separated group keys |
+| \`%stonyperms_weight%\` | Weight of highest weighted group |
+| \`%stonyperms_meta_<key>%\` | Metadata value for \`<key>\` |
+| \`%stonyperms_in_group_<group>%\` / \`%stonyperms_inherits_group_<group>%\` | Group membership boolean |
+| \`%stonyperms_has_permission_<node>%\` / \`%stonyperms_check_permission_<node>%\` | Boolean / tri-state permission check |
+| \`%stonyperms_expiry_time_<perm>%\` | Remaining duration on a temporary node |
+
+---
+
+## StonyPerms Family
+
+| Variant | Platform | Downloads |
+| :--- | :--- | :--- |
+| **StonyPerms Paper** *(this listing)* | Paper \`${PAPER_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric \`${FABRIC_MC_VER}\` (\`fabric-permissions-api\`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+
+---
+
+## Links & Support
+
+- **Web Editor & Wiki:** [stonyperms.192015145.xyz](https://stonyperms.192015145.xyz/)
+- **Source & Docs:** [github.com/andreisugu/stonyperms-java](https://github.com/andreisugu/stonyperms-java)
+- **Install Guide:** [docs/install.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/install.md)
+- **Community Discord:** [discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)
+EOF
+
+# -----------------------------------------------------------------------------
+# 3. Fabric StoreFront README (Modrinth / CurseForge)
+# -----------------------------------------------------------------------------
+cat > "$STAGE/fabric.md" <<EOF
+![StonyPerms Fabric](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-fabric.png)
+
+[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
+[![Minecraft](https://img.shields.io/badge/Minecraft-${FABRIC_MC_VER}-ef4444?style=flat-square)](https://fabricmc.net/)
+[![Fabric Loader](https://img.shields.io/badge/Fabric_Loader-${FABRIC_LOADER_VER}+-38bdf8?style=flat-square)](https://fabricmc.net/)
+[![Java](https://img.shields.io/badge/Java-${JAVA_VER}+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
+
+**StonyPerms Fabric** is a server-side permissions mod for **Minecraft ${FABRIC_MC_VER}** on **Fabric** (Loader \`${FABRIC_LOADER_VER}+\`, Fabric API \`${FABRIC_API_VER}\`, Java \`${JAVA_VER}+\`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+
+---
+
+## Requirements
+
+- **Minecraft:** \`${FABRIC_MC_VER}\` (server-side only — vanilla clients connect without installing any mods)
+- **Java:** \`${JAVA_VER}+\`
+- **Fabric Loader:** \`${FABRIC_LOADER_VER}+\`
+- **Fabric API:** \`${FABRIC_API_VER}\` (or matching \`${FABRIC_MC_VER}\` release)
+- **fabric-permissions-api:** \`${FABRIC_PERMS_VER}+\` (\`fabric-permissions-api-v0\`)
+
+---
+
+## Two Operating Modes
+
+| Mode | Best For | Storage / Source of Truth | Commands |
+| :--- | :--- | :--- | :--- |
+| **\`standalone\`** | Single Fabric servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+
+---
+
+## Key Features
+
+- **On-Demand \`fabric-permissions-api\` Provider:** Answers online, offline, and Permission API v1 identifier checks with full exact, wildcard (\`*\`, \`mod.*\`), shorthand, RE2 regex (\`r=...\`), expiry, and context (\`server\`, \`world\`) evaluation.
+- **Options / Meta Provider:** Serves \`prefix\`, \`suffix\`, and arbitrary metadata keys directly through \`fabric-permissions-api\` \`Options\`.
+- **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
+- **Chat & Display Name Formatting:** Built-in prefix/suffix chat and display formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
+- **Self-Contained Jar-in-Jar:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers cleanly via Fabric Jar-in-Jar — no extra library mods required.
+- **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/) from \`/stonyperms editor\` (or \`/sp editor\`), and hook into \`StonyPermsFabricMod.api()\` + \`StonyPermsEvents.USER_UPDATED\` / \`CHANGE_RECEIVED\`.
+
+---
+
+## Installation & Quick Start
+
+1. Download \`stonyperms-java-fabric-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+2. Place \`stonyperms-java-fabric-<version>.jar\`, **Fabric API**, and **fabric-permissions-api** into your server's \`mods/\` directory.
+3. Start once to generate \`config/stonyperms.json\`.
+
+### Standalone Example (\`config/stonyperms.json\`)
+
+\`\`\`json
+{
+  "mode": "standalone",
+  "standalone": {
+    "storageType": "sqlite",
+    "storageDir": "stonyperms/data",
+    "defaultGroup": "default"
+  }
+}
+\`\`\`
+
+### Bridge Example (\`config/stonyperms.json\`)
+
+\`\`\`json
+{
+  "mode": "bridge",
+  "serverName": "survival",
+  "api": {
+    "url": "http://127.0.0.1:8737",
+    "tokenFile": "token"
+  },
+  "sse": {
+    "enabled": true
+  }
+}
+\`\`\`
+
+---
+
+## StonyPerms Family
+
+| Variant | Platform | Downloads |
+| :--- | :--- | :--- |
+| **StonyPerms Fabric** *(this listing)* | Fabric \`${FABRIC_MC_VER}\` (Java ${JAVA_VER}+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Velocity** | Velocity \`${VELOCITY_API_VER}\` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper \`${PAPER_MC_VER}\` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+
+---
+
+## Links & Support
+
+- **Web Editor & Wiki:** [stonyperms.192015145.xyz](https://stonyperms.192015145.xyz/)
+- **Source & Docs:** [github.com/andreisugu/stonyperms-java](https://github.com/andreisugu/stonyperms-java)
+- **Install Guide:** [docs/install.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/install.md)
+- **Community Discord:** [discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)
+EOF
+
+# -----------------------------------------------------------------------------
+# 4. Index README
+# -----------------------------------------------------------------------------
+cat > "$STAGE/README.md" <<'EOF'
+# StoreFront Descriptions (`stonyperms-java`)
+
+Auto-generated, storefront-ready Markdown descriptions for each Java variant using pure GitHub-Flavored Markdown (no raw HTML wrappers) and absolute HTTPS PNG banners + dynamic Shields.io badges.
+
+| Variant | Description File | Recommended Storefronts | Project Icon (`512x512` PNG) | Banner (`1200x320` PNG) |
+| :--- | :--- | :--- | :--- | :--- |
+| **StonyPerms Velocity** | [`velocity.md`](velocity.md) | Modrinth, Hangar, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-velocity.png`](../assets/storefront-banner-velocity.png) |
+| **StonyPerms Paper** | [`paper.md`](paper.md) | Modrinth, Hangar, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-paper.png`](../assets/storefront-banner-paper.png) |
+| **StonyPerms Fabric** | [`fabric.md`](fabric.md) | Modrinth, CurseForge | [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) | [`docs/assets/storefront-banner-fabric.png`](../assets/storefront-banner-fabric.png) |
+
+## Format Notes
+
+- **Descriptions:** Copy the contents of the variant's `.md` file directly into Modrinth, Hangar, or CurseForge's Markdown description editor.
+- **Images:** Uses `PNG` banners hosted from `raw.githubusercontent.com` plus `img.shields.io` dynamic release/platform badges so images render reliably without raw HTML width hacks. Upload [`docs/assets/storefront-icon.png`](../assets/storefront-icon.png) (`512x512` PNG) as each project's storefront icon/avatar (meets CurseForge's >=400x400 PNG requirement as well as Modrinth and Hangar).
+- **Auto-updated:** Regenerated from `core/build.gradle.kts`, `paper/build.gradle.kts`, `fabric/build.gradle.kts`, and `velocity/build.gradle.kts` by `./scripts/generate-storefronts.sh` and verified in CI (`--check`) plus `.github/workflows/storefront-sync.yml`.
+EOF
+
+if [[ "$CHECK" == true ]]; then
+    drift=0
+    for f in velocity.md paper.md fabric.md README.md; do
+        if [[ ! -f "$OUT_DIR/$f" ]] || ! cmp -s "$STAGE/$f" "$OUT_DIR/$f"; then
+            printf 'generate-storefronts: drift detected in docs/storefront/%s\n' "$f" >&2
+            diff -u "$OUT_DIR/$f" "$STAGE/$f" >&2 || true
+            drift=1
+        fi
+    done
+    if [[ "$drift" -ne 0 ]]; then
+        printf 'generate-storefronts: run ./scripts/generate-storefronts.sh to refresh docs/storefront/\n' >&2
+        exit 1
+    fi
+    printf 'generate-storefronts: docs/storefront/ is up to date\n'
+    exit 0
+fi
+
+mkdir -p "$OUT_DIR"
+cp "$STAGE/velocity.md" "$OUT_DIR/velocity.md"
+cp "$STAGE/paper.md" "$OUT_DIR/paper.md"
+cp "$STAGE/fabric.md" "$OUT_DIR/fabric.md"
+cp "$STAGE/README.md" "$OUT_DIR/README.md"
+printf 'generate-storefronts: wrote docs/storefront/{velocity.md,paper.md,fabric.md,README.md}\n'

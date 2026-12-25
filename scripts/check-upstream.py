@@ -752,7 +752,15 @@ def report_finding(repo: str, token: str, finding: Finding, dry_run: bool) -> No
         "POST",
         f"{API_BASE}/repos/{repo}/issues",
         token=token,
-        payload={"title": finding.title, "body": finding.body, "labels": list(finding.labels)},
+        payload={
+            "title": finding.title,
+            "body": (
+                "> **Autonomous Updater Playbook:** Follow [`docs/updater-playbook.md`](docs/updater-playbook.md) "
+                "end-to-end (triage, recipes, zero-human-testing verification tiers, parity, and pitfall registry updates).\n\n"
+                + finding.body
+            ),
+            "labels": list(finding.labels),
+        },
     )
     print(f"Opened issue [{label_list}] ({finding.dedup_key}): {finding.title}")
 

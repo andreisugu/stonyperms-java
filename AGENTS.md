@@ -25,8 +25,18 @@ others silently behind:
   tracks, affixes/meta, and audit logging as specified in `spec/`. Platform-specific limitations
   (e.g. Bukkit permission materialization, WASM host constraints) must be documented explicitly
   rather than diverging silently.
-- **Governance parity:** Keep `AGENTS.md` and `scripts/check-family-parity.sh` aligned across all
+- **Governance parity:** Keep `AGENTS.md`, `docs/updater-playbook.md`, and `scripts/check-family-parity.sh` aligned across all
   three repositories whenever shared rules or surfaces change.
+
+## Autonomous Upstream Updates
+
+Whenever handling `upstream-release` GitHub issues or bumping Minecraft, proxy, server, loader, or
+dependency versions, **read and follow [`docs/updater-playbook.md`](docs/updater-playbook.md)
+end-to-end** before editing code. It defines the intake triage rules, canonical pin map,
+per-platform upgrade recipes, zero-human-testing verification pyramid (static, live headless
+server, protocol bot, 25-bot concurrency/chaos, third-party interop), issue closure rules, and the
+living pitfall registry (which you must update across all three repos whenever a new lesson is
+discovered).
 
 ## Mandatory Cross-Repo Co-Change Matrix
 
@@ -41,7 +51,7 @@ Whenever you touch any shared surface, update all affected modules and sibling r
 | **StoreFront descriptions (`docs/storefront/`)** | **Never hand-edit generated files in `docs/storefront/`.** Edit `scripts/generate-storefronts.sh` (or Gradle build pins) and run `./scripts/generate-storefronts.sh`. Keep `velocity.md`, `paper.md`, `fabric.md`, and `neoforge.md` aligned with `../stonyperms-gate` and `../stonyperms-pumpkin`. | `./scripts/generate-storefronts.sh --check` and `./scripts/check-family-parity.sh` |
 | **Modules / Platforms (`settings.gradle.kts`)** | Ensure the module produces one `<archivesName>-<version>.jar` for `scripts/collect-release-assets.sh`, and update `scripts/write-release-body.sh`, `README.md`, `CONTRIBUTING.md`, `docs/install.md`, `docs/architecture.md`, `docs/adding-a-platform.md`, and `../stonyperms-gate/web/{app.js,wiki-data.js}` (+ `./scripts/sync-web-assets.sh`). | `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
 | **Versioned release (`vX.Y.Z`)** | Tag all three repositories together (`stonyperms-gate`, `stonyperms-java`, `stonyperms-pumpkin`). Versions derive from git tags (`build.gradle.kts` / `./scripts/git-version.sh`). | `./scripts/check-release-parity.sh --local vX.Y.Z` before pushing, `./scripts/check-release-parity.sh vX.Y.Z` after |
-| **`AGENTS.md` or `scripts/check-family-parity.sh`** | Update all three repositories together so every repo enforces the same parity contract. | `./scripts/check-family-parity.sh` |
+| **`AGENTS.md`, `docs/updater-playbook.md`, or `scripts/check-family-parity.sh`** | Update all three repositories together (`docs/updater-playbook.md` and `scripts/check-family-parity.sh` must stay byte-for-byte identical). | `./scripts/check-family-parity.sh` |
 
 ## Hard Rules
 

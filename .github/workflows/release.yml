@@ -22,7 +22,7 @@ jobs:
   release:
     name: Publish module jars
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
@@ -80,6 +80,15 @@ jobs:
       # the release instead of shipping without it.
       - name: Collect release assets
         run: ./scripts/collect-release-assets.sh "$VERSION" dist
+
+      - name: Cache downloaded headless server runtimes
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/stonyperms-live-smoke
+          key: live-smoke-${{ hashFiles('velocity/build.gradle.kts', 'paper/build.gradle.kts', 'fabric/build.gradle.kts', 'neoforge/build.gradle.kts') }}
+
+      - name: Smoke-test release jars on live Velocity, Paper, Fabric, and NeoForge before upload
+        run: ./scripts/live-smoke.sh all
 
       # A dispatch reads this workflow from the branch it was launched on, but the checkout
       # above puts the tag's tree on disk, so the body writer that runs is the tag's copy.

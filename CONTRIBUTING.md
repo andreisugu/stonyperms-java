@@ -1,12 +1,13 @@
 # Contributing
 
-`stonyperms-java` is the StonyPerms implementation for Paper and Fabric, in three Gradle
-modules: `core` holds the engine, the storage backends, the HTTP client and the command tree,
-and `paper` and `fabric` adapt all of that to one server each. The other two members of the
-family are [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate), the Go reference
-implementation, and [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin).
-[`docs/adding-a-platform.md`](docs/adding-a-platform.md) is the contract a fourth module would
-follow.
+`stonyperms-java` is the StonyPerms implementation for Velocity, Paper and Fabric, in four Gradle
+modules: `core` holds the engine, the storage backends, the HTTP client, the embedded Gate-compatible
+HTTP/SSE/Web UI server, and the command tree; `velocity`, `paper`, and `fabric` adapt all of that to
+each platform. The other two members of the family are
+[`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate), the Go reference implementation,
+and [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin).
+[`docs/adding-a-platform.md`](docs/adding-a-platform.md) is the contract any additional module
+follows.
 
 ## Requirements
 
@@ -23,6 +24,7 @@ Fabric jar has to be installed, because both are resolved from Maven at build ti
 ```bash
 ./scripts/git-version.sh
 (cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)
+./scripts/sync-web-assets.sh --check
 ./gradlew build --no-daemon
 ./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist
 ```
@@ -54,7 +56,7 @@ the mirror still matches.
 
 | Job | What it runs |
 | :--- | :--- |
-| `build` | `(cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)`, `./gradlew build --no-daemon`, then `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
+| `build` | `(cd core/src/test/resources/spec && sha256sum -c SHA256SUMS)`, `./scripts/sync-web-assets.sh --check`, `./gradlew build --no-daemon`, then `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
 | `version` | `./scripts/git-version.sh`, and on a tag build `./scripts/git-version.sh --tag "$GITHUB_REF_NAME"` |
 | `nightly` | publishes a rolling prerelease from a green `main` build, with the jars and `SHA256SUMS` that `build` collected; there is nothing to run locally |
 
@@ -73,7 +75,7 @@ A subject line, imperative, one change:
 core: render network nickname from StonyPerms meta
 ```
 
-A `scope:` prefix is common here (`core:`, `paper:`, `fabric:`, `ci:`, `version:`, `docs:`) but
+A `scope:` prefix is common here (`core:`, `paper:`, `fabric:`, `velocity:`, `ci:`, `version:`, `docs:`) but
 is not enforced, and a `feat!:` marker on a breaking change is why the `/stonyperms` rename is
 findable in the log. Add a body when the reason for the change is not obvious from the diff, and
 say why rather than what.
@@ -92,7 +94,7 @@ is not part of it.
   every module's tests, so a change to `core` that only `paper` exercises belongs in `core`.
 - **No hand-edited `CHANGELOG.md`.** The entry is written at release time from the commit
   history, so editing it by hand creates a second record that goes stale.
-- **The other modules in view.** `core` must stay platform-free: a Bukkit, Fabric or Minecraft
+- **The other modules in view.** `core` must stay platform-free: a Bukkit, Fabric, Velocity or Minecraft
   import in `core/src/main` is a review blocker, and the grep in
   [`docs/adding-a-platform.md`](docs/adding-a-platform.md#keep-core-platform-free) should print
   nothing. A change that adds a minecraft-specific concept to `core` belongs in a

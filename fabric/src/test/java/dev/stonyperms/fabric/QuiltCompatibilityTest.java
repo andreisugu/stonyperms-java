@@ -99,6 +99,8 @@ class QuiltCompatibilityTest {
         VersionPredicate minecraftPredicate = VersionPredicate.parse(depends.get("minecraft").getAsString());
         assertTrue(minecraftPredicate.test(SemanticVersion.parse("26.4.1")),
                 "minecraft constraint must accept 26.4.1");
+        assertFalse(minecraftPredicate.test(SemanticVersion.parse("26.3")),
+                "minecraft constraint must reject 26.3 (lacks 26.4 PermissionPredicates.custom)");
 
         assertFalse(Files.exists(MAIN_RESOURCES.resolve("quilt.mod.json")),
                 "quilt.mod.json must not coexist with fabric.mod.json: Quilt Loader would ignore "

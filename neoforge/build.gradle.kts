@@ -46,9 +46,12 @@ dependencies {
 }
 
 tasks.processResources {
+    val mcParts = minecraftVersion.split(".")
+    val minecraftNextMinor = "${mcParts[0]}.${mcParts[1].toInt() + 1}"
     val props = mapOf(
         "version" to project.version.toString(),
         "minecraftVersion" to minecraftVersion,
+        "minecraftNextMinor" to minecraftNextMinor,
         "neoForgeVersion" to neoForgeVersion
     )
     inputs.properties(props)

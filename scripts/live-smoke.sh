@@ -14,11 +14,13 @@
 #     SSE, write-back, tree/search/cross-network audit log CLI).
 #
 # Usage:
-#   scripts/live-smoke.sh [--build] [--keep-workdir] [all|velocity|paper|fabric|neoforge...]
+#   scripts/live-smoke.sh [--build] [--chaos] [--interop] [--interop-strict] [--keep-workdir] \
+#       [all|full|velocity|paper|fabric|neoforge|folia|quilt...]
 #
 # Environment:
 #   STONYPERMS_SMOKE_CACHE   cache dir for downloaded server jars (default: ~/.cache/stonyperms-live-smoke)
 #   STONYPERMS_SMOKE_TIMEOUT per-server boot timeout in seconds (default: 180)
+#   STONYPERMS_CHAOS_BOTS    number of concurrent bots for --chaos burst (default: 25)
 #
 # Exit status: 0 all selected servers passed; 1 test or boot failure; 2 bad usage.
 
@@ -27,20 +29,30 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CACHE_DIR="${STONYPERMS_SMOKE_CACHE:-$HOME/.cache/stonyperms-live-smoke}"
 BOOT_TIMEOUT="${STONYPERMS_SMOKE_TIMEOUT:-180}"
+CHAOS_BOTS="${STONYPERMS_CHAOS_BOTS:-25}"
 BUILD_FIRST=false
+RUN_CHAOS=false
+RUN_INTEROP=false
+INTEROP_STRICT=false
 KEEP_WORKDIR=false
 TARGETS=()
 
 usage() {
     cat <<'USAGE'
-usage: scripts/live-smoke.sh [--build] [--keep-workdir] [all|velocity|paper|fabric|neoforge...]
+usage: scripts/live-smoke.sh [--build] [--chaos] [--interop] [--interop-strict] [--keep-workdir]
+                             [all|full|velocity|paper|fabric|neoforge|folia|quilt...]
 
-Boots real headless Velocity, Paper, Fabric, and/or NeoForge servers with the built
-StonyPerms jars and verifies startup, SQLite persistence, HTTP/SSE bridge sync,
-cross-server writes, permission evaluation, Web UI live-save, and console commands.
+Boots real headless Velocity, Paper, Fabric, NeoForge, Folia, and/or Quilt servers with the built
+StonyPerms jars and verifies startup, SQLite persistence, HTTP/SSE bridge sync, cross-server
+writes, permission evaluation, Web UI live-save, and console commands.
 
   --build          run ./gradlew assemble before starting servers
+  --chaos          run Tier 3 25-bot concurrent burst + Velocity hub SIGKILL recovery checks
+  --interop        co-load verified third-party plugins/mods from Modrinth (SHA-512 checked)
+  --interop-strict fail if any optional third-party interop plugin cannot be resolved
   --keep-workdir   preserve the temporary runtime directory after completion
+  all              velocity + paper + fabric + neoforge (default)
+  full             all + folia + quilt
   -h, --help       show this message
 USAGE
 }
@@ -55,11 +67,24 @@ while [[ $# -gt 0 ]]; do
             BUILD_FIRST=true
             shift
             ;;
+        --chaos)
+            RUN_CHAOS=true
+            shift
+            ;;
+        --interop)
+            RUN_INTEROP=true
+            shift
+            ;;
+        --interop-strict)
+            RUN_INTEROP=true
+            INTEROP_STRICT=true
+            shift
+            ;;
         --keep-workdir)
             KEEP_WORKDIR=true
             shift
             ;;
-        all | velocity | paper | fabric | neoforge)
+        all | full | velocity | paper | fabric | neoforge | folia | quilt)
             TARGETS+=("$1")
             shift
             ;;
@@ -78,6 +103,8 @@ RUN_VELOCITY=false
 RUN_PAPER=false
 RUN_FABRIC=false
 RUN_NEOFORGE=false
+RUN_FOLIA=false
+RUN_QUILT=false
 for t in "${TARGETS[@]}"; do
     case "$t" in
         all)
@@ -86,10 +113,20 @@ for t in "${TARGETS[@]}"; do
             RUN_FABRIC=true
             RUN_NEOFORGE=true
             ;;
+        full)
+            RUN_VELOCITY=true
+            RUN_PAPER=true
+            RUN_FABRIC=true
+            RUN_NEOFORGE=true
+            RUN_FOLIA=true
+            RUN_QUILT=true
+            ;;
         velocity) RUN_VELOCITY=true ;;
         paper) RUN_PAPER=true ;;
         fabric) RUN_FABRIC=true ;;
         neoforge) RUN_NEOFORGE=true ;;
+        folia) RUN_FOLIA=true ;;
+        quilt) RUN_QUILT=true ;;
     esac
 done
 
@@ -143,7 +180,12 @@ if [[ "$BUILD_FIRST" == true ]]; then
     (cd "$REPO_ROOT" && ./gradlew assemble --no-daemon)
 fi
 
-for pair in "velocity:$RUN_VELOCITY" "paper:$RUN_PAPER" "fabric:$RUN_FABRIC" "neoforge:$RUN_NEOFORGE"; do
+NEED_PAPER_JAR=false
+NEED_FABRIC_JAR=false
+[[ "$RUN_PAPER" == true || "$RUN_FOLIA" == true ]] && NEED_PAPER_JAR=true
+[[ "$RUN_FABRIC" == true || "$RUN_QUILT" == true ]] && NEED_FABRIC_JAR=true
+
+for pair in "velocity:$RUN_VELOCITY" "paper:$NEED_PAPER_JAR" "fabric:$NEED_FABRIC_JAR" "neoforge:$RUN_NEOFORGE"; do
     mod="${pair%%:*}"
     enabled="${pair##*:}"
     if [[ "$enabled" == true && -z "$(find_module_jar "$mod")" ]]; then
@@ -263,15 +305,218 @@ fetch_fill_jar() {
         return 0
     fi
     local url
+    # Prefer the newest STABLE/DEFAULT build when one exists; fall back to latest only for prerelease lines.
     url=$(curl -fsSL -H 'User-Agent: stonyperms-live-smoke/1.0' \
-        "https://fill.papermc.io/v3/projects/${project}/versions/${version}/builds/latest" |
-        python3 -c "import sys,json; d=json.load(sys.stdin); print(d['downloads']['server:default']['url'])")
+        "https://fill.papermc.io/v3/projects/${project}/versions/${version}/builds" |
+        python3 -c '
+import sys, json
+builds = json.load(sys.stdin)
+stable = [b for b in builds if str(b.get("channel", "")).upper() in {"STABLE", "DEFAULT"}]
+chosen = max(stable, key=lambda b: int(b.get("id", 0))) if stable else max(builds, key=lambda b: int(b.get("id", 0)))
+print(chosen["downloads"]["server:default"]["url"])
+')
     [[ -n "$url" ]] || fail "could not resolve Fill v3 download URL for ${project} ${version}"
     download_cached "$url" "$dest"
 }
 
+download_modrinth_interop() {
+    local slug="$1" loader="$2" mc_ver="$3" dest_dir="$4"
+    local interop_cache="$CACHE_DIR/interop/${loader}-${mc_ver}"
+    mkdir -p "$interop_cache"
+    local out
+    if ! out=$(python3 - "$slug" "$loader" "$mc_ver" "$interop_cache" <<'PY'
+import hashlib, json, os, sys, time, urllib.parse, urllib.request
+slug, loader, mc_ver, cache_dir = sys.argv[1:5]
+ua = {"User-Agent": "stonyperms-live-smoke/2.0 (https://github.com/andreisugu/stonyperms-java)"}
+def get_json(url):
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=ua), timeout=25) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            last = e
+            time.sleep(1.5 * (attempt + 1))
+    raise last
+
+q_l = urllib.parse.quote(json.dumps([loader]))
+q_mc = urllib.parse.quote(json.dumps([mc_ver]))
+vers = get_json(f"https://api.modrinth.com/v2/project/{slug}/version?loaders={q_l}&game_versions={q_mc}")
+if not vers:
+    # Fall back to newest release for the loader (e.g. Paper plugins compatible across minor MC drops)
+    if loader in {"paper", "folia", "purpur", "bukkit", "spigot"}:
+        vers = get_json(f"https://api.modrinth.com/v2/project/{slug}/version?loaders={q_l}")
+if not vers:
+    sys.exit(3)
+rel = [v for v in vers if v.get("version_type") == "release"] or vers
+chosen = rel[0]
+files = [f for f in chosen.get("files", []) if f.get("primary")] or chosen.get("files", [])
+if not files:
+    sys.exit(3)
+finfo = files[0]
+fname = os.path.basename(finfo["filename"])
+dest = os.path.join(cache_dir, f"{slug}-{fname}")
+expected_sha512 = (finfo.get("hashes") or {}).get("sha512", "")
+if not os.path.exists(dest) or os.path.getsize(dest) == 0:
+    tmp = dest + ".part"
+    with urllib.request.urlopen(urllib.request.Request(finfo["url"], headers=ua), timeout=45) as r, open(tmp, "wb") as fh:
+        fh.write(r.read())
+    os.replace(tmp, dest)
+if expected_sha512:
+    h = hashlib.sha512()
+    with open(dest, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    actual = h.hexdigest()
+    if actual != expected_sha512:
+        os.remove(dest)
+        raise RuntimeError(f"SHA-512 mismatch for {slug} ({fname}): expected {expected_sha512[:16]} got {actual[:16]}")
+print(f"{dest}|{chosen.get('version_number','unknown')}|{expected_sha512[:12]}")
+PY
+    ); then
+        if [[ "$INTEROP_STRICT" == true ]]; then
+            fail "interop: failed to resolve ${slug} for ${loader} ${mc_ver}"
+        fi
+        log "WARN: interop skipped ${slug} for ${loader} ${mc_ver} (no compatible release or CDN hiccup)"
+        return 0
+    fi
+    local jar_path="${out%%|*}"
+    local rest="${out#*|}"
+    local ver="${rest%%|*}"
+    local sha="${rest#*|}"
+    cp "$jar_path" "$dest_dir/"
+    log "Interop loaded: ${slug} ${ver} (sha512:${sha}...) -> $(basename "$dest_dir")"
+}
+
+install_interop_plugins() {
+    local platform="$1" mc_ver="$2" target_dir="$3"
+    [[ "$RUN_INTEROP" == true ]] || return 0
+    case "$platform" in
+        paper | folia)
+            for slug in vaultunlocked placeholderapi essentialsx worldedit tab-was-taken; do
+                download_modrinth_interop "$slug" "$platform" "$mc_ver" "$target_dir"
+            done
+            ;;
+        fabric | quilt)
+            for slug in worldedit spark tab-was-taken; do
+                download_modrinth_interop "$slug" "fabric" "$mc_ver" "$target_dir"
+            done
+            ;;
+        neoforge)
+            for slug in worldedit spark tab-was-taken; do
+                download_modrinth_interop "$slug" "neoforge" "$mc_ver" "$target_dir"
+            done
+            ;;
+    esac
+}
+
+seed_chaos_bots() {
+    [[ "$RUN_CHAOS" == true && -n "$HUB_URL" ]] || return 0
+    log "Seeding ${CHAOS_BOTS} stress-test users in Velocity hub..."
+    python3 - "$HUB_URL" "$HUB_WRITE_TOKEN" "$CHAOS_BOTS" <<'PY'
+import hashlib, json, sys, urllib.error, urllib.request, uuid
+hub_url, token, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
+for i in range(1, count + 1):
+    name = f"StressBot{i:02d}"
+    d = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
+    d[6] = (d[6] & 0x0F) | 0x30
+    d[8] = (d[8] & 0x3F) | 0x80
+    uid = str(uuid.UUID(bytes=bytes(d)))
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    for url, payload in (
+        (f"{hub_url}/v1/users", {"uuid": uid, "username": name, "primaryGroup": "vip"}),
+        (f"{hub_url}/v1/users/{uid}/parents", {"group": "vip"}),
+    ):
+        req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except urllib.error.HTTPError as err:
+            if err.code != 409:
+                raise RuntimeError(f"seed {name} -> {url} failed ({err.code}): {err.read().decode()}") from err
+PY
+}
+
+run_chaos_bot_burst() {
+    local port="$1" label="$2"
+    [[ "$RUN_CHAOS" == true && -n "$HUB_URL" ]] || return 0
+    log "Running ${CHAOS_BOTS}-bot concurrent burst against ${label} (port ${port})..."
+    local t0=$SECONDS
+    local pids=()
+    local i
+    for ((i = 1; i <= CHAOS_BOTS; i++)); do
+        local uname
+        uname=$(printf 'StressBot%02d' "$i")
+        local bot_prefix_args=()
+        if [[ "$RUN_INTEROP" == true ]]; then
+            # TAB owns tablist/scoreboard team display when co-loaded; still verify formatted chat + PAPI + click URL.
+            bot_prefix_args=(--expect-prefix "")
+        fi
+        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+            --port "$port" \
+            --username "$uname" \
+            --chat-text "chaos-${i}" \
+            "${bot_prefix_args[@]}" \
+            --timeout 45 >"$WORKDIR/chaos-${label}-${i}.log" 2>&1 &
+        pids+=("$!")
+    done
+    local failed=0
+    for pid in "${pids[@]}"; do
+        if ! wait "$pid"; then
+            failed=$((failed + 1))
+        fi
+    done
+    local elapsed=$((SECONDS - t0))
+    if ((failed > 0)); then
+        head -n 30 "$WORKDIR"/chaos-"${label}"-*.log >&2 || true
+        fail "${label} ${CHAOS_BOTS}-bot burst had ${failed} failure(s)"
+    fi
+    log "PASS: ${label} ${CHAOS_BOTS}-bot concurrent burst completed in ${elapsed}s (0 failures)"
+}
+
+run_hub_sigkill_chaos() {
+    local backend_log="$1" backend_fd="$2" sse_ok_pattern="$3" label="$4" perm_node="$5"
+    [[ "$RUN_CHAOS" == true && -n "$VEL_PID" && -n "$HUB_URL" ]] || return 0
+    log "Running hub SIGKILL chaos recovery test on ${label}..."
+    kill -9 "$VEL_PID" 2>/dev/null || true
+    wait "$VEL_PID" 2>/dev/null || true
+    exec 3>&- 2>/dev/null || true
+    rm -f "$VEL_FIFO"
+    sleep 2
+
+    # Restart Velocity hub cleanly on the exact same port and SQLite DB
+    mkfifo "$VEL_FIFO"
+    exec 3<>"$VEL_FIFO"
+    (cd "$VEL_DIR" && exec java -Xms128M -Xmx512M -jar "$VEL_JAR" <&3 >"$VEL_DIR/server-chaos-${label}.log" 2>&1) &
+    VEL_PID=$!
+    ACTIVE_PIDS+=("$VEL_PID")
+    wait_for_log "$VEL_DIR/server-chaos-${label}.log" 'Done \(' "$BOOT_TIMEOUT" "$VEL_PID" "Velocity (post-SIGKILL)"
+
+    # Wait for backend SSE reconnect & verify post-recovery write propagation
+    local deadline=$((SECONDS + 45))
+    local reconnected=false
+    while ((SECONDS < deadline)); do
+        local pre_lines
+        pre_lines=$(wc -l <"$backend_log")
+        eval "printf 'stonyperms status\n' >&${backend_fd}"
+        sleep 2
+        if grep -Eq "$sse_ok_pattern" < <(tail -n +"$((pre_lines + 1))" "$backend_log"); then
+            reconnected=true
+            break
+        fi
+    done
+    [[ "$reconnected" == true ]] || fail "${label} failed to reconnect SSE after Velocity SIGKILL"
+
+    eval "printf 'stonyperms group vip permission set %s true\n' '${perm_node}' >&${backend_fd}"
+    wait_for_api_contains "${HUB_URL}/v1/groups/vip" "$HUB_READ_TOKEN" "\"${perm_node}\"" 20 "${label} post-SIGKILL write"
+    log "PASS: ${label} survived Velocity SIGKILL + SSE auto-reconnect + live write-back"
+}
+
 write_mc_server_properties() {
     local dir="$1" port="$2"
+    local max_players=4
+    if [[ "$RUN_CHAOS" == true ]]; then
+        max_players=$((CHAOS_BOTS + 15))
+    fi
     printf 'eula=true\n' >"$dir/eula.txt"
     cat >"$dir/server.properties" <<EOF
 server-port=${port}
@@ -284,7 +529,7 @@ generate-structures=false
 spawn-animals=false
 spawn-monsters=false
 spawn-npcs=false
-max-players=4
+max-players=${max_players}
 view-distance=2
 simulation-distance=2
 motd=StonyPerms Live Smoke
@@ -358,6 +603,14 @@ write_enabled = true
 write_token_file = "api-write.token"
 sse_enabled = true
 EOF
+    if [[ "$RUN_CHAOS" == true ]]; then
+        cat >>"$VEL_DIR/plugins/stonyperms/config.toml" <<'EOF'
+rate_limit_per_sec = 500.0
+rate_limit_burst = 1000
+write_rate_limit_per_sec = 500.0
+write_rate_limit_burst = 1000
+EOF
+    fi
 
     VEL_FIFO="$VEL_DIR/stdin.fifo"
     mkfifo "$VEL_FIFO"
@@ -503,6 +756,7 @@ PY
 
     assert_no_stonyperms_errors "$VEL_DIR/server.log" "Velocity"
     log "PASS: Velocity ${VELOCITY_VER} (SQLite + Auth + Idempotency + Eval + ETag + Web Live-Save)"
+    seed_chaos_bots
 fi
 
 # -----------------------------------------------------------------------------
@@ -516,6 +770,7 @@ if [[ "$RUN_PAPER" == true ]]; then
     PAPER_DIR="$WORKDIR/paper"
     mkdir -p "$PAPER_DIR/plugins/StonyPerms"
     cp "$(find_module_jar paper)" "$PAPER_DIR/plugins/"
+    install_interop_plugins paper "$PAPER_MC_VER" "$PAPER_DIR/plugins"
     PAPER_PORT=$(free_port)
     write_mc_server_properties "$PAPER_DIR" "$PAPER_PORT"
 
@@ -576,8 +831,20 @@ EOF
         wait_for_log "$PAPER_DIR/server.log" '/editor\?session=' 15 "$PAPER_PID" "Paper editor URL"
 
         # Real MC 26.4.1 headless player login, tablist/team prefix, formatted chat, & non-OP clickable /stonyperms editor
-        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-click-url ||
-            fail "Paper MC 26.4.1 headless player bot test failed"
+        if [[ "$RUN_INTEROP" == true ]]; then
+            # TAB owns tablist display when co-loaded; verify formatted chat + click URL + PlaceholderAPI expansion.
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-prefix "" --expect-click-url ||
+                fail "Paper MC 26.4.1 headless player bot test failed"
+            printf 'papi list\n' >&4
+            wait_for_log "$PAPER_DIR/server.log" 'stonyperms' 15 "$PAPER_PID" "Paper PlaceholderAPI expansion list"
+            printf 'papi parse SmokePlayer %%stonyperms_prefix%%\n' >&4
+            wait_for_log "$PAPER_DIR/server.log" '\[VIP\]' 15 "$PAPER_PID" "Paper PlaceholderAPI expansion"
+        else
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-click-url ||
+                fail "Paper MC 26.4.1 headless player bot test failed"
+        fi
+        run_chaos_bot_burst "$PAPER_PORT" "paper"
+        run_hub_sigkill_chaos "$PAPER_DIR/server.log" 4 'sse: connected' "paper" "smoke.chaos.paper"
     else
         wait_for_log "$PAPER_DIR/server.log" 'StonyPerms' 20 "$PAPER_PID" "Paper"
         printf 'sp group solo create 10\n' >&4
@@ -607,6 +874,7 @@ if [[ "$RUN_FABRIC" == true ]]; then
     FABRIC_DIR="$WORKDIR/fabric"
     mkdir -p "$FABRIC_DIR/mods" "$FABRIC_DIR/config"
     cp "$FABRIC_API_JAR" "$FABRIC_PERMS_JAR" "$(find_module_jar fabric)" "$FABRIC_DIR/mods/"
+    install_interop_plugins fabric "$FABRIC_MC_VER" "$FABRIC_DIR/mods"
     FABRIC_PORT=$(free_port)
     write_mc_server_properties "$FABRIC_DIR" "$FABRIC_PORT"
 
@@ -671,8 +939,15 @@ EOF
         wait_for_log "$FABRIC_DIR/server.log" 'smoke\.from\.paper|smoke\.from\.fabric' 15 "$FABRIC_PID" "Fabric audit log"
 
         # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
-        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-click-url ||
-            fail "Fabric MC 26.4.1 headless player bot test failed"
+        if [[ "$RUN_INTEROP" == true ]]; then
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-prefix "" --expect-click-url ||
+                fail "Fabric MC 26.4.1 headless player bot test failed"
+        else
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-click-url ||
+                fail "Fabric MC 26.4.1 headless player bot test failed"
+        fi
+        run_chaos_bot_burst "$FABRIC_PORT" "fabric"
+        run_hub_sigkill_chaos "$FABRIC_DIR/server.log" 5 'sse=connected.*lastError=none|lastError=none.*sse=connected' "fabric" "smoke.chaos.fabric"
     else
         wait_for_log "$FABRIC_DIR/server.log" 'lastError=none' 20 "$FABRIC_PID" "Fabric"
         printf 'sp group solo create 10\n' >&5
@@ -709,6 +984,7 @@ if [[ "$RUN_NEOFORGE" == true ]]; then
     cp "$NEO_BASE/run.sh" "$NEO_DIR/run.sh"
     printf '%s\n' "-Xms256M" "-Xmx1G" >"$NEO_DIR/user_jvm_args.txt"
     cp "$(find_module_jar neoforge)" "$NEO_DIR/mods/"
+    install_interop_plugins neoforge "$FABRIC_MC_VER" "$NEO_DIR/mods"
     NEO_PORT=$(free_port)
     write_mc_server_properties "$NEO_DIR" "$NEO_PORT"
 
@@ -781,8 +1057,15 @@ EOF
         wait_for_log "$NEO_DIR/server.log" 'smoke\.from\.neoforge' 15 "$NEO_PID" "NeoForge audit log"
 
         # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
-        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-click-url ||
-            fail "NeoForge MC 26.4.1 headless player bot test failed"
+        if [[ "$RUN_INTEROP" == true ]]; then
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-prefix "" --expect-click-url ||
+                fail "NeoForge MC 26.4.1 headless player bot test failed"
+        else
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-click-url ||
+                fail "NeoForge MC 26.4.1 headless player bot test failed"
+        fi
+        run_chaos_bot_burst "$NEO_PORT" "neoforge"
+        run_hub_sigkill_chaos "$NEO_DIR/server.log" 6 'sse=connected.*lastError=none|lastError=none.*sse=connected' "neoforge" "smoke.chaos.neoforge"
     else
         wait_for_log "$NEO_DIR/server.log" 'lastError=none' 20 "$NEO_PID" "NeoForge"
         printf 'sp group solo create 10\n' >&6
@@ -792,6 +1075,227 @@ EOF
     assert_no_stonyperms_errors "$NEO_DIR/server.log" "NeoForge"
     stop_server "$NEO_PID" "$NEO_FIFO" 6 "stop" "NeoForge"
     log "PASS: NeoForge ${NEOFORGE_VER} (stonyperms:handler + Bridge SSE + Write-Back + Tree/Log CLI)"
+fi
+
+# -----------------------------------------------------------------------------
+# 4b. Folia Real Server (latest STABLE Fill v3 <= PAPER_MC_VER, regionized)
+# -----------------------------------------------------------------------------
+if [[ "$RUN_FOLIA" == true ]]; then
+    FOLIA_PROJ_JSON=$(curl -fsSL -H 'User-Agent: stonyperms-live-smoke/1.0' \
+        'https://fill.papermc.io/v3/projects/folia')
+    FOLIA_MC_VER=$(python3 - "$PAPER_MC_VER" "$FOLIA_PROJ_JSON" <<'PY'
+import json, re, sys
+target = tuple(int(x) for x in re.findall(r"\d+", sys.argv[1]))
+if len(target) == 2:
+    target = (*target, 0)
+data = json.loads(sys.argv[2])
+vers = [v for grp in data.get("versions", {}).values() for v in grp if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", v)]
+def k(v):
+    p = tuple(int(x) for x in v.split("."))
+    return (*p, 0) if len(p) == 2 else p
+eligible = sorted([v for v in vers if k(v) <= target], key=k, reverse=True)
+print(eligible[0] if eligible else "")
+PY
+    )
+    [[ -n "$FOLIA_MC_VER" ]] || fail "could not resolve a Folia release <= ${PAPER_MC_VER}"
+    log "=== 4b. Folia ${FOLIA_MC_VER} ($( [[ -n "$HUB_URL" ]] && echo "Bridge -> Velocity Hub" || echo "Standalone SQLite" )) ==="
+    FOLIA_JAR="$CACHE_DIR/folia-${FOLIA_MC_VER}.jar"
+    fetch_fill_jar folia "$FOLIA_MC_VER" "$FOLIA_JAR"
+
+    FOLIA_DIR="$WORKDIR/folia"
+    mkdir -p "$FOLIA_DIR/plugins/StonyPerms"
+    cp "$(find_module_jar paper)" "$FOLIA_DIR/plugins/"
+    install_interop_plugins folia "$FOLIA_MC_VER" "$FOLIA_DIR/plugins"
+    FOLIA_PORT=$(free_port)
+    write_mc_server_properties "$FOLIA_DIR" "$FOLIA_PORT"
+
+    if [[ -n "$HUB_URL" ]]; then
+        printf '%s\n' "$HUB_READ_TOKEN" >"$FOLIA_DIR/plugins/StonyPerms/token"
+        printf '%s\n' "$HUB_WRITE_TOKEN" >"$FOLIA_DIR/plugins/StonyPerms/write.token"
+        chmod 600 "$FOLIA_DIR/plugins/StonyPerms/token" "$FOLIA_DIR/plugins/StonyPerms/write.token"
+        cat >"$FOLIA_DIR/plugins/StonyPerms/config.yml" <<EOF
+config-version: 2
+mode: "bridge"
+server-name: "folia-smoke"
+api:
+  url: "${HUB_URL}"
+  token-file: "token"
+  write-token-file: "write.token"
+write:
+  enabled: true
+sse:
+  enabled: true
+EOF
+    else
+        cat >"$FOLIA_DIR/plugins/StonyPerms/config.yml" <<'EOF'
+config-version: 2
+mode: "standalone"
+server-name: "folia-smoke"
+standalone:
+  storage-type: "sqlite"
+  storage-dir: "data"
+EOF
+    fi
+
+    FOLIA_FIFO="$FOLIA_DIR/stdin.fifo"
+    mkfifo "$FOLIA_FIFO"
+    exec 8<>"$FOLIA_FIFO"
+
+    (cd "$FOLIA_DIR" && exec java -Xms256M -Xmx1G -jar "$FOLIA_JAR" --nogui <&8 >"$FOLIA_DIR/server.log" 2>&1) &
+    FOLIA_PID=$!
+    ACTIVE_PIDS+=("$FOLIA_PID")
+
+    wait_for_log "$FOLIA_DIR/server.log" 'Done \(' "$BOOT_TIMEOUT" "$FOLIA_PID" "Folia"
+    sleep 2
+    printf 'stonyperms status\n' >&8
+    if [[ -n "$HUB_URL" ]]; then
+        wait_for_log "$FOLIA_DIR/server.log" 'sse: connected' 30 "$FOLIA_PID" "Folia"
+        printf 'stonyperms group vip permission set smoke.from.folia true\n' >&8
+        wait_for_api_contains "${HUB_URL}/v1/groups/vip" "$HUB_READ_TOKEN" '"smoke.from.folia"' 15 "Folia -> Velocity write"
+        if [[ "$FOLIA_MC_VER" == "$PAPER_MC_VER" ]]; then
+            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FOLIA_PORT" --expect-click-url ||
+                fail "Folia headless player bot test failed"
+            run_chaos_bot_burst "$FOLIA_PORT" "folia"
+        fi
+        run_hub_sigkill_chaos "$FOLIA_DIR/server.log" 8 'sse: connected' "folia" "smoke.chaos.folia"
+    else
+        wait_for_log "$FOLIA_DIR/server.log" 'StonyPerms' 20 "$FOLIA_PID" "Folia"
+    fi
+    assert_no_stonyperms_errors "$FOLIA_DIR/server.log" "Folia"
+    stop_server "$FOLIA_PID" "$FOLIA_FIFO" 8 "stop" "Folia"
+    log "PASS: Folia ${FOLIA_MC_VER} (Regionized Schedulers + Bridge SSE + Write-Back)"
+fi
+
+# -----------------------------------------------------------------------------
+# 4c. Quilt Loader Real Server (standard fabric-api, no QSL/QFAPI)
+# -----------------------------------------------------------------------------
+if [[ "$RUN_QUILT" == true ]]; then
+    QUILT_LOADER_VER="${QUILT_LOADER_VER:-$(sed -nE 's/^VERIFIED_QUILT_LOADER[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$REPO_ROOT/scripts/check-upstream.py" | head -n 1)}"
+    [[ -n "$QUILT_LOADER_VER" ]] || QUILT_LOADER_VER="0.30.2"
+    QUILT_INFO=$(python3 - "$QUILT_LOADER_VER" "$FABRIC_MC_VER" "$FABRIC_LOADER_VER" "$FABRIC_API_VER" <<'PY'
+import io, json, re, sys, urllib.request, zipfile
+qver, fmc, floader, fapi = sys.argv[1:5]
+ua = {"User-Agent": "stonyperms-live-smoke/2.0"}
+def fetch(u):
+    with urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=30) as r:
+        return r.read()
+jar = fetch(f"https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/{qver}/quilt-loader-{qver}.jar")
+provides = ""
+with zipfile.ZipFile(io.BytesIO(jar)) as zf:
+    qmj = json.loads(zf.read("quilt.mod.json").decode())
+    for item in qmj.get("quilt_loader", {}).get("provides", []):
+        if item.get("id") == "fabricloader":
+            provides = item.get("version", "")
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v.split("+", 1)[0].split("-", 1)[0]))
+games = json.loads(fetch("https://meta.quiltmc.org/v3/versions/game").decode())
+stable_games = {g["version"] for g in games if g.get("stable") and re.fullmatch(r"\d+\.\d+(?:\.\d+)?", g["version"])}
+fl_minor = vkey(floader)[:2]
+q_fl = vkey(provides)[:2] if provides else (0, 0)
+ready = (fmc in stable_games) and (q_fl >= fl_minor)
+inst_xml = fetch("https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/maven-metadata.xml").decode()
+inst_vers = re.findall(r"<version>([^<]+)</version>", inst_xml)
+inst_ver = [v for v in inst_vers if "-" not in v][-1]
+print(f"{'ready' if ready else 'blocked'}|{fmc}|{fapi}|{inst_ver}|{provides}")
+PY
+    )
+    QUILT_STATE="${QUILT_INFO%%|*}"
+    QUILT_REST0="${QUILT_INFO#*|}"
+    QUILT_MC_VER="${QUILT_REST0%%|*}"
+    QUILT_REST="${QUILT_REST0#*|}"
+    QUILT_FAPI_VER="${QUILT_REST%%|*}"
+    QUILT_REST2="${QUILT_REST#*|}"
+    QUILT_INST_VER="${QUILT_REST2%%|*}"
+    QUILT_PROVIDES="${QUILT_REST2#*|}"
+
+    if [[ "$QUILT_STATE" != "ready" ]]; then
+        log "SKIP: Quilt Loader ${QUILT_LOADER_VER} provides fabricloader=${QUILT_PROVIDES} (fabric-api ${FABRIC_API_VER} requires >=${FABRIC_LOADER_VER%.*}.0 and Quilt Meta MC ${FABRIC_MC_VER})"
+    else
+        log "=== 4c. Quilt Loader ${QUILT_LOADER_VER} (MC ${QUILT_MC_VER}, provides fabricloader=${QUILT_PROVIDES}, fabric-api=${QUILT_FAPI_VER}) ==="
+        QUILT_INST_JAR="$CACHE_DIR/quilt-installer-${QUILT_INST_VER}.jar"
+        QUILT_FAPI_JAR="$CACHE_DIR/fabric-api-${QUILT_FAPI_VER}.jar"
+        FABRIC_PERMS_JAR="$CACHE_DIR/fabric-permissions-api-${FABRIC_PERMS_VER}.jar"
+        download_cached "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/${QUILT_INST_VER}/quilt-installer-${QUILT_INST_VER}.jar" "$QUILT_INST_JAR"
+        download_cached "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${QUILT_FAPI_VER}/fabric-api-${QUILT_FAPI_VER}.jar" "$QUILT_FAPI_JAR"
+        download_cached "https://repo1.maven.org/maven2/me/lucko/fabric-permissions-api/${FABRIC_PERMS_VER}/fabric-permissions-api-${FABRIC_PERMS_VER}.jar" "$FABRIC_PERMS_JAR"
+
+        QUILT_CACHE_SRV="$CACHE_DIR/quilt-server-${QUILT_MC_VER}-${QUILT_LOADER_VER}"
+        if [[ ! -s "$QUILT_CACHE_SRV/quilt-server-launch.jar" ]]; then
+            mkdir -p "$QUILT_CACHE_SRV"
+            (cd "$QUILT_CACHE_SRV" && java -jar "$QUILT_INST_JAR" install server "$QUILT_MC_VER" "$QUILT_LOADER_VER" --download-server --install-dir="$QUILT_CACHE_SRV" >/dev/null)
+        fi
+
+        QUILT_DIR="$WORKDIR/quilt"
+        mkdir -p "$QUILT_DIR/mods" "$QUILT_DIR/config"
+        cp -a "$QUILT_CACHE_SRV"/. "$QUILT_DIR/"
+        cp "$QUILT_FAPI_JAR" "$FABRIC_PERMS_JAR" "$(find_module_jar fabric)" "$QUILT_DIR/mods/"
+        install_interop_plugins quilt "$QUILT_MC_VER" "$QUILT_DIR/mods"
+        QUILT_PORT=$(free_port)
+        write_mc_server_properties "$QUILT_DIR" "$QUILT_PORT"
+
+        if [[ -n "$HUB_URL" ]]; then
+            printf '%s\n' "$HUB_READ_TOKEN" >"$QUILT_DIR/config/token"
+            printf '%s\n' "$HUB_WRITE_TOKEN" >"$QUILT_DIR/config/write.token"
+            chmod 600 "$QUILT_DIR/config/token" "$QUILT_DIR/config/write.token"
+            cat >"$QUILT_DIR/config/stonyperms.json" <<EOF
+{
+  "configVersion": 2,
+  "mode": "bridge",
+  "serverName": "quilt-smoke",
+  "api": {
+    "url": "${HUB_URL}",
+    "tokenFile": "token",
+    "writeTokenFile": "write.token"
+  },
+  "write": { "enabled": true },
+  "sse": { "enabled": true }
+}
+EOF
+        else
+            cat >"$QUILT_DIR/config/stonyperms.json" <<'EOF'
+{
+  "configVersion": 2,
+  "mode": "standalone",
+  "serverName": "quilt-smoke",
+  "standalone": {
+    "storageType": "sqlite",
+    "storageDir": "stonyperms/data"
+  }
+}
+EOF
+        fi
+
+        QUILT_FIFO="$QUILT_DIR/stdin.fifo"
+        mkfifo "$QUILT_FIFO"
+        exec 9<>"$QUILT_FIFO"
+
+        (cd "$QUILT_DIR" && exec java -Xms256M -Xmx1G -jar quilt-server-launch.jar nogui <&9 >"$QUILT_DIR/server.log" 2>&1) &
+        QUILT_PID=$!
+        ACTIVE_PIDS+=("$QUILT_PID")
+
+        wait_for_log "$QUILT_DIR/server.log" 'Done \(' "$BOOT_TIMEOUT" "$QUILT_PID" "Quilt"
+        sleep 2
+        printf 'stonyperms status\n' >&9
+        if [[ -n "$HUB_URL" ]]; then
+            wait_for_log "$QUILT_DIR/server.log" 'loader=Quilt.*sse=connected|sse=connected.*loader=Quilt' 30 "$QUILT_PID" "Quilt"
+            printf 'stonyperms group vip permission set smoke.from.quilt true\n' >&9
+            wait_for_api_contains "${HUB_URL}/v1/groups/vip" "$HUB_READ_TOKEN" '"smoke.from.quilt"' 15 "Quilt -> Velocity write"
+            if [[ "$RUN_INTEROP" == true ]]; then
+                python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$QUILT_PORT" --expect-prefix "" --expect-click-url ||
+                    fail "Quilt headless player bot test failed"
+            else
+                python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$QUILT_PORT" --expect-click-url ||
+                    fail "Quilt headless player bot test failed"
+            fi
+            run_chaos_bot_burst "$QUILT_PORT" "quilt"
+            run_hub_sigkill_chaos "$QUILT_DIR/server.log" 9 'sse=connected.*lastError=none|lastError=none.*sse=connected' "quilt" "smoke.chaos.quilt"
+        else
+            wait_for_log "$QUILT_DIR/server.log" 'loader=Quilt' 20 "$QUILT_PID" "Quilt"
+        fi
+        assert_no_stonyperms_errors "$QUILT_DIR/server.log" "Quilt"
+        stop_server "$QUILT_PID" "$QUILT_FIFO" 9 "stop" "Quilt"
+        log "PASS: Quilt Loader ${QUILT_LOADER_VER} (MC ${QUILT_MC_VER} + standard fabric-api + Bridge SSE + Write-Back)"
+    fi
 fi
 
 # -----------------------------------------------------------------------------

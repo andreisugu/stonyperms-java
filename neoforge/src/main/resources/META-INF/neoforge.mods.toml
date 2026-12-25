@@ -16,13 +16,13 @@ Dual-mode StonyPerms permissions mod for NeoForge — syncs with StonyPerms Gate
 [[dependencies.stonyperms]]
 modId="neoforge"
 type="required"
-versionRange="[26.4.1,)"
+versionRange="[${minecraftVersion},)"
 ordering="NONE"
 side="SERVER"
 
 [[dependencies.stonyperms]]
 modId="minecraft"
 type="required"
-versionRange="[26.4.1,26.5)"
+versionRange="[${minecraftVersion},${minecraftNextMinor})"
 ordering="NONE"
 side="SERVER"

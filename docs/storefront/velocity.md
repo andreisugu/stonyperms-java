@@ -9,7 +9,7 @@
 
 **StonyPerms Velocity** is a full proxy permissions engine, Gate-compatible HTTP + live SSE permissions hub, and embedded **StonyPermsWeb** UI host for **Velocity 4.4.x** (built against Velocity API `4.4.1`, Java `25+`).
 
-Run Velocity as your network's standalone single source of truth — Paper, Fabric, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in `bridge` mode to an upstream Gate or Velocity hub.
+Run Velocity as your network's standalone single source of truth — Paper / Folia, Fabric / Quilt, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in `bridge` mode to an upstream Gate or Velocity hub.
 
 ---
 
@@ -47,7 +47,7 @@ sse_enabled = true
 # editor_public_url = "https://perms.example.com"
 ```
 
-Create a read token (`openssl rand -hex 32 > plugins/stonyperms/api.token`) and point your **Paper**, **Fabric**, or **PumpkinMC** backends at `http://127.0.0.1:8737` (or your private tailnet/TLS address).
+Create a read token (`openssl rand -hex 32 > plugins/stonyperms/api.token`) and point your **Paper / Folia**, **Fabric / Quilt**, or **PumpkinMC** backends at `http://127.0.0.1:8737` (or your private tailnet/TLS address).
 
 ---
 
@@ -69,8 +69,8 @@ Create a read token (`openssl rand -hex 32 > plugins/stonyperms/api.token`) and 
 | Variant | Platform | Downloads |
 | :--- | :--- | :--- |
 | **StonyPerms Velocity** *(this listing)* | Velocity `4.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
-| **StonyPerms Paper** | Paper `26.4.1` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric `26.4.1` (`fabric-permissions-api`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api` + QFAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms NeoForge** | NeoForge `26.4.1` (`PermissionAPI`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |

@@ -3,12 +3,15 @@
 [![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1-ef4444?style=flat-square)](https://fabricmc.net/)
 [![Fabric Loader](https://img.shields.io/badge/Fabric_Loader-0.20.1+-38bdf8?style=flat-square)](https://fabricmc.net/)
+[![Quilt Loader](https://img.shields.io/badge/Quilt_Loader-compatible-8b5cf6?style=flat-square)](https://quiltmc.org/)
 [![Java](https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
 [![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
-**StonyPerms Fabric** is a server-side permissions mod for **Minecraft 26.4.1** on **Fabric** (Loader `0.20.1+`, Fabric API `0.170.1+26.4.1`, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+**StonyPerms Fabric** is a server-side permissions mod for **Minecraft 26.4.1** on **Fabric** and **Quilt** (Fabric / Quilt Loader `0.20.1+`, Fabric API `0.170.1+26.4.1` or Quilted Fabric API / QFAPI, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+
+**Platforms:** Fabric `26.4.1` · Quilt Loader (with QFAPI + `fabric-permissions-api`) — one Fabric mod jar serves both loaders.
 
 ---
 
@@ -16,8 +19,8 @@
 
 - **Minecraft:** `26.4.1` (server-side only — vanilla clients connect without installing any mods)
 - **Java:** `25+`
-- **Fabric Loader:** `0.20.1+`
-- **Fabric API:** `0.170.1+26.4.1` (or matching `26.4.1` release)
+- **Fabric Loader or Quilt Loader:** `0.20.1+` on Fabric, or Quilt Loader with Quilted Fabric API (QFAPI)
+- **Fabric API:** `0.170.1+26.4.1` (or matching `26.4.1` release) on Fabric — replaced by **Quilted Fabric API (QFAPI)** on Quilt Loader
 - **fabric-permissions-api:** `0.7.2+` (`fabric-permissions-api-v0`)
 
 ---
@@ -26,13 +29,14 @@
 
 | Mode | Best For | Storage / Source of Truth | Commands |
 | :--- | :--- | :--- | :--- |
-| **`standalone`** | Single Fabric servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (`3.54.1.0`), **MariaDB/MySQL** (`4.0.0`), or **PostgreSQL** (`42.7.14`) via HikariCP `7.1.0` | `/stonyperms` and `/sp` |
+| **`standalone`** | Single Fabric or Quilt servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (`3.54.1.0`), **MariaDB/MySQL** (`4.0.0`), or **PostgreSQL** (`42.7.14`) via HikariCP `7.1.0` | `/stonyperms` and `/sp` |
 | **`bridge`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live `GET /v1/events` SSE | `/stonyperms` *(leaves `/sp` to the proxy)* |
 
 ---
 
 ## Key Features
 
+- **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads on **Quilt Loader**. On Quilt, install **Quilted Fabric API (QFAPI)** in place of Fabric API alongside `fabric-permissions-api` — the same `stonyperms-java-fabric-<version>.jar` works on both loaders, with no separate Quilt artifact.
 - **On-Demand `fabric-permissions-api` Provider:** Answers online, offline, and Permission API v1 identifier checks with full exact, wildcard (`*`, `mod.*`), shorthand, RE2 regex (`r=...`), expiry, and context (`server`, `world`) evaluation.
 - **Options / Meta Provider:** Serves `prefix`, `suffix`, and arbitrary metadata keys directly through `fabric-permissions-api` `Options`.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
@@ -45,7 +49,7 @@
 ## Installation & Quick Start
 
 1. Download `stonyperms-java-fabric-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
-2. Place `stonyperms-java-fabric-<version>.jar`, **Fabric API**, and **fabric-permissions-api** into your server's `mods/` directory.
+2. Place `stonyperms-java-fabric-<version>.jar`, **Fabric API** (or **Quilted Fabric API / QFAPI** on Quilt Loader), and **fabric-permissions-api** into your server's `mods/` directory.
 3. Start once to generate `config/stonyperms.json`.
 
 ### Standalone Example (`config/stonyperms.json`)
@@ -79,13 +83,21 @@
 
 ---
 
+## Platform Compatibility & Storefront Tags
+
+- **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and **Quilt Loader** (with **Quilted Fabric API / QFAPI** and `fabric-permissions-api`). No separate Quilt build is needed; Quilt's Fabric compatibility layer loads the standard Fabric mod metadata and entrypoints.
+- **Recommended Modrinth / CurseForge platform tags:** `Fabric`, `Quilt`, `Server`, `Permissions`, `fabric-permissions-api` (loaders: Fabric, Quilt; environment: server-only).
+- **Quilt setup:** Install Quilt Loader for `26.4.1`, **Quilted Fabric API (QFAPI)** matching `26.4.1`, `fabric-permissions-api` `0.7.2+`, and `stonyperms-java-fabric-<version>.jar` in `mods/`; do not install both Fabric API and QFAPI together.
+
+---
+
 ## StonyPerms Family
 
 | Variant | Platform | Downloads |
 | :--- | :--- | :--- |
-| **StonyPerms Fabric** *(this listing)* | Fabric `26.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
+| **StonyPerms Fabric** *(this listing)* | Fabric / Quilt `26.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity `4.4.1` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Paper** | Paper `26.4.1` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms NeoForge** | NeoForge `26.4.1` (`PermissionAPI`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |

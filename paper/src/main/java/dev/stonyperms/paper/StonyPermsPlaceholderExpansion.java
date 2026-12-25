@@ -206,6 +206,9 @@ public final class StonyPermsPlaceholderExpansion extends PlaceholderExpansion {
     }
 
     private Map<String, String> resolveContexts(OfflinePlayer player) {
+        if (player instanceof Player online) {
+            return playerContexts.apply(online);
+        }
         if (player.isOnline()) {
             Player online = player.getPlayer();
             if (online != null) {

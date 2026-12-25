@@ -16,6 +16,7 @@ import dev.stonyperms.core.StonyPermsClient;
 import dev.stonyperms.core.StonyPermsEventStream;
 import dev.stonyperms.core.local.LocalStonyPermsBackend;
 import com.mojang.authlib.GameProfile;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
@@ -42,8 +43,13 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Owns the HTTP client, SSE stream, API, snapshot cache, and refresh scheduler for one server. */
 public final class FabricRuntime implements AutoCloseable {
 
+    public static final String LOADER_FABRIC = "Fabric";
+    public static final String LOADER_QUILT = "Quilt";
+    static final String QUILT_LOADER_MOD_ID = "quilt_loader";
+
     private final FabricConfig config;
     private final Logger logger;
+    private final String loaderName;
     private final StonyPermsBackend backend;
     private final LocalStonyPermsBackend localBackend;
     private final SnapshotCache cache;
@@ -62,8 +68,13 @@ public final class FabricRuntime implements AutoCloseable {
     private volatile String lastError = "";
 
     public FabricRuntime(FabricConfig config, Logger logger) {
+        this(config, logger, LOADER_FABRIC);
+    }
+
+    FabricRuntime(FabricConfig config, Logger logger, String loaderName) {
         this.config = config;
         this.logger = logger;
+        this.loaderName = loaderName == null || loaderName.isBlank() ? LOADER_FABRIC : loaderName;
         if (config.isStandalone()) {
             try {
                 this.localBackend = LocalStonyPermsBackend.create(config.standalone(), this::handleSseEvent);
@@ -112,6 +123,18 @@ public final class FabricRuntime implements AutoCloseable {
                 config.effectiveDefaultActor(),
                 this::refreshByUuid,
                 this::refreshServerAll);
+    }
+
+    /** Identifies Quilt Loader through its public Fabric compatibility layer, otherwise Fabric. */
+    static String detectLoaderName(FabricLoader loader) {
+        if (loader == null) {
+            return LOADER_FABRIC;
+        }
+        return loader.isModLoaded(QUILT_LOADER_MOD_ID) ? LOADER_QUILT : LOADER_FABRIC;
+    }
+
+    public String loaderName() {
+        return loaderName;
     }
 
     public StonyPermsAPI api() {
@@ -464,7 +487,8 @@ public final class FabricRuntime implements AutoCloseable {
         String error = lastError.isEmpty() ? "none" : lastError;
         if (config.isStandalone() && localBackend != null) {
             var mgr = localBackend.manager();
-            return "StonyPerms standalone: storage=" + mgr.storage().describeTarget()
+            return "StonyPerms standalone: loader=" + loaderName
+                    + ", storage=" + mgr.storage().describeTarget()
                     + ", revision=" + mgr.revision()
                     + ", users=" + mgr.usersCount()
                     + ", groups=" + mgr.groupsCount()
@@ -487,7 +511,8 @@ public final class FabricRuntime implements AutoCloseable {
         } else {
             sseState = "connecting";
         }
-        return "StonyPerms Java: api=" + config.apiUrl()
+        return "StonyPerms Java: loader=" + loaderName
+                + ", api=" + config.apiUrl()
                 + ", server=" + (config.serverName().isEmpty() ? "(none)" : config.serverName())
                 + ", cached=" + cache.size()
                 + ", refreshing=" + refreshGate.inFlight()

@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
-**StonyPerms NeoForge** is a server-side permissions mod for **Minecraft 26.4.1** on **NeoForge** (`26.4.1.5-beta`, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE).
+**StonyPerms NeoForge** is a server-side permissions mod for **Minecraft 26.4.1** on **NeoForge** (`26.4.1.5-beta`, Java `25+`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE). Pair it with the same family's **Paper / Folia** and **Fabric / Quilt** adapters on your other backends.
 
 > **Build note:** NeoForge `26.4.1` currently tracks a prerelease API line (`26.4.1.5-beta`). Pin your NeoForge server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md).
 
@@ -78,8 +78,8 @@
 | :--- | :--- | :--- |
 | **StonyPerms NeoForge** *(this listing)* | NeoForge `26.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
 | **StonyPerms Velocity** | Velocity `4.4.1` Proxy Hub & Bridge | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Paper** | Paper `26.4.1` (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric `26.4.1` (`fabric-permissions-api`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
+| **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api` + QFAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
 

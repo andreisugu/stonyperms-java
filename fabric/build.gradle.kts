@@ -42,3 +42,10 @@ tasks.processResources {
         expand("version" to project.version)
     }
 }
+
+val fabricJar = tasks.named<org.gradle.api.tasks.bundling.Jar>("jar")
+
+tasks.test {
+    dependsOn(fabricJar)
+    systemProperty("stonyperms.fabric.jar", fabricJar.get().archiveFile.get().asFile.absolutePath)
+}

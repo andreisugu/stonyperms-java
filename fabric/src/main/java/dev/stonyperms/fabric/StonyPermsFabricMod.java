@@ -58,6 +58,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("stonyperms-java");
     private static volatile FabricRuntime runtime;
+    private static volatile String loaderName = FabricRuntime.LOADER_FABRIC;
 
     public static Optional<StonyPermsAPI> api() {
         FabricRuntime current = runtime;
@@ -66,6 +67,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        loaderName = FabricRuntime.detectLoaderName(FabricLoader.getInstance());
         ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> shutdown());
 
@@ -213,23 +215,25 @@ public final class StonyPermsFabricMod implements ModInitializer {
         });
 
         registerCommands();
-        LOGGER.info("StonyPerms Java initialized (fabric-permissions-api provider)");
+        LOGGER.info("StonyPerms Java initialized on {} (fabric-permissions-api provider)", loaderName);
     }
 
     private void onServerStarted(MinecraftServer server) {
         try {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
-            FabricRuntime fresh = new FabricRuntime(config, LOGGER);
+            FabricRuntime fresh = new FabricRuntime(config, LOGGER, loaderName);
             runtime = fresh;
             fresh.start(server);
             if (config.isStandalone()) {
-                LOGGER.info("StonyPerms standalone using {} (server context: {}, write={}, applyToOps={})",
+                LOGGER.info("StonyPerms standalone on {} using {} (server context: {}, write={}, applyToOps={})",
+                        loaderName,
                         fresh.localBackend() != null ? fresh.localBackend().manager().storage().describeTarget() : config.standalone().storageDir(),
                         config.serverName().isEmpty() ? "(none)" : config.serverName(),
                         fresh.api().isWriteEnabled(),
                         config.applyToOps());
             } else {
-                LOGGER.info("StonyPerms Java using {} (server context: {}, write={}, sse={}, applyToOps={})",
+                LOGGER.info("StonyPerms Java on {} using {} (server context: {}, write={}, sse={}, applyToOps={})",
+                        loaderName,
                         config.apiUrl(),
                         config.serverName().isEmpty() ? "(none)" : config.serverName(),
                         fresh.api().isWriteEnabled(),
@@ -507,7 +511,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
         FabricRuntime old = runtime;
         try {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
-            FabricRuntime fresh = new FabricRuntime(config, LOGGER);
+            FabricRuntime fresh = new FabricRuntime(config, LOGGER, loaderName);
             fresh.start(server);
             runtime = fresh;
             if (old != null) {

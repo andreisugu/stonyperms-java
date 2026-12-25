@@ -5,14 +5,14 @@
   StonyPerms Java
 </h1>
 
-**Dual-mode permissions manager, Velocity hub & Paper/Fabric/NeoForge adapter for Minecraft 26.4.1 — run synced with Gate or Velocity via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
+**Dual-mode permissions manager, Velocity hub & Paper / Folia, Fabric / Quilt, and NeoForge adapters for Minecraft 26.4.1 — run synced with Gate or Velocity via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 
 <p>
   <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
   <a href="https://stonyperms.192015145.xyz/"><img src="https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f" alt="StonyPermsWeb" /></a>
-  <img src="https://img.shields.io/badge/Platform-Paper_%7C_Fabric_%7C_NeoForge_26.4.1_%7C_Velocity_4.4-7c3aed?style=flat-square" alt="Paper, Fabric, NeoForge 26.4.1 & Velocity 4.4" />
+  <img src="https://img.shields.io/badge/Platform-Paper_%7C_Folia_%7C_Fabric_%7C_Quilt_%7C_NeoForge_26.4.1_%7C_Velocity_4.4-7c3aed?style=flat-square" alt="Paper, Folia, Fabric, Quilt, NeoForge 26.4.1 & Velocity 4.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
   <a href="https://discord.gg/hMpK3QpXKn"><img src="https://img.shields.io/badge/Discord-Join_the_Suite-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
@@ -36,7 +36,7 @@
 
 ## 🔀 Two Operating Modes
 
-Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) over HTTP + SSE or runs standalone directly inside Paper / Fabric:
+Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) over HTTP + SSE or runs standalone directly inside Paper / Folia / Fabric / Quilt / NeoForge:
 
 | Aspect | `mode: "bridge"` *(default)* | `mode: "standalone"` |
 | :--- | :--- | :--- |
@@ -50,14 +50,23 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 
 ## ✨ Highlights
 
-- **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/stonyperms` and `/sp`, runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper, Fabric, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
-- **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
-- **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
+- **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/stonyperms` and `/sp`, runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper/Folia, Fabric/Quilt, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
+- **Paper / Folia (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Ships with `folia-supported: true`: on Folia, region-sensitive work runs through `EntityScheduler`, `GlobalRegionScheduler`, and `AsyncScheduler` instead of the legacy global tick loop. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
+- **Fabric / Quilt (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`. The same Fabric mod jar runs on **Quilt Loader** with **Quilted Fabric API (QFAPI)** + `fabric-permissions-api` — no separate Quilt artifact.
 - **NeoForge (`neoforge`):** Registers a native NeoForge `IPermissionHandler` (`stonyperms:handler`) via `PermissionGatherEvent.Handler` supporting `BOOLEAN`, `STRING`, `INTEGER`, and `COMPONENT` `PermissionNode`s + dynamic contexts, resends Brigadier command trees on snapshot arrival, formats chat/tablist prefixes, bundles runtime libraries cleanly via `jarJar`, and exposes `StonyPermsNeoForgeMod.api()` + `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
 - **Core (`core`):**
   - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://stonyperms.192015145.xyz/).
   - Dual persistence (`JsonLocalStorage` + `HikariCP 7.1.0` pooled `SqlLocalStorage`) conforming strictly to the canonical Go↔Java conformance spec (`core/src/test/resources/spec/`).
   - JDK-only HTTP client (`StonyPermsClient`), SSE subscriber (`StonyPermsEventStream`), revision/ETag-aware `SnapshotCache`, and `StonyPermsAPI`.
+
+### Platform Compatibility: Paper / Folia & Fabric / Quilt
+
+| Platform | Artifact | Notes |
+| :--- | :--- | :--- |
+| **Paper** | `stonyperms-java-paper-*.jar` | Standard Bukkit scheduler; Vault + PlaceholderAPI; `api-version: '26.4'`. |
+| **Folia** | same `stonyperms-java-paper-*.jar` | Regionized multithreading with `folia-supported: true` — uses **`EntityScheduler`** (per-player attachment/chat/tablist refreshes), **`GlobalRegionScheduler`** (global/world ticks), and **`AsyncScheduler`** (bridge HTTP/SSE/SQL I/O). No separate Folia artifact. Folia `26.4.1` tracks the Paper prerelease line; pin close to Paper `26.4.1.build.90-beta`. |
+| **Fabric** | `stonyperms-java-fabric-*.jar` | Fabric Loader matching `fabric.mod.json`, Fabric API `0.170.x+26.4.1`, `fabric-permissions-api` `0.7.2+`. |
+| **Quilt** | same `stonyperms-java-fabric-*.jar` | Loads on **Quilt Loader** via Fabric compatibility; replace Fabric API with **Quilted Fabric API (QFAPI)** matching `26.4.1` and keep `fabric-permissions-api` `0.7.2+`. Do not install both Fabric API and QFAPI together. |
 
 ---
 
@@ -77,9 +86,9 @@ In `standalone` SQL mode, passwords resolve in priority order:
 1. `STONYPERMS_DB_PASSWORD` environment variable
 2. `STONYPERMS_DB_PASSWORD` environment variable
 3. Inline `database.password`
-4. `database.password-file` (Paper) / `database.passwordFile` (Fabric), trimmed of trailing CR/LF
+4. `database.password-file` (Paper / Folia) / `database.passwordFile` (Fabric / Quilt), trimmed of trailing CR/LF
 
-**Paper (`plugins/StonyPerms/config.yml`):**
+**Paper / Folia (`plugins/StonyPerms/config.yml`):**
 ```yaml
 mode: "standalone"
 standalone:
@@ -99,7 +108,7 @@ standalone:
   primary-group-calculation: "stored"
 ```
 
-**Fabric (`config/stonyperms.json`):**
+**Fabric / Quilt (`config/stonyperms.json`):**
 ```json
 {
   "mode": "standalone",
@@ -128,14 +137,14 @@ standalone:
 Gate + stonyperms-gate (single source of truth)
         │  Bearer HTTP/JSON + GET /v1/events SSE (read tier)
         │  Opt-in write tier (write.enabled: false by default)
-        ├──────────────► Paper plugin ──► PermissionAttachment / Vault / PAPI / ServicesManager
-        └──────────────► Fabric mod  ──► fabric-permissions-api / StonyPermsFabricMod.api()
+        ├──────────────► Paper / Folia plugin ──► PermissionAttachment / Vault / PAPI / ServicesManager
+        └──────────────► Fabric / Quilt mod    ──► fabric-permissions-api / StonyPermsFabricMod.api()
 ```
 
 ### Releases & Downloads
 Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-fabric-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases):
-- **Paper:** Drop `stonyperms-java-paper-0.4.0.jar` into `plugins/`.
-- **Fabric:** Drop `stonyperms-java-fabric-0.4.0.jar` into `mods/` alongside Fabric Loader `>=0.20.0`, Fabric API, and `fabric-permissions-api`.
+- **Paper / Folia:** Drop `stonyperms-java-paper-0.4.0.jar` into `plugins/` on Paper or Folia (`folia-supported: true`, region-safe `EntityScheduler` / `GlobalRegionScheduler` / `AsyncScheduler`).
+- **Fabric / Quilt:** Drop `stonyperms-java-fabric-0.4.0.jar` into `mods/` alongside Fabric Loader + Fabric API — or on Quilt Loader, **Quilted Fabric API (QFAPI)** — and `fabric-permissions-api`.
 
 ### Connecting to Gate (`mode: "bridge"`)
 1. On the Gate host, enable the read API (and optionally the write tier with a **distinct** token file):
@@ -164,7 +173,7 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
      http://127.0.0.1:8737/v1/health
    ```
 
-3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric). Set `server-name` (`serverName` on Fabric) to match the Gate backend name used in StonyPerms contexts.
+3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric / Quilt). Set `server-name` (`serverName` on Fabric / Quilt) to match the Gate backend name used in StonyPerms contexts.
 
 - **Near-real-time propagation:** With `sse.enabled: true` (default), backends subscribe to `GET /v1/events` (`text/event-stream`) with exponential backoff (`1000ms`–`30000ms`), while `ETag` / `If-None-Match` polling (`refresh-seconds: 30`) provides self-healing fallback.
 - **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/stonyperms` mutations, `/stonyperms log`, `/stonyperms reload remote`, `StonyPermsAPI` writes, and Vault write calls.
@@ -173,9 +182,9 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 
 | Module | Artifact | Purpose |
 | :--- | :--- | :--- |
-| `core` | library / nested Fabric jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
-| `paper` | `stonyperms-java-paper-*.jar` | Paper plugin, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` (+ standalone `/sp`) |
-| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric mod (`fabric-permissions-api`), chat/display formatting, Fabric events, `/stonyperms` (+ standalone `/sp`) |
+| `core` | library / nested Fabric-Quilt jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
+| `paper` | `stonyperms-java-paper-*.jar` | Paper / Folia plugin (`folia-supported: true`), region-safe schedulers, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` (+ standalone `/sp`) |
+| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric / Quilt mod (`fabric-permissions-api`; Quilted Fabric API / QFAPI on Quilt Loader), chat/display formatting, Fabric events, `/stonyperms` (+ standalone `/sp`) |
 | `neoforge` | `stonyperms-java-neoforge-*.jar` | NeoForge mod (`IPermissionHandler` `stonyperms:handler`), chat/display formatting, `NeoForgeEvents`, `/stonyperms` (+ standalone `/sp`) |
 | `velocity` | `stonyperms-java-velocity-*.jar` | Velocity 4.4 proxy hub & bridge, Gate-compatible HTTP/SSE server, embedded StonyPermsWeb UI, `/stonyperms` & `/sp` |
 
@@ -183,8 +192,8 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 
 ## 💬 Chat, Tablist & PlaceholderAPI
 
-- **Chat & Display Formatting:** Enabled by default (`chat.enabled: true`, `format: "{prefix}{name}{suffix}&r&7: &f{message}"` on both Paper and Fabric; `tablist.enabled: true` on Paper; `display.enabled: true` on Fabric) and respects synced network nicknames (`meta.nickname` / `meta.nick`).
-- **PlaceholderAPI (Paper):**
+- **Chat & Display Formatting:** Enabled by default (`chat.enabled: true`, `format: "{prefix}{name}{suffix}&r&7: &f{message}"` on Paper / Folia and Fabric / Quilt; `tablist.enabled: true` on Paper / Folia; `display.enabled: true` on Fabric / Quilt) and respects synced network nicknames (`meta.nickname` / `meta.nick`).
+- **PlaceholderAPI (Paper / Folia):**
 
 | Placeholder | Returns |
 | :--- | :--- |
@@ -208,7 +217,7 @@ Download release jars (`stonyperms-java-paper-<version>.jar`, `stonyperms-java-f
 - **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`.
 - **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/stonyperms` and `/sp` without requiring proxy-style bridge nodes.
 
-> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat.
+> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper / Folia collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat (scheduled on the player's region thread on Folia).
 
 ---
 
@@ -229,6 +238,8 @@ Requires JDK 25+ and network access to Maven Central, PaperMC, and Fabric.
 
 Paper publishes no stable 26.4.1 yet, so the Paper artifact compiles against a beta build of
 the 26.4.1 API on purpose (see [`docs/limitations.md`](docs/limitations.md#paper-the-2641-artifact-tracks-a-beta-api-line)).
+The same jar runs on Paper and Folia (`folia-supported: true`); Folia's `26.4.1` line shares that
+prerelease status, and the Fabric jar runs on Fabric and Quilt Loader with QFAPI.
 
 ```bash
 ./gradlew clean build check
@@ -256,7 +267,7 @@ Outputs:
 - [`docs/limitations.md`](docs/limitations.md)
 - [`docs/rollout.md`](docs/rollout.md)
 - [`docs/versioning.md`](docs/versioning.md)
-- [`docs/storefront/README.md`](docs/storefront/README.md) — auto-updated storefront descriptions & PNG assets for Velocity, Paper, Fabric, and NeoForge
+- [`docs/storefront/README.md`](docs/storefront/README.md) — auto-updated storefront descriptions & PNG assets for Velocity, Paper / Folia, Fabric / Quilt, and NeoForge
 
 ---
 
@@ -265,7 +276,7 @@ Outputs:
 | Project | Role | Stack |
 | :--- | :--- | :--- |
 | [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
-| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper & Fabric standalone/bridge permissions, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
+| **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper / Folia & Fabric / Quilt standalone/bridge permissions, Velocity hub, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |
 | [`gate-discord4gate`](https://github.com/andreisugu/gate-discord4gate) | Bidirectional Discord <> Minecraft chat, slash commands & webhook avatars | `Go 1.26` |
 | [`gate-hybridforwarding`](https://github.com/andreisugu/gate-hybridforwarding) | Per-backend Velocity Modern, Legacy BungeeCord, BungeeGuard & None forwarding | `Go 1.26` |

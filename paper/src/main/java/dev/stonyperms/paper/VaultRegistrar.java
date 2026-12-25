@@ -3,7 +3,6 @@ package dev.stonyperms.paper;
 import dev.stonyperms.api.StonyPermsAPI;
 import net.milkbowl.vault.chat.Chat;
 import net.milkbowl.vault.permission.Permission;
-import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -26,13 +25,22 @@ final class VaultRegistrar {
             StonyPermsAPI api,
             Function<Player, Map<String, String>> playerContexts,
             Function<String, Map<String, String>> worldContexts) {
+        return register(plugin, api, playerContexts, worldContexts, uuid -> Optional.empty());
+    }
+
+    static Runnable register(
+            Plugin plugin,
+            StonyPermsAPI api,
+            Function<Player, Map<String, String>> playerContexts,
+            Function<String, Map<String, String>> worldContexts,
+            Function<UUID, Optional<String>> onlineWorldLookup) {
         VaultPlayerLookup lookup = new VaultPlayerLookup() {
             @Override
             public Optional<UUID> findUuidByName(String name) {
                 if (name == null || name.isBlank()) {
                     return Optional.empty();
                 }
-                Player exact = Bukkit.getPlayerExact(name);
+                Player exact = plugin.getServer().getPlayerExact(name);
                 if (exact != null) {
                     return Optional.of(exact.getUniqueId());
                 }
@@ -41,14 +49,13 @@ final class VaultRegistrar {
                     return Optional.of(parsed);
                 } catch (IllegalArgumentException ignored) {
                 }
-                OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(name);
+                OfflinePlayer cached = plugin.getServer().getOfflinePlayerIfCached(name);
                 return cached == null ? Optional.empty() : Optional.of(cached.getUniqueId());
             }
 
             @Override
             public Optional<String> onlineWorld(UUID uuid) {
-                Player online = Bukkit.getPlayer(uuid);
-                return online == null ? Optional.empty() : Optional.of(online.getWorld().getName());
+                return onlineWorldLookup.apply(uuid);
             }
         };
 

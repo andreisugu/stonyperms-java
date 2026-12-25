@@ -4,11 +4,13 @@ These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `stonype
 
 ## The Minecraft line this release targets
 
-Paper, Fabric, NeoForge and the Gate plugin target Minecraft **26.4.1**, the current release. Pumpkin's
+Paper, Folia, Fabric, Quilt, NeoForge and the Gate plugin target Minecraft **26.4.1**, the current release. Pumpkin's
 `pumpkin-plugin-api 0.3.0+26.4-26.70` targets the 26.4 line (26.4–26.70) until upstream publishes
 a 26.4.1-targeting stable API.
 
 Paper (`26.4.1.build.90-beta`) and NeoForge (`26.4.1.5-beta`) currently track beta API lines for 26.4.1.
+Folia's `26.4.1` line tracks Paper's prerelease line, and Quilt Loader / Quilted Fabric API (QFAPI)
+releases track the corresponding Fabric `26.4.1` toolchain.
 
 ## Paper: the 26.4.1 artifact tracks a beta API line
 
@@ -38,11 +40,45 @@ What it means for an operator:
 - **The Fabric and Gate halves are not in this position.** Fabric is pinned to Minecraft `26.4.1`,
   the current release, and Gate `0.84.x` is a stable Gate release.
 - The `api-version` in `plugin.yml` is `26.4`, so Paper refuses to load the plugin on an older
-  server rather than half-running it.
+  server rather than half-running it. **Folia** shares the Paper artifact and therefore shares this
+  prerelease API line; there is no separate Folia build (see the Folia section below).
 
-## Paper: no arbitrary on-demand permission hook
+## Folia: regionized multithreading support
 
-Bukkit's `Permissible.hasPermission(String)` is a map lookup rather than a callback hook. The Paper adapter materializes a finite permission universe:
+StonyPerms Java supports **Folia** from the same `stonyperms-java-paper-*.jar`. The plugin declares
+`folia-supported: true`, so Folia loads it directly and does not reject it as a legacy Bukkit plugin.
+
+- **Scheduler selection:** On Folia, StonyPerms never schedules Bukkit tasks against the removed
+  global main thread. Region-sensitive work is dispatched through Folia's schedulers:
+  - **`EntityScheduler`** — per-entity/per-player work on the owning region thread: applying or
+    refreshing a player's `PermissionAttachment`, targeted refreshes after SSE `user_updated` /
+    `user_deleted` events, join/world-change refresh, chat/tablist display updates, and chat output
+    from `/stonyperms` / `/sp`.
+  - **`GlobalRegionScheduler`** — server/world-wide ticks and periodic refresh sweeps not tied to a
+    single entity region, plus reload/`expiry_cleanup` refresh fan-out.
+  - **`AsyncScheduler`** — bridge HTTP fetches, SSE reconnect handling, snapshot cache updates, and
+    SQL I/O that do not touch Bukkit/region-owned state; results are handed back to the owning
+    entity/global region scheduler before mutating game state.
+  - On regular Paper, the adapter falls back to the standard Bukkit scheduler; the evaluation engine
+    and storage layer remain unchanged.
+- **Region-thread safety:** StonyPerms itself avoids cross-region access: attachment mutation and
+  chat/tablist updates run on the player's entity scheduler; no Bukkit world/entity state is read or
+  written from `AsyncScheduler`. Third-party plugins calling `StonyPermsAPI` from their own threads
+  remain responsible for following Folia's region-thread rules (for example scheduling their own
+  callbacks through `EntityScheduler` before touching player state).
+- **Upstream version status:** Folia publishes builds in lockstep with Paper. Paper's `26.4.1` line
+  has no stable release yet (newest tested: `26.4.1.build.90-beta`), so treat Folia `26.4.1` as a
+  prerelease line too: pin a Folia build close to the Paper API pin and re-test after each upgrade.
+  If you need a stable server, stay on the previous stable `26.3` line with the matching StonyPerms
+  release. Do not mix a Folia `26.4.1` server with a plugin compiled for an older API line.
+- **Optional integrations:** Vault and PlaceholderAPI are loaded only when present and `softdepend`
+  is satisfied; ensure any third-party integration plugin you use is itself Folia-compatible.
+- **Contexts and commands:** `server`/`world` contexts, `/stonyperms`, `/sp` (standalone), and the
+  web editor flow are identical to Paper; command execution is region-aware on Folia.
+
+## Paper / Folia: no arbitrary on-demand permission hook
+
+Bukkit's `Permissible.hasPermission(String)` is a map lookup rather than a callback hook. The Paper / Folia adapter materializes a finite permission universe:
 
 - every `Permission` registered with `PluginManager` (including `plugin.yml` declarations);
 - every literal (non-wildcard) node in the player's StonyPerms snapshot.
@@ -52,11 +88,19 @@ Wildcards are expanded against that declared universe:
 - Undeclared nodes checked by plugins will not match a StonyPerms wildcard unless the plugin registers the node in `plugin.yml` or a matching literal node exists in StonyPerms.
 - If a registered Bukkit parent permission has a declared child not explicitly materialized with the same boolean value, the parent node is omitted from the attachment so child denials or undefined children are not overridden by Bukkit recalculation.
 - Dynamically registered permissions appear on the next SSE-triggered or scheduled refresh.
+- On Folia, the same materialization runs per player through `EntityScheduler` on that player's
+  region thread; registered plugin permission universe collection is done without assuming a single
+  global player/world thread.
 
-## Fabric: `fabric-permissions-api` scope & provider exclusivity
+## Fabric / Quilt: `fabric-permissions-api` scope & provider exclusivity
 
 - Listeners cover `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`. Mods relying purely on raw vanilla permission levels without `fabric-permissions-api` are not intercepted (intentionally avoiding fragile NMS/mixin `ServerPlayer.permissions()` overrides).
 - `fabric-permissions-api` uses the first non-`DEFAULT` listener; never run a second standalone permission provider mod alongside the bridge.
+- **Quilt Loader + QFAPI compatibility:**
+  - The same `stonyperms-java-fabric-*.jar` runs on **Quilt Loader** via its Fabric mod compatibility layer; `fabric.mod.json` (`environment: "server"`, plus the declared `fabricloader`, `fabric-api`, `fabric-permissions-api-v0`, `minecraft ~26.4`, and `java >=25` dependencies) is consumed as-is. There is no separate Quilt artifact or Quilt-only entrypoint; at runtime StonyPerms detects `quilt_loader` and reports `loader=Quilt`.
+  - On Quilt, install **Quilted Fabric API (QFAPI)** in place of Fabric API, matching the Minecraft `26.4.1` line, and keep `fabric-permissions-api` installed. Do not install both Fabric API and QFAPI in the same `mods/` directory.
+  - Provider exclusivity is unchanged on Quilt: StonyPerms must be the only non-`DEFAULT` `fabric-permissions-api` provider. QFAPI must provide the Fabric API modules/version matching the `26.4.1` toolchain; if QFAPI lags upstream for a Minecraft drop, use Fabric or wait for the matching QFAPI release.
+  - Quilt Loader builds whose Fabric compatibility layer satisfies the mod's `fabricloader` dependency are supported; report issues with the Quilt Loader, QFAPI, and `fabric-permissions-api` versions attached.
 
 ## NeoForge: `PermissionAPI` opt-in handler & beta line
 
@@ -66,7 +110,7 @@ Wildcards are expanded against that declared universe:
 
 ## Single-line bridge token files
 
-`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper (`PaperConfig`) and Fabric (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper or Fabric host.
+`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper / Folia (`PaperConfig`) and Fabric / Quilt (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper, Folia, Fabric, or Quilt host.
 
 ## Write path & idempotency boundaries
 
@@ -92,5 +136,5 @@ Wildcards are expanded against that declared universe:
 
 ## Ops and break-glass
 
-- `apply-to-ops: true` (default) applies StonyPerms permissions to operators on both Paper and Fabric. Setting `apply-to-ops: false` skips ops (`Paper` skips attachment application; `Fabric` `isOpBypassed` yields `TriState.DEFAULT`), leaving them vanilla without denying them.
-- Fabric console and `ops.json` ops retain break-glass `/stonyperms` access in both modes.
+- `apply-to-ops: true` (default) applies StonyPerms permissions to operators on Paper / Folia and Fabric / Quilt. Setting `apply-to-ops: false` skips ops (`Paper`/`Folia` skips attachment application; `Fabric`/`Quilt` `isOpBypassed` yields `TriState.DEFAULT`), leaving them vanilla without denying them.
+- Fabric / Quilt console and `ops.json` ops retain break-glass `/stonyperms` access in both modes.

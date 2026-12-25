@@ -1,6 +1,7 @@
 package dev.stonyperms.paper;
 
 import dev.stonyperms.core.Snapshot;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
@@ -8,8 +9,11 @@ import org.bukkit.event.HandlerList;
 import java.util.Objects;
 
 /**
- * Synchronous Bukkit event fired on the main server thread when a player's
- * applied StonyPerms snapshot updates.
+ * Bukkit event fired when a player's applied StonyPerms snapshot updates.
+ *
+ * <p>On Paper this is normally synchronous on the main thread. On Folia the update may be
+ * applied from an entity region thread; the event therefore mirrors the current thread's
+ * sync/async state so {@code PluginManager.callEvent} accepts it on both Paper and Folia.</p>
  */
 public final class StonyPermsUserUpdateEvent extends Event {
 
@@ -20,7 +24,13 @@ public final class StonyPermsUserUpdateEvent extends Event {
     private final long previousRevision;
 
     public StonyPermsUserUpdateEvent(Player player, Snapshot snapshot, long previousRevision) {
-        super(false);
+        this(player, snapshot, previousRevision, !isCurrentThreadPrimary());
+    }
+
+    /** Explicit async-flag constructor for callers that already know their execution context. */
+    public StonyPermsUserUpdateEvent(
+            Player player, Snapshot snapshot, long previousRevision, boolean async) {
+        super(async);
         this.player = Objects.requireNonNull(player, "player");
         this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
         this.previousRevision = previousRevision;
@@ -45,5 +55,14 @@ public final class StonyPermsUserUpdateEvent extends Event {
 
     public static HandlerList getHandlerList() {
         return HANDLERS;
+    }
+
+    private static boolean isCurrentThreadPrimary() {
+        try {
+            return Bukkit.isPrimaryThread();
+        } catch (RuntimeException | LinkageError ignored) {
+            // Bukkit is not initialized in unit tests; treat that as a primary/sync context.
+            return true;
+        }
     }
 }

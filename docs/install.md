@@ -42,12 +42,15 @@ If the API is remote, bind the tailnet address and set
 `api_allow_remote = true`, or terminate TLS in front of it. Never expose it to
 the public internet.
 
-## 2. Paper
+## 2. Paper / Folia
 
 Paper has no stable `26.4.1` release yet: this plugin is compiled against the newest `26.4.1` beta API
 on purpose, and you should pin your Paper server build close to it. See
 [`limitations.md`](limitations.md#paper-the-2641-artifact-tracks-a-beta-api-line) before
-deploying, and stay on Paper `26.3` with the previous release if you need a stable server.
+deploying, and stay on Paper `26.3` with the previous release if you need a stable server. The
+same jar runs on **Folia** (`folia-supported: true`, with region-safe `EntityScheduler`,
+`GlobalRegionScheduler`, and `AsyncScheduler` execution); Folia `26.4.1` shares the Paper prerelease
+line, so pin a Folia build close to the Paper API pin.
 
 1. Drop `stonyperms-java-paper-0.1.0-SNAPSHOT.jar` into `plugins/`.
 2. Start once to create `plugins/StonyPerms/config.yml`, then stop.
@@ -77,7 +80,7 @@ deploying, and stay on Paper `26.3` with the previous release if you need a stab
    install -m 600 /path/to/copied/token plugins/StonyPerms/token
    ```
 
-5. Restart Paper and check:
+5. Restart Paper (or Folia) and check:
 
    ```text
    /stonyperms status
@@ -87,7 +90,7 @@ deploying, and stay on Paper `26.3` with the previous release if you need a stab
 `server-name` must match the name Gate uses in its `server` context. If you do
 not use per-server contexts, it can be empty.
 
-### Paper behavior
+### Paper / Folia behavior
 
 - Permissions are materialized for the Bukkit permission universe at apply
   time: everything registered by plugins plus literal StonyPerms nodes.
@@ -97,18 +100,20 @@ not use per-server contexts, it can be empty.
   default. Ask the plugin to declare its permissions in `plugin.yml`, or add a
   literal StonyPerms node for it.
 - `apply-to-ops: true` (default) applies StonyPerms attachments to ops; `false` skips ops entirely and leaves them vanilla.
+- On Folia, attachments, refreshes, and chat/tablist updates are scheduled on the player's region thread via `EntityScheduler`; global ticks use `GlobalRegionScheduler`; bridge/SSE/SQL I/O uses `AsyncScheduler`. See [`limitations.md`](limitations.md#folia-regionized-multithreading-support).
 
-## 3. Fabric
+## 3. Fabric / Quilt
 
-Requirements on the Fabric server:
+Requirements on the Fabric (or Quilt) server:
 
 - Minecraft 26.4.1
-- Fabric Loader 0.20.x
-- Fabric API 0.170.x+26.4.1
+- Fabric Loader matching the mod's `fabricloader` dependency (or Quilt Loader with the matching Fabric compatibility line)
+- Fabric API 0.170.x+26.4.1 — or **Quilted Fabric API (QFAPI)** matching 26.4.1 on Quilt Loader
 - `fabric-permissions-api` 0.7.2+ (`fabric-permissions-api-v0`)
 
 1. Drop `stonyperms-java-fabric-0.1.0-SNAPSHOT.jar`,
-   `fabric-api-*.jar`, and `fabric-permissions-api-*.jar` into `mods/`.
+   `fabric-api-*.jar` (or `quilted-fabric-api-*.jar` on Quilt Loader), and
+   `fabric-permissions-api-*.jar` into `mods/`. Do not install Fabric API and QFAPI together.
 2. Start once to create `config/stonyperms.json`, then stop.
 3. Configure:
 
@@ -134,12 +139,13 @@ Requirements on the Fabric server:
    with mode `600`, or set `STONYPERMS_TOKEN`.
 5. Restart and check `/stonyperms status` in the server console or as an op.
 
-### Fabric behavior
+### Fabric / Quilt behavior
 
 - `fabric-permissions-api`'s `PermissionCheckEvent` is answered on demand:
   wildcards and contexts work for any node.
 - `Options` (`prefix`, `suffix`, arbitrary meta keys) are provided.
 - Offline checks use the last snapshot fetched for that UUID.
+- The same Fabric mod jar loads on Quilt Loader with QFAPI; there is no separate Quilt artifact. Quilt Loader consumes the standard `fabric.mod.json` metadata; `fabric-permissions-api` exclusivity is unchanged (StonyPerms must be the only non-`DEFAULT` provider).
 - Mods that never call `fabric-permissions-api` are not covered. That includes
   vanilla `/gamemode`-style permission-level checks in 26.4. A future mixin
   can map `ServerPlayer.permissions()`/command levels to StonyPerms nodes; it
@@ -166,7 +172,7 @@ Requirements on the NeoForge server:
 Drop `stonyperms-java-velocity-<version>.jar` into Velocity's `plugins/` folder (Velocity `4.4.x`, Java 25+) and start once to generate `plugins/stonyperms/config.toml`.
 
 - Defaults to `mode = "standalone"` with local JSON/SQLite/MySQL/MariaDB/PostgreSQL storage, live `server=<backend>` contexts, and `/stonyperms` + `/sp`.
-- Enable `[http_api]` (`enabled = true`, configure `token` / `token_file`, optionally `write_enabled = true` + distinct `write_token`) to expose the full Gate-compatible HTTP/SSE API (`GET /v1/events`, `/v1/*`) and embedded StonyPermsWeb UI with live-save — Paper, Fabric, and Pumpkin backends point directly at Velocity's `http_api.listen` URL without needing Gate.
+- Enable `[http_api]` (`enabled = true`, configure `token` / `token_file`, optionally `write_enabled = true` + distinct `write_token`) to expose the full Gate-compatible HTTP/SSE API (`GET /v1/events`, `/v1/*`) and embedded StonyPermsWeb UI with live-save — Paper / Folia, Fabric / Quilt, and Pumpkin backends point directly at Velocity's `http_api.listen` URL without needing Gate.
 - Set `mode = "bridge"` and configure `[bridge]` if you instead want Velocity to connect as a client to an upstream Gate or Velocity hub.
 
 ## 4. Upgrading from StonyPermsBridge
@@ -240,14 +246,14 @@ If `/stonyperms status` shows a last error, check in this order:
 2. Does the token match (environment variable first)?
 3. Is `server-name` the same backend name StonyPerms uses?
 4. Is the backend clock sane? Expiry and TTL use wall-clock time.
-5. For Paper, is the node declared by a plugin or present literally in the
+5. For Paper / Folia, is the node declared by a plugin or present literally in the
    snapshot?
 
 ## 7. Ports and network
 
 | From | To | Port | Notes |
 | --- | --- | --- | --- |
-| Paper/Fabric host | Gate host | 8737/tcp | loopback or tailnet/WireGuard |
+| Paper / Folia / Fabric / Quilt host | Gate host | 8737/tcp | loopback or tailnet/WireGuard |
 | Backend | Gate | 25565/tcp | existing player traffic |
 
 Do not open 8737 to the internet. If you must cross an untrusted network, set

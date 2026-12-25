@@ -21,6 +21,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -38,7 +39,6 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,12 +78,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     private final PermissionResolver resolver = new PermissionResolver();
     private final PaperPermissionApplier applier = new PaperPermissionApplier(this);
     private final Set<UUID> refreshing = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> bypassedOps = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Set<String>> managedKeys = new ConcurrentHashMap<>();
-    private final Map<UUID, BukkitTask> reapplyTasks = new ConcurrentHashMap<>();
+    private final Map<UUID, ScheduledTask> reapplyTasks = new ConcurrentHashMap<>();
     private final Map<UUID, Snapshot> appliedSnapshots = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, String>> cachedPlayerContexts = new ConcurrentHashMap<>();
     private final AtomicLong lastFailureLogAt = new AtomicLong();
 
     private ExecutorService io;
+    private PaperScheduler scheduler;
     private PaperConfig paperConfig;
     private StonyPermsBackend backend;
     private LocalStonyPermsBackend localBackend;
@@ -95,8 +98,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     private PaperPermissionUniverse universe;
     private Runnable placeholderCleanup = () -> {};
     private Runnable vaultCleanup = () -> {};
-    private int refreshTaskId = -1;
-    private BukkitTask catalogTask;
+    private ScheduledTask refreshTask;
+    private ScheduledTask catalogTask;
+    private volatile Map<String, String> worldDimensions = Map.of();
+    private volatile List<String> worldNames = List.of();
     private volatile String lastError = "";
 
     public static Optional<StonyPermsAPI> getApi() {
@@ -110,6 +115,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     @Override
     public void onEnable() {
         migrateLegacyDataFolder(getDataFolder().toPath(), getLogger());
+        scheduler = new PaperScheduler(this);
         io = Executors.newFixedThreadPool(4, runnable -> {
             Thread thread = new Thread(runnable, "stonyperms-java");
             thread.setDaemon(true);
@@ -146,15 +152,24 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         unregisterStandaloneCommand();
         runCleanups();
         getServer().getServicesManager().unregisterAll(this);
-        for (BukkitTask task : reapplyTasks.values()) {
-            task.cancel();
+        for (ScheduledTask task : reapplyTasks.values()) {
+            cancelScheduled(task);
         }
         reapplyTasks.clear();
+        if (scheduler != null) {
+            scheduler.cancelAll();
+        }
         managedKeys.clear();
         appliedSnapshots.clear();
+        cachedPlayerContexts.clear();
+        bypassedOps.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            applier.clear(player);
-            clearPlayerDisplay(player);
+            try {
+                applier.clear(player);
+                clearPlayerDisplay(player);
+            } catch (RuntimeException ignored) {
+                // On Folia, players may belong to another region or already be disconnecting during shutdown.
+            }
         }
         localBackend = null;
         if (backend != null) {
@@ -269,16 +284,20 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         unregisterStandaloneCommand();
         runCleanups();
         getServer().getServicesManager().unregisterAll(this);
-        for (BukkitTask task : reapplyTasks.values()) {
-            task.cancel();
+        for (ScheduledTask task : reapplyTasks.values()) {
+            cancelScheduled(task);
         }
         reapplyTasks.clear();
         managedKeys.clear();
         appliedSnapshots.clear();
+        bypassedOps.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            applier.clear(player);
-            clearPlayerDisplay(player);
+            runForPlayer(player, () -> {
+                applier.clear(player);
+                clearPlayerDisplay(player);
+            });
         }
+        cachedPlayerContexts.clear();
         localBackend = null;
         if (backend != null) {
             try {
@@ -313,12 +332,12 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         if (newConfig.integrationsPlaceholderApi()
                 && getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             placeholderCleanup = PlaceholderApiRegistrar.register(
-                    this, newApi, this::contexts, defaultContexts());
+                    this, newApi, this::safePlayerContexts, defaultContexts());
         }
         if (newConfig.integrationsVault()
                 && getServer().getPluginManager().isPluginEnabled("Vault")) {
             vaultCleanup = VaultRegistrar.register(
-                    this, newApi, this::contexts, this::worldContexts);
+                    this, newApi, this::safePlayerContexts, this::worldContexts, this::cachedOnlineWorld);
         }
 
         if (newConfig.isRemotePlainHttp()) {
@@ -328,7 +347,11 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         if (newConfig.isStandalone()) {
             registerStandaloneCommand();
             for (Player player : Bukkit.getOnlinePlayers()) {
-                refreshSyncStandalone(player, true);
+                runForPlayer(player, () -> {
+                    if (isEnabled() && player.isOnline()) {
+                        refreshSyncStandalone(player, true);
+                    }
+                });
             }
         } else if (newConfig.sseEnabled()) {
             StonyPermsEventStream stream = new StonyPermsEventStream(
@@ -417,32 +440,29 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
         String type = event.type();
         if ("user_updated".equals(type) || "user_deleted".equals(type)) {
-            getServer().getScheduler().runTask(this, () -> {
+            runGlobal(() -> {
                 if (!isEnabled()) {
                     return;
                 }
-                Player target = null;
-                if (!event.uuid().isEmpty()) {
-                    try {
-                        target = Bukkit.getPlayer(UUID.fromString(event.uuid()));
-                    } catch (IllegalArgumentException ignored) {
+                Player target = findPlayerForChangeEvent(event);
+                if (target == null) {
+                    return;
+                }
+                runForPlayer(target, () -> {
+                    if (!isEnabled() || !target.isOnline()) {
+                        return;
                     }
-                }
-                if (target == null && !event.username().isEmpty()) {
-                    target = Bukkit.getPlayerExact(event.username());
-                }
-                if (target != null && target.isOnline()) {
                     if ("user_deleted".equals(type) && service != null) {
                         service.cache().invalidate(target.getUniqueId());
                     }
                     refreshAsync(target);
-                }
+                });
             });
         } else if ("group_updated".equals(type)
                 || "group_deleted".equals(type)
                 || "reload".equals(type)
                 || "expiry_cleanup".equals(type)) {
-            getServer().getScheduler().runTask(this, () -> {
+            runGlobal(() -> {
                 if (isEnabled()) {
                     refreshAllOnline();
                 }
@@ -450,32 +470,101 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
     }
 
+    private static Player findPlayerForChangeEvent(ChangeEvent event) {
+        Player target = null;
+        if (!event.uuid().isEmpty()) {
+            try {
+                target = Bukkit.getPlayer(UUID.fromString(event.uuid()));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        if (target == null && !event.username().isEmpty()) {
+            target = Bukkit.getPlayerExact(event.username());
+        }
+        return target;
+    }
+
     private void startScheduler() {
+        PaperScheduler currentScheduler = scheduler;
+        if (currentScheduler == null) {
+            return;
+        }
+        currentScheduler.runGlobal(this::refreshWorldCache);
         long ticks = 20L * paperConfig.refreshSeconds();
-        refreshTaskId = getServer().getScheduler().runTaskTimer(
-                this, this::refreshAllOnline, ticks, ticks).getTaskId();
+        refreshTask = currentScheduler.runGlobalTimer(this::refreshAllOnline, ticks, ticks);
         if (!paperConfig.isStandalone() && backend instanceof StonyPermsClient) {
-            catalogTask = getServer().getScheduler().runTaskTimerAsynchronously(
-                    this, this::reportCatalog, 100L, 20L * 300L);
+            catalogTask = currentScheduler.runAsyncTimer(this::reportCatalog, 5L, 300L);
         }
     }
 
     private void stopScheduler() {
-        if (refreshTaskId != -1) {
-            getServer().getScheduler().cancelTask(refreshTaskId);
-            refreshTaskId = -1;
+        if (refreshTask != null) {
+            cancelScheduled(refreshTask);
+            refreshTask = null;
         }
         if (catalogTask != null) {
-            catalogTask.cancel();
+            cancelScheduled(catalogTask);
             catalogTask = null;
         }
     }
 
-    private void reportCatalog() {
-        if (!(backend instanceof StonyPermsClient client) || paperConfig == null) {
+    private void cancelScheduled(ScheduledTask task) {
+        if (task == null) {
             return;
         }
+        if (scheduler != null) {
+            scheduler.cancel(task);
+        } else {
+            task.cancel();
+        }
+    }
+
+    private void runGlobal(Runnable task) {
+        if (scheduler != null) {
+            scheduler.runGlobal(task);
+        } else {
+            task.run();
+        }
+    }
+
+    private void runForPlayer(Player player, Runnable task) {
+        if (scheduler != null) {
+            scheduler.runForPlayer(player, task);
+        } else {
+            task.run();
+        }
+    }
+
+    private void reportCatalog() {
+        if (!isEnabled() || paperConfig == null || !(backend instanceof StonyPermsClient)) {
+            return;
+        }
+        PaperScheduler currentScheduler = scheduler;
+        if (currentScheduler == null) {
+            CatalogSnapshot catalog = collectCatalog();
+            if (catalog != null) {
+                sendCatalog(catalog);
+            }
+            return;
+        }
+        currentScheduler.runGlobal(() -> {
+            if (!isEnabled()) {
+                return;
+            }
+            CatalogSnapshot catalog = collectCatalog();
+            if (catalog == null) {
+                return;
+            }
+            currentScheduler.runAsync(() -> sendCatalog(catalog));
+        });
+    }
+
+    private CatalogSnapshot collectCatalog() {
+        if (!(backend instanceof StonyPermsClient) || paperConfig == null) {
+            return null;
+        }
         try {
+            refreshWorldCache();
             TreeSet<String> permissions = new TreeSet<>();
             getServer().getPluginManager().getPermissions().forEach(permission -> {
                 if (permission != null && permission.getName() != null && !permission.getName().isBlank()) {
@@ -489,10 +578,24 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             } else {
                 contexts.put("server", List.of(serverName));
             }
-            contexts.put("world", Bukkit.getWorlds().stream().map(World::getName).sorted().toList());
+            contexts.put("world", worldNames);
             contexts.put("dimension-type", List.of("overworld", "the_nether", "the_end"));
             contexts.put("gamemode", List.of("survival", "creative", "adventure", "spectator"));
-            client.reportCatalog(serverName, permissions, contexts);
+            return new CatalogSnapshot(serverName, permissions, contexts);
+        } catch (Exception error) {
+            if (paperConfig.debug()) {
+                getLogger().log(Level.FINE, "Backend catalog push failed: " + error.getMessage(), error);
+            }
+            return null;
+        }
+    }
+
+    private void sendCatalog(CatalogSnapshot catalog) {
+        if (!isEnabled() || paperConfig == null || !(backend instanceof StonyPermsClient client)) {
+            return;
+        }
+        try {
+            client.reportCatalog(catalog.serverName(), catalog.permissions(), catalog.contexts());
         } catch (Exception error) {
             if (paperConfig.debug()) {
                 getLogger().log(Level.FINE, "Backend catalog push failed: " + error.getMessage(), error);
@@ -500,9 +603,31 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
     }
 
+    private void refreshWorldCache() {
+        Map<String, String> dimensions = new LinkedHashMap<>();
+        List<String> names = new ArrayList<>();
+        for (World world : Bukkit.getWorlds()) {
+            names.add(world.getName());
+            dimensions.put(world.getName(), dimensionType(world));
+        }
+        names.sort(String::compareTo);
+        worldNames = List.copyOf(names);
+        worldDimensions = Map.copyOf(dimensions);
+    }
+
+    private record CatalogSnapshot(
+            String serverName, TreeSet<String> permissions, Map<String, List<String>> contexts) {
+    }
+
     private void refreshAllOnline() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            refreshAsync(player);
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        for (Player player : players) {
+            runForPlayer(player, () -> {
+                if (!isEnabled() || !player.isOnline()) {
+                    return;
+                }
+                refreshAsync(player);
+            });
         }
     }
 
@@ -510,33 +635,27 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         if (!isEnabled()) {
             return;
         }
-        if (Bukkit.isPrimaryThread()) {
-            refreshAllOnline();
-        } else {
-            getServer().getScheduler().runTask(this, this::refreshAllOnline);
-        }
+        runGlobal(this::refreshAllOnline);
     }
 
     private void refreshByUuid(UUID uuid) {
         if (uuid == null || !isEnabled()) {
             return;
         }
-        if (Bukkit.isPrimaryThread()) {
-            Player online = Bukkit.getPlayer(uuid);
-            if (online != null && online.isOnline()) {
-                refreshAsync(online);
+        runGlobal(() -> {
+            if (!isEnabled()) {
+                return;
             }
-        } else {
-            getServer().getScheduler().runTask(this, () -> {
-                if (!isEnabled()) {
-                    return;
-                }
-                Player online = Bukkit.getPlayer(uuid);
-                if (online != null && online.isOnline()) {
+            Player online = Bukkit.getPlayer(uuid);
+            if (online == null) {
+                return;
+            }
+            runForPlayer(online, () -> {
+                if (isEnabled() && online.isOnline()) {
                     refreshAsync(online);
                 }
             });
-        }
+        });
     }
 
     @EventHandler
@@ -552,12 +671,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
         cancelReapply(id);
         managedKeys.remove(id);
         appliedSnapshots.remove(id);
-        applier.clear(event.getPlayer());
-        clearPlayerDisplay(event.getPlayer());
+        cachedPlayerContexts.remove(id);
+        bypassedOps.remove(id);
+        applier.clear(player);
+        clearPlayerDisplay(player);
         refreshing.remove(id);
     }
 
@@ -568,13 +690,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             return;
         }
         Player player = event.getPlayer();
-        if (player.isOp() && !config.applyToOps()) {
+        UUID id = player.getUniqueId();
+        if (!config.applyToOps() && bypassedOps.contains(id)) {
             return;
         }
-        Snapshot snap = appliedSnapshots.get(player.getUniqueId());
+        Snapshot snap = appliedSnapshots.get(id);
         UserInfo user = snap != null ? snap.user() : null;
+        String playerName = player.getName();
         event.renderer((source, sourceDisplayName, message, viewer) ->
-                renderChatMessage(config.chatFormat(), user, source.getName(), message));
+                renderChatMessage(config.chatFormat(), user, playerName, message));
     }
 
     @EventHandler
@@ -624,14 +748,19 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             } finally {
                 refreshing.remove(id);
             }
-            getServer().getScheduler().runTask(this, () -> {
+            runGlobal(() -> {
                 if (!isEnabled()) {
                     return;
                 }
                 Player online = Bukkit.getPlayer(id);
-                if (online != null && online.isOnline()) {
-                    applyPlayer(online);
+                if (online == null) {
+                    return;
                 }
+                runForPlayer(online, () -> {
+                    if (isEnabled() && online.isOnline()) {
+                        applyPlayer(online);
+                    }
+                });
             });
         });
     }
@@ -639,12 +768,14 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     private void applyPlayer(Player player) {
         UUID id = player.getUniqueId();
         if (player.isOp() && !paperConfig.applyToOps()) {
+            bypassedOps.add(id);
             cancelReapply(id);
             appliedSnapshots.remove(id);
             applier.clear(player);
             clearPlayerDisplay(player);
             return;
         }
+        bypassedOps.remove(id);
         Map<String, String> contexts = contexts(player);
         SnapshotCache.Key key = new SnapshotCache.Key(id, Contexts.key(contexts));
         SnapshotCache.Lookup lookup = service.lookup(id, contexts);
@@ -759,23 +890,31 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 paperConfig.useStaleOnError(),
                 5 * 60 * 1000L);
         long ticks = Math.max(1L, Math.min(delayMillis, 5 * 60 * 1000L) / 50L);
-        BukkitTask task = getServer().getScheduler().runTaskLater(this, () -> {
+        PaperScheduler currentScheduler = scheduler;
+        ScheduledTask task = null;
+        if (currentScheduler != null) {
+            task = currentScheduler.runForPlayerLater(player, () -> {
+                reapplyTasks.remove(id);
+                if (!isEnabled() || !player.isOnline()) {
+                    return;
+                }
+                applyPlayer(player);
+            }, ticks);
+        } else {
             reapplyTasks.remove(id);
-            if (!isEnabled()) {
-                return;
+            if (isEnabled() && player.isOnline()) {
+                applyPlayer(player);
             }
-            Player online = Bukkit.getPlayer(id);
-            if (online != null && online.isOnline()) {
-                applyPlayer(online);
-            }
-        }, ticks);
-        reapplyTasks.put(id, task);
+        }
+        if (task != null) {
+            reapplyTasks.put(id, task);
+        }
     }
 
     private void cancelReapply(UUID id) {
-        BukkitTask old = reapplyTasks.remove(id);
+        ScheduledTask old = reapplyTasks.remove(id);
         if (old != null) {
-            old.cancel();
+            cancelScheduled(old);
         }
     }
 
@@ -784,22 +923,54 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         if (!paperConfig.serverName().isEmpty()) {
             contexts.put("server", paperConfig.serverName());
         }
-        contexts.put("world", player.getWorld().getName());
-        contexts.put("dimension-type", dimensionType(player.getWorld()));
+        World world = player.getWorld();
+        contexts.put("world", world.getName());
+        contexts.put("dimension-type", dimensionType(world));
         contexts.put("gamemode", player.getGameMode().name().toLowerCase(Locale.ROOT));
-        return contexts;
+        Map<String, String> snapshot = Map.copyOf(contexts);
+        cachedPlayerContexts.put(player.getUniqueId(), snapshot);
+        return snapshot;
+    }
+
+    private Map<String, String> safePlayerContexts(Player player) {
+        if (player == null) {
+            return defaultContexts();
+        }
+        Map<String, String> cached = cachedPlayerContexts.get(player.getUniqueId());
+        if (cached != null) {
+            return cached;
+        }
+        return defaultContexts();
+    }
+
+    private Optional<String> cachedOnlineWorld(UUID uuid) {
+        if (uuid == null) {
+            return Optional.empty();
+        }
+        Map<String, String> cached = cachedPlayerContexts.get(uuid);
+        if (cached == null) {
+            return Optional.empty();
+        }
+        String world = cached.get("world");
+        return world == null || world.isBlank() ? Optional.empty() : Optional.of(world);
     }
 
     private Map<String, String> worldContexts(String worldName) {
         Map<String, String> contexts = new LinkedHashMap<>();
-        if (!paperConfig.serverName().isEmpty()) {
+        if (paperConfig != null && !paperConfig.serverName().isEmpty()) {
             contexts.put("server", paperConfig.serverName());
         }
         if (worldName != null && !worldName.isBlank()) {
             contexts.put("world", worldName);
-            World world = Bukkit.getWorld(worldName);
-            if (world != null) {
-                contexts.put("dimension-type", dimensionType(world));
+            String dimension = worldDimensions.get(worldName);
+            if (dimension == null && !PaperScheduler.isFolia()) {
+                World world = Bukkit.getWorld(worldName);
+                if (world != null) {
+                    dimension = dimensionType(world);
+                }
+            }
+            if (dimension != null) {
+                contexts.put("dimension-type", dimension);
             }
         }
         return contexts;
@@ -881,10 +1052,12 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             if (!(sender instanceof CommandSender cs)) {
                 return;
             }
-            if (Bukkit.isPrimaryThread() || !isEnabled()) {
+            if (!isEnabled() || scheduler == null) {
                 cs.sendMessage(message);
+            } else if (cs instanceof Player player) {
+                scheduler.runForPlayer(player, () -> player.sendMessage(message));
             } else {
-                getServer().getScheduler().runTask(StonyPermsPlugin.this, () -> cs.sendMessage(message));
+                scheduler.runGlobal(() -> cs.sendMessage(message));
             }
         }
 
@@ -913,7 +1086,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             if (player == null || !player.isOnline()) {
                 return Optional.empty();
             }
-            return Optional.of(new OnlinePlayerRef(player.getUniqueId(), player.getName(), contexts(player)));
+            return Optional.of(new OnlinePlayerRef(
+                    player.getUniqueId(), player.getName(), safePlayerContexts(player)));
         }
 
         @Override
@@ -939,6 +1113,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 StringBuilder sb = new StringBuilder();
                 sb.append("StonyPerms standalone\n");
                 sb.append("  mode: standalone\n");
+                sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
                 sb.append("  storage: ").append(mgr.storage().describeTarget()).append('\n');
                 sb.append("  revision: ").append(mgr.revision())
                         .append(" (users=").append(mgr.usersCount())
@@ -970,6 +1145,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             }
             StringBuilder sb = new StringBuilder();
             sb.append("StonyPerms Java\n");
+            sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
             sb.append("  api: ").append(paperConfig.apiUrl()).append('\n');
             sb.append("  server context: ")
                     .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append('\n');
@@ -999,10 +1175,12 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         @Override
         public Map<String, List<String>> collectExtraContexts() {
             Map<String, List<String>> out = new java.util.LinkedHashMap<>();
-            if (!paperConfig.serverName().isEmpty()) {
+            if (paperConfig != null && !paperConfig.serverName().isEmpty()) {
                 out.put("server", List.of(paperConfig.serverName()));
             }
-            List<String> worlds = Bukkit.getWorlds().stream().map(org.bukkit.World::getName).sorted().toList();
+            List<String> worlds = PaperScheduler.isFolia()
+                    ? worldNames
+                    : Bukkit.getWorlds().stream().map(org.bukkit.World::getName).sorted().toList();
             if (!worlds.isEmpty()) {
                 out.put("world", worlds);
             }
@@ -1018,10 +1196,12 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                     .append(Component.text(url, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
                             .clickEvent(ClickEvent.openUrl(url))
                             .hoverEvent(HoverEvent.showText(Component.text(hoverHint, NamedTextColor.YELLOW))));
-            if (Bukkit.isPrimaryThread() || !isEnabled()) {
+            if (!isEnabled() || scheduler == null) {
                 cs.sendMessage(comp);
+            } else if (cs instanceof Player player) {
+                scheduler.runForPlayer(player, () -> player.sendMessage(comp));
             } else {
-                getServer().getScheduler().runTask(StonyPermsPlugin.this, () -> cs.sendMessage(comp));
+                scheduler.runGlobal(() -> cs.sendMessage(comp));
             }
         }
     }

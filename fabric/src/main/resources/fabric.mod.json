@@ -3,7 +3,7 @@
   "id": "stonyperms",
   "version": "${version}",
   "name": "StonyPerms Java",
-  "description": "Applies StonyPerms permissions (Gate bridge or standalone) to Fabric via fabric-permissions-api.",
+  "description": "Applies StonyPerms permissions (Gate bridge or standalone) to Fabric & Quilt via fabric-permissions-api.",
   "authors": [
     "andreisugu"
   ],
@@ -15,7 +15,7 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.20.0",
+    "fabricloader": ">=0.18.4",
     "fabric-api": "*",
     "fabric-permissions-api-v0": ">=0.7.2",
     "minecraft": "~26.4",

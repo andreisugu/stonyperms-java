@@ -281,7 +281,7 @@ public final class StonyPermsNeoForgeMod {
             new NeoPermissionProviderCheck<>(
                     target -> hasAdminPermission(target) || hasWritePermission(target));
 
-    private static LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(String cmdLabel) {
+    static LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(String cmdLabel) {
         return Commands.literal(cmdLabel)
                 .requires(REQUIRE_ADMIN_OR_WRITE)
                 .then(Commands.literal("status")

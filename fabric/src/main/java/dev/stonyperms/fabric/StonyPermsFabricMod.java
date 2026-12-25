@@ -267,7 +267,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             PermissionPredicates.custom(
                     ctx -> hasAdminPermission(ctx) || hasWritePermission(ctx), true);
 
-    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(
+    static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(
             String cmdLabel) {
         return Commands.literal(cmdLabel)
                 .requires(REQUIRE_ADMIN_OR_WRITE)

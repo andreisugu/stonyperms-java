@@ -68,6 +68,59 @@ jobs:
         if: github.ref_type == 'tag'
         run: ./scripts/git-version.sh --tag "$GITHUB_REF_NAME"
 
+  sql-live:
+    name: Live PostgreSQL & MariaDB
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: stonyperms
+          POSTGRES_PASSWORD: sp_ci_password
+          POSTGRES_DB: stonyperms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: sp_ci_root_password
+          MARIADB_DATABASE: stonyperms
+          MARIADB_USER: stonyperms
+          MARIADB_PASSWORD: sp_ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Run live PostgreSQL 17 & MariaDB 11 storage tests
+        env:
+          STONYPERMS_TEST_POSTGRES_HOST: 127.0.0.1
+          STONYPERMS_TEST_POSTGRES_PORT: "5432"
+          STONYPERMS_TEST_POSTGRES_DB: stonyperms
+          STONYPERMS_TEST_POSTGRES_USER: stonyperms
+          STONYPERMS_TEST_POSTGRES_PASS: sp_ci_password
+          STONYPERMS_TEST_MYSQL_HOST: 127.0.0.1
+          STONYPERMS_TEST_MYSQL_PORT: "3306"
+          STONYPERMS_TEST_MYSQL_DB: stonyperms
+          STONYPERMS_TEST_MYSQL_USER: stonyperms
+          STONYPERMS_TEST_MYSQL_PASS: sp_ci_password
+        run: ./gradlew :core:test --tests 'dev.stonyperms.core.local.SqlLocalStorageTest.liveExternalSqlIfConfigured' --no-daemon
+
   # A rolling prerelease of every module jar, refreshed from every green `main` build.
   # `needs` is the whole gate: this job starts only once the jars have been built and the
   # version is in lockstep with the other two repositories, and it publishes the artifact
@@ -182,10 +235,16 @@ jobs:
                 --jq '.object.sha'
             fi
 
-            # Assert the move took effect rather than trusting the call: the tag naming this
-            # commit is the whole point of the step, and reading the ref back is what would
-            # have caught it staying on the first publish.
-            published_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+            # Assert the move took effect rather than trusting the call; retry briefly to tolerate
+            # GitHub API read-after-write replica lag on tag ref updates.
+            published_sha=""
+            for _ in 1 2 3 4 5; do
+              published_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+              if [[ "$published_sha" == "$GITHUB_SHA" ]]; then
+                break
+              fi
+              sleep 2
+            done
             if [[ "$published_sha" != "$GITHUB_SHA" ]]; then
               echo "::error::refs/tags/$TAG is at $published_sha, expected $GITHUB_SHA"
               exit 1

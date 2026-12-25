@@ -25,13 +25,18 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.util.TriState;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion;
 import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
@@ -523,6 +528,27 @@ public final class StonyPermsFabricMod implements ModInitializer {
         source.sendSuccess(() -> Component.literal(message), false);
     }
 
+    private static void sendClickableUrl(CommandSourceStack source, String prefix, String url, String hoverHint) {
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            Style linkStyle = Style.EMPTY
+                    .withColor(ChatFormatting.AQUA)
+                    .withUnderlined(true)
+                    .withClickEvent(new ClickEvent.OpenUrl(uri));
+            if (hoverHint != null && !hoverHint.isBlank()) {
+                linkStyle = linkStyle.withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverHint)));
+            }
+            MutableComponent msg = Component.empty();
+            if (prefix != null && !prefix.isEmpty()) {
+                msg.append(Component.literal(prefix + " "));
+            }
+            msg.append(Component.literal(url).setStyle(linkStyle));
+            source.sendSuccess(() -> msg, false);
+        } catch (RuntimeException ignored) {
+            send(source, (prefix == null || prefix.isEmpty()) ? url : prefix + " " + url);
+        }
+    }
+
     private static Throwable rootCause(Throwable error) {
         Throwable current = error;
         while (current.getCause() != null && current.getCause() != current) {
@@ -589,6 +615,18 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 send(stack, message);
             } else {
                 server.execute(() -> send(stack, message));
+            }
+        }
+
+        @Override
+        public void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
+            if (!(sender instanceof CommandSourceStack stack)) {
+                return;
+            }
+            if (server.isSameThread()) {
+                sendClickableUrl(stack, prefix, url, hoverHint);
+            } else {
+                server.execute(() -> sendClickableUrl(stack, prefix, url, hoverHint));
             }
         }
 

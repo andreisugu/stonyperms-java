@@ -277,6 +277,8 @@ write_mc_server_properties() {
 server-port=${port}
 server-ip=127.0.0.1
 online-mode=false
+white-list=false
+enforce-secure-profile=false
 level-type=minecraft\:flat
 generate-structures=false
 spawn-animals=false
@@ -392,6 +394,8 @@ EOF
         printf 'sp group vip permission set smoke.vip.* true\n'
         printf 'sp group vip permission set smoke.vip.denied false\n'
         printf 'sp group vip permission set smoke.paper.only true server=paper-smoke\n'
+        printf 'sp group vip permission set stonyperms.admin true\n'
+        printf 'sp group vip permission set stonyperms.write true\n'
         printf 'sp group vip prefix set 50 &6[VIP]_\n'
         printf 'sp group vip meta set rank gold\n'
         printf 'sp track donors create default vip\n'
@@ -399,16 +403,17 @@ EOF
     wait_for_api_contains "${HUB_URL}/v1/tracks" "$HUB_READ_TOKEN" '"donors"' 15 "Velocity /v1/tracks"
 
     log "Velocity: testing Idempotency-Key create, replay, and 409 conflict..."
+    SMOKE_EXPECTED_UUID=$(python3 -c 'import hashlib,uuid; d=bytearray(hashlib.md5(b"OfflinePlayer:SmokePlayer").digest()); d[6]=(d[6]&0x0f)|0x30; d[8]=(d[8]&0x3f)|0x80; print(uuid.UUID(bytes=bytes(d)))')
     idem_headers="$WORKDIR/idem.headers"
     user_body=$(curl -fsS -D "$idem_headers" -X POST \
         -H "Authorization: Bearer ${HUB_WRITE_TOKEN}" \
         -H "Content-Type: application/json" \
         -H "X-StonyPerms-Actor: smoke-suite" \
         -H "Idempotency-Key: smoke-create-user-1" \
-        -d '{"username":"SmokePlayer","primaryGroup":"default","createOffline":true}' \
+        -d "{\"uuid\":\"${SMOKE_EXPECTED_UUID}\",\"username\":\"SmokePlayer\",\"primaryGroup\":\"default\",\"createOffline\":true}" \
         "${HUB_URL}/v1/users")
     SMOKE_USER_UUID=$(python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("user",{}).get("uuid",""))' <<<"$user_body")
-    [[ -n "$SMOKE_USER_UUID" ]] || fail "Velocity POST /v1/users did not return UUID: $user_body"
+    [[ "$SMOKE_USER_UUID" == "$SMOKE_EXPECTED_UUID" ]] || fail "Velocity POST /v1/users UUID mismatch: got '$SMOKE_USER_UUID', expected '$SMOKE_EXPECTED_UUID' ($user_body)"
 
     replay_headers="$WORKDIR/replay.headers"
     curl -fsS -D "$replay_headers" -o /dev/null -X POST \
@@ -416,7 +421,7 @@ EOF
         -H "Content-Type: application/json" \
         -H "X-StonyPerms-Actor: smoke-suite" \
         -H "Idempotency-Key: smoke-create-user-1" \
-        -d '{"username":"SmokePlayer","primaryGroup":"default","createOffline":true}' \
+        -d "{\"uuid\":\"${SMOKE_EXPECTED_UUID}\",\"username\":\"SmokePlayer\",\"primaryGroup\":\"default\",\"createOffline\":true}" \
         "${HUB_URL}/v1/users"
     grep -iq 'X-Idempotency-Replayed: *true' "$replay_headers" ||
         fail "Velocity did not set X-Idempotency-Replayed: true on replay"
@@ -511,7 +516,8 @@ if [[ "$RUN_PAPER" == true ]]; then
     PAPER_DIR="$WORKDIR/paper"
     mkdir -p "$PAPER_DIR/plugins/StonyPerms"
     cp "$(find_module_jar paper)" "$PAPER_DIR/plugins/"
-    write_mc_server_properties "$PAPER_DIR" "$(free_port)"
+    PAPER_PORT=$(free_port)
+    write_mc_server_properties "$PAPER_DIR" "$PAPER_PORT"
 
     if [[ -n "$HUB_URL" ]]; then
         printf '%s\n' "$HUB_READ_TOKEN" >"$PAPER_DIR/plugins/StonyPerms/token"
@@ -568,6 +574,10 @@ EOF
         wait_for_log "$PAPER_DIR/server.log" 'group.*vip|vip.*smoke\.from\.paper' 15 "$PAPER_PID" "Paper search"
         printf 'stonyperms editor\n' >&4
         wait_for_log "$PAPER_DIR/server.log" '/editor\?session=' 15 "$PAPER_PID" "Paper editor URL"
+
+        # Real MC 26.4.1 headless player login, tablist/team prefix, formatted chat, & non-OP clickable /stonyperms editor
+        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-click-url ||
+            fail "Paper MC 26.4.1 headless player bot test failed"
     else
         wait_for_log "$PAPER_DIR/server.log" 'StonyPerms' 20 "$PAPER_PID" "Paper"
         printf 'sp group solo create 10\n' >&4
@@ -597,7 +607,8 @@ if [[ "$RUN_FABRIC" == true ]]; then
     FABRIC_DIR="$WORKDIR/fabric"
     mkdir -p "$FABRIC_DIR/mods" "$FABRIC_DIR/config"
     cp "$FABRIC_API_JAR" "$FABRIC_PERMS_JAR" "$(find_module_jar fabric)" "$FABRIC_DIR/mods/"
-    write_mc_server_properties "$FABRIC_DIR" "$(free_port)"
+    FABRIC_PORT=$(free_port)
+    write_mc_server_properties "$FABRIC_DIR" "$FABRIC_PORT"
 
     if [[ -n "$HUB_URL" ]]; then
         printf '%s\n' "$HUB_READ_TOKEN" >"$FABRIC_DIR/config/token"
@@ -658,6 +669,10 @@ EOF
         wait_for_log "$FABRIC_DIR/server.log" '/editor\?session=' 15 "$FABRIC_PID" "Fabric editor URL"
         printf 'stonyperms log 10\n' >&5
         wait_for_log "$FABRIC_DIR/server.log" 'smoke\.from\.paper|smoke\.from\.fabric' 15 "$FABRIC_PID" "Fabric audit log"
+
+        # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
+        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-click-url ||
+            fail "Fabric MC 26.4.1 headless player bot test failed"
     else
         wait_for_log "$FABRIC_DIR/server.log" 'lastError=none' 20 "$FABRIC_PID" "Fabric"
         printf 'sp group solo create 10\n' >&5
@@ -694,7 +709,8 @@ if [[ "$RUN_NEOFORGE" == true ]]; then
     cp "$NEO_BASE/run.sh" "$NEO_DIR/run.sh"
     printf '%s\n' "-Xms256M" "-Xmx1G" >"$NEO_DIR/user_jvm_args.txt"
     cp "$(find_module_jar neoforge)" "$NEO_DIR/mods/"
-    write_mc_server_properties "$NEO_DIR" "$(free_port)"
+    NEO_PORT=$(free_port)
+    write_mc_server_properties "$NEO_DIR" "$NEO_PORT"
 
     # Activate StonyPerms as NeoForge's PermissionAPI handler (MC 26.4.1 uses config/neoforge-synced.toml)
     cat >"$NEO_DIR/config/neoforge-synced.toml" <<'EOF'
@@ -763,6 +779,10 @@ EOF
         wait_for_log "$NEO_DIR/server.log" '/tree\?session=' 15 "$NEO_PID" "NeoForge tree URL"
         printf 'stonyperms log 15\n' >&6
         wait_for_log "$NEO_DIR/server.log" 'smoke\.from\.neoforge' 15 "$NEO_PID" "NeoForge audit log"
+
+        # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
+        python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-click-url ||
+            fail "NeoForge MC 26.4.1 headless player bot test failed"
     else
         wait_for_log "$NEO_DIR/server.log" 'lastError=none' 20 "$NEO_PID" "NeoForge"
         printf 'sp group solo create 10\n' >&6

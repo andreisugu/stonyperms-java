@@ -1,0 +1,521 @@
+package dev.stonyperms.velocity;
+
+import com.google.inject.Inject;
+import com.velocitypowered.api.command.CommandMeta;
+import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.DisconnectEvent;
+import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
+import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.server.RegisteredServer;
+import dev.stonyperms.api.DefaultStonyPermsAPI;
+import dev.stonyperms.api.StonyPermsAPI;
+import dev.stonyperms.core.ChangeEvent;
+import dev.stonyperms.core.Decision;
+import dev.stonyperms.core.PermissionResolver;
+import dev.stonyperms.core.PermissionService;
+import dev.stonyperms.core.SnapshotCache;
+import dev.stonyperms.core.StonyPermsBackend;
+import dev.stonyperms.core.StonyPermsClient;
+import dev.stonyperms.core.StonyPermsEventStream;
+import dev.stonyperms.core.cmd.CommandHandler;
+import dev.stonyperms.core.local.LocalStonyPermsBackend;
+import dev.stonyperms.core.server.StonyPermsHttpServer;
+import dev.stonyperms.core.server.WebAssetProvider;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * StonyPerms Velocity proxy plugin.
+ *
+ * <p>In {@code standalone} mode (default), Velocity runs the full StonyPerms engine,
+ * storage (JSON, SQLite, MySQL, MariaDB, PostgreSQL), and optionally hosts the full
+ * Gate-compatible HTTP/SSE API and embedded StonyPermsWeb UI so Paper, Fabric, and
+ * Pumpkin backends can bridge directly to Velocity without Gate.
+ *
+ * <p>In {@code bridge} mode, Velocity connects as an HTTP + SSE client to an upstream
+ * Gate or Velocity hub.
+ */
+@Plugin(
+        id = "stonyperms",
+        name = "StonyPerms",
+        version = BuildConstants.VERSION,
+        description = "StonyPerms permissions engine, Gate-compatible HTTP/SSE hub, and embedded StonyPermsWeb UI for Velocity.",
+        url = "https://github.com/andreisugu/stonyperms-java",
+        authors = {"andreisugu"}
+)
+public final class StonyPermsVelocityPlugin {
+
+    private static volatile StonyPermsAPI activeApi;
+
+    private final ProxyServer proxy;
+    private final Logger logger;
+    private final Path dataDirectory;
+    private final PermissionResolver resolver = new PermissionResolver();
+    private final Set<String> observedPermissions = ConcurrentHashMap.newKeySet();
+    private final AtomicLong lastFailureLogAt = new AtomicLong();
+
+    private ExecutorService io;
+    private ScheduledExecutorService scheduler;
+    private ScheduledFuture<?> refreshTask;
+    private volatile VelocityConfig config;
+    private volatile StonyPermsBackend backend;
+    private volatile LocalStonyPermsBackend localBackend;
+    private volatile PermissionService service;
+    private volatile DefaultStonyPermsAPI api;
+    private volatile StonyPermsEventStream eventStream;
+    private volatile StonyPermsHttpServer httpServer;
+    private volatile CommandHandler commandHandler;
+    private volatile String lastError = "";
+
+    @Inject
+    public StonyPermsVelocityPlugin(
+            ProxyServer proxy,
+            Logger logger,
+            @DataDirectory Path dataDirectory) {
+        this.proxy = proxy;
+        this.logger = logger;
+        this.dataDirectory = dataDirectory;
+    }
+
+    public static Optional<StonyPermsAPI> getApi() {
+        return Optional.ofNullable(activeApi);
+    }
+
+    public Optional<StonyPermsHttpServer> httpServer() {
+        return Optional.ofNullable(httpServer);
+    }
+
+    @Subscribe
+    public void onProxyInitialize(ProxyInitializeEvent event) {
+        this.io = Executors.newFixedThreadPool(4, runnable -> {
+            Thread t = new Thread(runnable, "stonyperms-velocity-io");
+            t.setDaemon(true);
+            return t;
+        });
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread t = new Thread(runnable, "stonyperms-velocity-sched");
+            t.setDaemon(true);
+            return t;
+        });
+
+        if (!reloadPlugin()) {
+            logger.error("StonyPerms Velocity failed to initialize; check config.toml");
+            return;
+        }
+
+        CommandMeta meta = proxy.getCommandManager()
+                .metaBuilder("stonyperms")
+                .aliases("sp")
+                .plugin(this)
+                .build();
+        proxy.getCommandManager().register(meta, new VelocityCommand(() -> this.commandHandler));
+    }
+
+    @Subscribe
+    public void onProxyShutdown(ProxyShutdownEvent event) {
+        activeApi = null;
+        stopRefreshTask();
+        stopHttpServer();
+        stopEventStream();
+        closeBackend();
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
+        if (io != null) {
+            io.shutdownNow();
+        }
+    }
+
+    @Subscribe
+    public void onPermissionsSetup(PermissionsSetupEvent event) {
+        VelocityConfig cfg = this.config;
+        if (cfg != null && !cfg.applyProxyPermissions()) {
+            return;
+        }
+        event.setProvider(new VelocityPermissionProvider(
+                event.getProvider(),
+                this::resolvePlayerPermission,
+                this::recordObservedPermission));
+    }
+
+    @Subscribe
+    public void onLogin(LoginEvent event) {
+        Player player = event.getPlayer();
+        if (player == null) {
+            return;
+        }
+        UUID id = player.getUniqueId();
+        String name = player.getUsername();
+        Map<String, String> contexts = contextsFor(player);
+        LocalStonyPermsBackend local = this.localBackend;
+        PermissionService svc = this.service;
+        if (svc == null) {
+            return;
+        }
+        try {
+            if (local != null) {
+                local.ensureOnlineUser(id, name, config != null ? config.effectiveDefaultActor() : "velocity");
+            }
+            svc.refresh(id, contexts);
+            lastError = "";
+        } catch (Exception error) {
+            recordFailure(error);
+        }
+    }
+
+    @Subscribe
+    public void onServerPostConnect(ServerPostConnectEvent event) {
+        Player player = event.getPlayer();
+        if (player == null) {
+            return;
+        }
+        refreshPlayerAsync(player);
+    }
+
+    @Subscribe
+    public void onDisconnect(DisconnectEvent event) {
+        Player player = event.getPlayer();
+        PermissionService svc = this.service;
+        if (player != null && svc != null) {
+            svc.cache().invalidate(player.getUniqueId());
+        }
+    }
+
+    synchronized boolean reloadPlugin() {
+        VelocityConfig newConfig;
+        try {
+            newConfig = VelocityConfig.loadOrCreate(dataDirectory, BuildConstants.VERSION);
+        } catch (VelocityConfig.ConfigException error) {
+            logger.error("Invalid StonyPerms Velocity config: {}", error.getMessage());
+            return false;
+        }
+
+        StonyPermsBackend newBackend;
+        LocalStonyPermsBackend newLocal = null;
+        StonyPermsHttpServer newHttp = null;
+
+        if (newConfig.isStandalone()) {
+            try {
+                newLocal = LocalStonyPermsBackend.create(newConfig.standalone(), this::handleChangeEvent);
+                newLocal.manager().setWebRuntimeHints(registeredServerNames(), collectKnownPermissions());
+            } catch (IOException error) {
+                logger.error("Failed to initialize StonyPerms standalone storage: {}", error.getMessage(), error);
+                return false;
+            }
+            if (newConfig.httpApiEnabled()) {
+                WebAssetProvider assets = WebAssetProvider.fromClassLoader(
+                        StonyPermsVelocityPlugin.class.getClassLoader(), "stonyperms-web");
+                newHttp = new StonyPermsHttpServer(newLocal.manager(), newConfig.httpServerConfig(), assets);
+            }
+            newBackend = newLocal;
+        } else {
+            newBackend = new StonyPermsClient(
+                    newConfig.bridgeUrl(),
+                    newConfig.bridgeToken(),
+                    newConfig.bridgeWriteToken(),
+                    Duration.ofMillis(newConfig.bridgeConnectTimeoutMs()),
+                    Duration.ofMillis(newConfig.bridgeRequestTimeoutMs()));
+        }
+
+        SnapshotCache cache = new SnapshotCache(newConfig.staleGraceSeconds() * 1000L);
+        PermissionService newService = new PermissionService(
+                newBackend, cache, resolver, newConfig.failClosed(), newConfig.useStaleOnError());
+        if (newLocal != null) {
+            LocalStonyPermsBackend capture = newLocal;
+            newService.setVerboseObserver((uuid, perm, dec) ->
+                    capture.recordResolvedCheck(uuid, perm, dec.value().name().toLowerCase(Locale.ROOT), dec.source()));
+        }
+
+        // Stop old runtime components before binding new HTTP port
+        stopRefreshTask();
+        stopHttpServer();
+        stopEventStream();
+        closeBackend();
+
+        if (newHttp != null) {
+            try {
+                newHttp.start();
+            } catch (IOException error) {
+                logger.error("Failed to start StonyPerms HTTP/SSE/Web server on {}: {}",
+                        newConfig.httpServerConfig().listen(), error.getMessage(), error);
+                newBackend.close();
+                return false;
+            }
+        }
+
+        this.config = newConfig;
+        this.backend = newBackend;
+        this.localBackend = newLocal;
+        this.service = newService;
+        this.httpServer = newHttp;
+        this.lastError = "";
+
+        boolean writeEnabled = newConfig.isStandalone() || newConfig.bridgeWriteEnabled();
+        DefaultStonyPermsAPI newApi = new DefaultStonyPermsAPI(
+                newService,
+                newBackend,
+                io,
+                writeEnabled,
+                newConfig.effectiveDefaultActor(),
+                this::refreshPlayerByUuid,
+                this::refreshAllOnline);
+        this.api = newApi;
+        activeApi = newApi;
+        this.commandHandler = new CommandHandler(newApi, new VelocityCommandPlatform(proxy, this));
+
+        if (!newConfig.isStandalone() && newConfig.bridgeSseEnabled()) {
+            StonyPermsEventStream stream = new StonyPermsEventStream(
+                    newConfig.bridgeUrl(),
+                    newConfig.bridgeToken(),
+                    Duration.ofMillis(newConfig.bridgeConnectTimeoutMs()),
+                    newConfig.bridgeSseReconnectMinMs(),
+                    newConfig.bridgeSseReconnectMaxMs(),
+                    this::handleChangeEvent);
+            this.eventStream = stream;
+            stream.start();
+        }
+
+        if (!newConfig.isStandalone() && scheduler != null) {
+            this.refreshTask = scheduler.scheduleWithFixedDelay(
+                    this::refreshAllOnline,
+                    newConfig.refreshSeconds(),
+                    newConfig.refreshSeconds(),
+                    TimeUnit.SECONDS);
+        }
+
+        refreshAllOnline();
+
+        if (newConfig.isStandalone()) {
+            String storageDesc = newLocal.manager().storage().describeTarget();
+            if (newHttp != null) {
+                logger.info("StonyPerms Velocity standalone hub enabled (storage={}, http={}, tls={}, write={}, sse={})",
+                        storageDesc,
+                        newHttp.publicBaseUrl(),
+                        newConfig.httpServerConfig().tlsEnabled(),
+                        newConfig.httpServerConfig().writeEnabled(),
+                        newConfig.httpServerConfig().sseEnabled());
+            } else {
+                logger.info("StonyPerms Velocity standalone enabled (storage={}, http=disabled)", storageDesc);
+            }
+        } else {
+            logger.info("StonyPerms Velocity bridge enabled for {} (write={}, sse={})",
+                    newConfig.bridgeUrl(), newConfig.bridgeWriteEnabled(), newConfig.bridgeSseEnabled());
+        }
+        return true;
+    }
+
+    private Decision resolvePlayerPermission(Player player, String permission) {
+        PermissionService svc = this.service;
+        if (svc == null || player == null) {
+            return null;
+        }
+        Map<String, String> contexts = contextsFor(player);
+        LocalStonyPermsBackend local = this.localBackend;
+        if (local != null) {
+            // Standalone: keep cache warm for the current server context without network I/O.
+            if (!svc.lookup(player.getUniqueId(), contexts).present()) {
+                try {
+                    svc.refresh(player.getUniqueId(), contexts);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return svc.resolve(player.getUniqueId(), contexts, permission);
+    }
+
+    Map<String, String> contextsFor(Player player) {
+        VelocityConfig cfg = this.config;
+        return VelocityPermissionProvider.contextsFor(player, cfg == null || cfg.applyServerContexts());
+    }
+
+    void refreshAllOnline() {
+        if (proxy == null || service == null) {
+            return;
+        }
+        LocalStonyPermsBackend local = this.localBackend;
+        if (local != null) {
+            local.manager().setWebRuntimeHints(registeredServerNames(), collectKnownPermissions());
+        }
+        for (Player player : proxy.getAllPlayers()) {
+            refreshPlayerAsync(player);
+        }
+    }
+
+    void refreshPlayerByUuid(UUID uuid) {
+        if (uuid == null || proxy == null) {
+            return;
+        }
+        proxy.getPlayer(uuid).ifPresent(this::refreshPlayerAsync);
+    }
+
+    private void refreshPlayerAsync(Player player) {
+        if (player == null || io == null || service == null) {
+            return;
+        }
+        UUID id = player.getUniqueId();
+        Map<String, String> contexts = contextsFor(player);
+        PermissionService svc = this.service;
+        io.submit(() -> {
+            try {
+                svc.refresh(id, contexts);
+                lastError = "";
+            } catch (Exception error) {
+                recordFailure(error);
+            }
+        });
+    }
+
+    private void handleChangeEvent(ChangeEvent event) {
+        PermissionService svc = this.service;
+        if (event == null || svc == null) {
+            return;
+        }
+        if ("user_updated".equals(event.type()) || "user_deleted".equals(event.type())) {
+            if (!event.uuid().isEmpty()) {
+                try {
+                    UUID id = UUID.fromString(event.uuid());
+                    svc.cache().invalidate(id);
+                    refreshPlayerByUuid(id);
+                    return;
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        svc.cache().clear();
+        refreshAllOnline();
+    }
+
+    void recordObservedPermission(String permission) {
+        if (permission == null) {
+            return;
+        }
+        String clean = permission.trim();
+        if (clean.isEmpty() || clean.length() > 256 || observedPermissions.size() >= 20_000) {
+            return;
+        }
+        observedPermissions.add(clean);
+    }
+
+    List<String> collectKnownPermissions() {
+        TreeSet<String> perms = new TreeSet<>(observedPermissions);
+        perms.add("velocity.command.server");
+        perms.add("velocity.command.glist");
+        perms.add("velocity.command.send");
+        perms.add("velocity.command.plugins");
+        perms.add("velocity.command.reload");
+        perms.add("velocity.command.shutdown");
+        return List.copyOf(perms);
+    }
+
+    private List<String> registeredServerNames() {
+        if (proxy == null) {
+            return List.of();
+        }
+        return proxy.getAllServers().stream()
+                .map(RegisteredServer::getServerInfo)
+                .map(info -> info.getName())
+                .filter(name -> name != null && !name.isBlank())
+                .sorted()
+                .toList();
+    }
+
+    String statusSummary() {
+        VelocityConfig cfg = this.config;
+        if (cfg == null) {
+            return "not initialized";
+        }
+        if (cfg.isStandalone()) {
+            LocalStonyPermsBackend local = this.localBackend;
+            StonyPermsHttpServer srv = this.httpServer;
+            String storage = local != null ? local.manager().storage().describeTarget() : "unknown";
+            String rev = local != null ? "rev=" + local.manager().revision() : "";
+            String http = srv != null
+                    ? "http=" + srv.publicBaseUrl() + " (write=" + cfg.httpServerConfig().writeEnabled()
+                            + ", sse=" + cfg.httpServerConfig().sseEnabled() + ")"
+                    : "http=disabled";
+            return "mode=standalone, storage=" + storage + ", " + rev + ", " + http
+                    + ", online=" + (proxy != null ? proxy.getPlayerCount() : 0);
+        }
+        StonyPermsEventStream stream = this.eventStream;
+        String sse = stream == null ? "disabled" : (stream.connected() ? "connected" : "disconnected");
+        return "mode=bridge, api=" + cfg.bridgeUrl() + ", sse=" + sse
+                + ", write=" + cfg.bridgeWriteEnabled()
+                + (lastError.isEmpty() ? "" : ", lastError=" + lastError);
+    }
+
+    private void recordFailure(Exception error) {
+        lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
+        long now = System.currentTimeMillis();
+        long prev = lastFailureLogAt.get();
+        VelocityConfig cfg = this.config;
+        if ((cfg != null && cfg.debug()) || (now - prev >= 30_000L && lastFailureLogAt.compareAndSet(prev, now))) {
+            logger.warn("StonyPerms Velocity sync error: {}", lastError);
+        }
+    }
+
+    private void stopRefreshTask() {
+        ScheduledFuture<?> task = this.refreshTask;
+        this.refreshTask = null;
+        if (task != null) {
+            task.cancel(false);
+        }
+    }
+
+    private void stopHttpServer() {
+        StonyPermsHttpServer srv = this.httpServer;
+        this.httpServer = null;
+        if (srv != null) {
+            try {
+                srv.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void stopEventStream() {
+        StonyPermsEventStream stream = this.eventStream;
+        this.eventStream = null;
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void closeBackend() {
+        this.localBackend = null;
+        StonyPermsBackend b = this.backend;
+        this.backend = null;
+        if (b != null) {
+            try {
+                b.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+}

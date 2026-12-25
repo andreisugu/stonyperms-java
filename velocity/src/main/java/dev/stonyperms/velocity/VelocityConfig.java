@@ -1,0 +1,479 @@
+package dev.stonyperms.velocity;
+
+import com.moandjiezana.toml.Toml;
+import dev.stonyperms.core.local.DatabaseConfig;
+import dev.stonyperms.core.local.StandaloneConfig;
+import dev.stonyperms.core.server.HttpServerConfig;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Loads and validates {@code config.toml} for the StonyPerms Velocity plugin.
+ * Supports standalone hub mode (with optional embedded HTTP/SSE/Web UI server)
+ * and bridge client mode.
+ */
+public final class VelocityConfig {
+
+    public static final class ConfigException extends Exception {
+        public ConfigException(String message) {
+            super(message);
+        }
+
+        public ConfigException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    private final String mode;
+    private final boolean applyProxyPermissions;
+    private final boolean applyServerContexts;
+    private final int refreshSeconds;
+    private final int staleGraceSeconds;
+    private final boolean failClosed;
+    private final boolean useStaleOnError;
+    private final String defaultActor;
+    private final boolean debug;
+
+    private final StandaloneConfig standalone;
+    private final boolean httpApiEnabled;
+    private final HttpServerConfig httpServerConfig;
+
+    private final URI bridgeUrl;
+    private final String bridgeToken;
+    private final String bridgeWriteToken;
+    private final boolean bridgeWriteEnabled;
+    private final int bridgeConnectTimeoutMs;
+    private final int bridgeRequestTimeoutMs;
+    private final boolean bridgeSseEnabled;
+    private final long bridgeSseReconnectMinMs;
+    private final long bridgeSseReconnectMaxMs;
+
+    private VelocityConfig(
+            String mode,
+            boolean applyProxyPermissions,
+            boolean applyServerContexts,
+            int refreshSeconds,
+            int staleGraceSeconds,
+            boolean failClosed,
+            boolean useStaleOnError,
+            String defaultActor,
+            boolean debug,
+            StandaloneConfig standalone,
+            boolean httpApiEnabled,
+            HttpServerConfig httpServerConfig,
+            URI bridgeUrl,
+            String bridgeToken,
+            String bridgeWriteToken,
+            boolean bridgeWriteEnabled,
+            int bridgeConnectTimeoutMs,
+            int bridgeRequestTimeoutMs,
+            boolean bridgeSseEnabled,
+            long bridgeSseReconnectMinMs,
+            long bridgeSseReconnectMaxMs) {
+        this.mode = mode;
+        this.applyProxyPermissions = applyProxyPermissions;
+        this.applyServerContexts = applyServerContexts;
+        this.refreshSeconds = refreshSeconds;
+        this.staleGraceSeconds = staleGraceSeconds;
+        this.failClosed = failClosed;
+        this.useStaleOnError = useStaleOnError;
+        this.defaultActor = defaultActor;
+        this.debug = debug;
+        this.standalone = standalone;
+        this.httpApiEnabled = httpApiEnabled;
+        this.httpServerConfig = httpServerConfig;
+        this.bridgeUrl = bridgeUrl;
+        this.bridgeToken = bridgeToken;
+        this.bridgeWriteToken = bridgeWriteToken;
+        this.bridgeWriteEnabled = bridgeWriteEnabled;
+        this.bridgeConnectTimeoutMs = bridgeConnectTimeoutMs;
+        this.bridgeRequestTimeoutMs = bridgeRequestTimeoutMs;
+        this.bridgeSseEnabled = bridgeSseEnabled;
+        this.bridgeSseReconnectMinMs = bridgeSseReconnectMinMs;
+        this.bridgeSseReconnectMaxMs = bridgeSseReconnectMaxMs;
+    }
+
+    public static VelocityConfig loadOrCreate(Path dataDir, String pluginVersion) throws ConfigException {
+        try {
+            Files.createDirectories(dataDir);
+            Path configFile = dataDir.resolve("config.toml");
+            if (Files.notExists(configFile)) {
+                try (InputStream in = VelocityConfig.class.getClassLoader().getResourceAsStream("config.toml")) {
+                    if (in == null) {
+                        throw new ConfigException("Missing bundled default config.toml resource");
+                    }
+                    Files.copy(in, configFile);
+                }
+            }
+            return parse(Files.readString(configFile, StandardCharsets.UTF_8), dataDir, pluginVersion);
+        } catch (ConfigException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new ConfigException("Failed reading config.toml: " + e.getMessage(), e);
+        }
+    }
+
+    public static VelocityConfig parse(String tomlText, Path dataDir, String pluginVersion) throws ConfigException {
+        Toml root;
+        try {
+            root = new Toml().read(tomlText == null ? "" : tomlText);
+        } catch (RuntimeException error) {
+            throw new ConfigException("Invalid TOML syntax in config.toml: " + error.getMessage(), error);
+        }
+
+        String rawMode = str(root, "mode", "standalone").trim().toLowerCase(Locale.ROOT);
+        if (!"standalone".equals(rawMode) && !"bridge".equals(rawMode)) {
+            throw new ConfigException("mode must be 'standalone' or 'bridge', got: " + rawMode);
+        }
+        boolean applyProxyPermissions = bool(root, "apply_proxy_permissions", true);
+        boolean applyServerContexts = bool(root, "apply_server_contexts", true);
+        int refreshSeconds = Math.max(5, integer(root, "refresh_seconds", 30));
+        int staleGraceSeconds = Math.max(0, integer(root, "stale_grace_seconds", 300));
+        boolean failClosed = bool(root, "fail_closed", true);
+        boolean useStaleOnError = bool(root, "use_stale_on_error", true);
+        String defaultActor = str(root, "default_actor", "").trim();
+        boolean debug = bool(root, "debug", false);
+
+        if ("standalone".equals(rawMode)) {
+            Toml st = table(root, "standalone");
+            Toml db = table(st, "database");
+            Toml stack = table(st, "stack");
+
+            String storageType = str(st, "storage_type", "json");
+            Path storageDir = resolvePath(dataDir, str(st, "storage_dir", "data"));
+            String dbFileRaw = str(db, "file", "").trim();
+            String dbFile = dbFileRaw.isEmpty() ? "" : resolvePath(dataDir, dbFileRaw).toString();
+            String dbPassFileRaw = str(db, "password_file", "").trim();
+            String dbPassFile = dbPassFileRaw.isEmpty() ? "" : resolvePath(dataDir, dbPassFileRaw).toString();
+
+            DatabaseConfig databaseConfig;
+            try {
+                databaseConfig = new DatabaseConfig(
+                        dbFile,
+                        str(db, "host", "127.0.0.1"),
+                        integer(db, "port", 0),
+                        str(db, "database", "stonyperms"),
+                        str(db, "username", "stonyperms"),
+                        str(db, "password", ""),
+                        dbPassFile,
+                        str(db, "table_prefix", DatabaseConfig.DEFAULT_TABLE_PREFIX),
+                        str(db, "ssl_mode", "prefer"),
+                        integer(db, "max_pool_size", 10),
+                        integer(db, "min_idle", 5),
+                        longVal(db, "max_lifetime_seconds", 1800L),
+                        integer(db, "connect_timeout_seconds", 5));
+            } catch (IllegalArgumentException error) {
+                throw new ConfigException("Invalid [standalone.database] config: " + error.getMessage(), error);
+            }
+
+            StandaloneConfig.StackConfig stackConfig = new StandaloneConfig.StackConfig(
+                    bool(stack, "prefix_enabled", false),
+                    str(stack, "prefix_start_spacer", ""),
+                    str(stack, "prefix_mid_spacer", " "),
+                    str(stack, "prefix_end_spacer", ""),
+                    bool(stack, "suffix_enabled", false),
+                    str(stack, "suffix_start_spacer", ""),
+                    str(stack, "suffix_mid_spacer", " "),
+                    str(stack, "suffix_end_spacer", ""),
+                    bool(stack, "deduplicate", true));
+
+            StandaloneConfig standaloneConfig;
+            try {
+                standaloneConfig = new StandaloneConfig(
+                        storageType,
+                        storageDir,
+                        databaseConfig,
+                        str(st, "default_group", "default"),
+                        str(st, "primary_group_calculation", "stored"),
+                        stackConfig,
+                        bool(st, "audit_log", true),
+                        str(st, "web_base_url", StandaloneConfig.DEFAULT_WEB_URL),
+                        longVal(st, "expiry_cleanup_seconds", 60L));
+            } catch (IllegalArgumentException error) {
+                throw new ConfigException("Invalid [standalone] config: " + error.getMessage(), error);
+            }
+
+            Toml api = table(root, "http_api");
+            boolean httpEnabled = bool(api, "enabled", false);
+            HttpServerConfig httpCfg = null;
+            if (httpEnabled) {
+                httpCfg = parseHttpServerConfig(api, dataDir, standaloneConfig.defaultGroup(), pluginVersion);
+            }
+
+            return new VelocityConfig(
+                    "standalone",
+                    applyProxyPermissions,
+                    applyServerContexts,
+                    refreshSeconds,
+                    staleGraceSeconds,
+                    failClosed,
+                    useStaleOnError,
+                    defaultActor,
+                    debug,
+                    standaloneConfig,
+                    httpEnabled,
+                    httpCfg,
+                    null,
+                    "",
+                    "",
+                    true,
+                    1500,
+                    2500,
+                    false,
+                    1000L,
+                    30_000L);
+        }
+
+        // Bridge mode
+        Toml br = table(root, "bridge");
+        URI bridgeUri;
+        String rawUrl = str(br, "url", "http://127.0.0.1:8737").trim();
+        try {
+            bridgeUri = URI.create(rawUrl);
+        } catch (IllegalArgumentException error) {
+            throw new ConfigException("Invalid [bridge].url: " + rawUrl, error);
+        }
+        String scheme = bridgeUri.getScheme();
+        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) || bridgeUri.getHost() == null) {
+            throw new ConfigException("[bridge].url must be an absolute http(s) URL");
+        }
+        String readToken = resolveSingleToken("STONYPERMS_TOKEN", str(br, "token", ""),
+                resolveOptionalPath(dataDir, str(br, "token_file", "token")));
+        if (readToken.isEmpty()) {
+            throw new ConfigException("Bridge mode requires a read token via STONYPERMS_TOKEN, bridge.token, or bridge.token_file");
+        }
+        boolean writeEnabled = bool(br, "write_enabled", false);
+        String writeToken = "";
+        if (writeEnabled) {
+            writeToken = resolveSingleToken("STONYPERMS_WRITE_TOKEN", str(br, "write_token", ""),
+                    resolveOptionalPath(dataDir, str(br, "write_token_file", "")));
+            if (writeToken.isEmpty()) {
+                throw new ConfigException(
+                        "bridge.write_enabled is true but no write token was found via STONYPERMS_WRITE_TOKEN, bridge.write_token, or bridge.write_token_file");
+            }
+        }
+        int connectTimeoutMs = Math.max(250, integer(br, "connect_timeout_ms", 1500));
+        int requestTimeoutMs = Math.max(500, integer(br, "request_timeout_ms", 2500));
+        boolean sseEnabled = bool(br, "sse_enabled", true);
+        long sseMinMs = Math.max(250L, longVal(br, "sse_reconnect_min_ms", 1000L));
+        long sseMaxMs = Math.max(sseMinMs, longVal(br, "sse_reconnect_max_ms", 30_000L));
+
+        return new VelocityConfig(
+                "bridge",
+                applyProxyPermissions,
+                applyServerContexts,
+                refreshSeconds,
+                staleGraceSeconds,
+                failClosed,
+                useStaleOnError,
+                defaultActor,
+                debug,
+                null,
+                false,
+                null,
+                bridgeUri,
+                readToken,
+                writeToken,
+                writeEnabled,
+                connectTimeoutMs,
+                requestTimeoutMs,
+                sseEnabled,
+                sseMinMs,
+                sseMaxMs);
+    }
+
+    private static HttpServerConfig parseHttpServerConfig(
+            Toml api, Path dataDir, String defaultGroup, String pluginVersion) throws ConfigException {
+        try {
+            String listen = str(api, "listen", HttpServerConfig.DEFAULT_LISTEN);
+            boolean allowRemote = bool(api, "allow_remote", false);
+            Path readTokenFile = resolveOptionalPath(dataDir, str(api, "token_file", "api.token"));
+            List<String> readTokens = HttpServerConfig.loadTokens("STONYPERMS_API_TOKEN", str(api, "token", ""), readTokenFile);
+            boolean writeEnabled = bool(api, "write_enabled", false);
+            List<String> writeTokens = List.of();
+            if (writeEnabled) {
+                Path writeTokenFile = resolveOptionalPath(dataDir, str(api, "write_token_file", ""));
+                writeTokens = HttpServerConfig.loadTokens(
+                        "STONYPERMS_API_WRITE_TOKEN", str(api, "write_token", ""), writeTokenFile);
+            }
+            Path tlsCert = resolveOptionalPath(dataDir, str(api, "tls_cert", ""));
+            Path tlsKey = resolveOptionalPath(dataDir, str(api, "tls_key", ""));
+            return new HttpServerConfig(
+                    listen,
+                    allowRemote,
+                    readTokens,
+                    writeEnabled,
+                    writeTokens,
+                    tlsCert,
+                    tlsKey,
+                    integer(api, "snapshot_ttl_seconds", HttpServerConfig.DEFAULT_SNAPSHOT_TTL_SECONDS),
+                    defaultGroup,
+                    dbl(api, "rate_limit_per_sec", HttpServerConfig.DEFAULT_RATE_LIMIT_RPS),
+                    integer(api, "rate_limit_burst", HttpServerConfig.DEFAULT_RATE_LIMIT_BURST),
+                    dbl(api, "write_rate_limit_per_sec", HttpServerConfig.DEFAULT_WRITE_RATE_LIMIT_RPS),
+                    integer(api, "write_rate_limit_burst", HttpServerConfig.DEFAULT_WRITE_RATE_LIMIT_BURST),
+                    bool(api, "sse_enabled", true),
+                    integer(api, "sse_max_clients", HttpServerConfig.DEFAULT_SSE_MAX_CLIENTS),
+                    str(api, "editor_public_url", ""),
+                    pluginVersion);
+        } catch (IOException | IllegalArgumentException error) {
+            throw new ConfigException("Invalid [http_api] configuration: " + error.getMessage(), error);
+        }
+    }
+
+    private static String resolveSingleToken(String envVar, String inline, Path file) throws ConfigException {
+        try {
+            List<String> loaded = HttpServerConfig.loadTokens(envVar, inline, file);
+            return loaded.isEmpty() ? "" : loaded.getFirst();
+        } catch (IOException error) {
+            throw new ConfigException("Failed reading token file: " + error.getMessage(), error);
+        }
+    }
+
+    private static Path resolvePath(Path baseDir, String raw) {
+        Path p = Path.of(raw.trim());
+        return p.isAbsolute() ? p : baseDir.resolve(p).normalize();
+    }
+
+    private static Path resolveOptionalPath(Path baseDir, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return resolvePath(baseDir, raw);
+    }
+
+    private static Toml table(Toml parent, String key) {
+        if (parent == null) {
+            return new Toml();
+        }
+        Toml child = parent.getTable(key);
+        return child == null ? new Toml() : child;
+    }
+
+    private static String str(Toml t, String key, String def) {
+        if (t == null) return def;
+        String v = t.getString(key);
+        return v == null ? def : v;
+    }
+
+    private static boolean bool(Toml t, String key, boolean def) {
+        if (t == null) return def;
+        Boolean v = t.getBoolean(key);
+        return v == null ? def : v;
+    }
+
+    private static int integer(Toml t, String key, int def) {
+        if (t == null) return def;
+        Long v = t.getLong(key);
+        return v == null ? def : v.intValue();
+    }
+
+    private static long longVal(Toml t, String key, long def) {
+        if (t == null) return def;
+        Long v = t.getLong(key);
+        return v == null ? def : v;
+    }
+
+    private static double dbl(Toml t, String key, double def) {
+        if (t == null) return def;
+        Double v = t.getDouble(key);
+        if (v != null) return v;
+        Long lv = t.getLong(key);
+        return lv == null ? def : lv.doubleValue();
+    }
+
+    public boolean isStandalone() {
+        return "standalone".equals(mode);
+    }
+
+    public String mode() {
+        return mode;
+    }
+
+    public boolean applyProxyPermissions() {
+        return applyProxyPermissions;
+    }
+
+    public boolean applyServerContexts() {
+        return applyServerContexts;
+    }
+
+    public int refreshSeconds() {
+        return refreshSeconds;
+    }
+
+    public int staleGraceSeconds() {
+        return staleGraceSeconds;
+    }
+
+    public boolean failClosed() {
+        return failClosed;
+    }
+
+    public boolean useStaleOnError() {
+        return useStaleOnError;
+    }
+
+    public String effectiveDefaultActor() {
+        return defaultActor.isEmpty() ? "velocity" : defaultActor;
+    }
+
+    public boolean debug() {
+        return debug;
+    }
+
+    public StandaloneConfig standalone() {
+        return standalone;
+    }
+
+    public boolean httpApiEnabled() {
+        return httpApiEnabled;
+    }
+
+    public HttpServerConfig httpServerConfig() {
+        return httpServerConfig;
+    }
+
+    public URI bridgeUrl() {
+        return bridgeUrl;
+    }
+
+    public String bridgeToken() {
+        return bridgeToken;
+    }
+
+    public String bridgeWriteToken() {
+        return bridgeWriteToken;
+    }
+
+    public boolean bridgeWriteEnabled() {
+        return bridgeWriteEnabled;
+    }
+
+    public int bridgeConnectTimeoutMs() {
+        return bridgeConnectTimeoutMs;
+    }
+
+    public int bridgeRequestTimeoutMs() {
+        return bridgeRequestTimeoutMs;
+    }
+
+    public boolean bridgeSseEnabled() {
+        return bridgeSseEnabled;
+    }
+
+    public long bridgeSseReconnectMinMs() {
+        return bridgeSseReconnectMinMs;
+    }
+
+    public long bridgeSseReconnectMaxMs() {
+        return bridgeSseReconnectMaxMs;
+    }
+}

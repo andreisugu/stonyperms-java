@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "stonyperms-java"
 
-include("core", "paper", "fabric")
+include("core", "paper", "fabric", "velocity")

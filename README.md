@@ -5,14 +5,14 @@
   StonyPerms Java
 </h1>
 
-**Dual-mode permissions manager & Paper/Fabric adapter for Minecraft 26.4.1 — run synced with Gate via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
+**Dual-mode permissions manager, Velocity hub & Paper/Fabric adapter for Minecraft 26.4.1 — run synced with Gate or Velocity via HTTP + live SSE (`bridge`), or self-contained with JSON, SQLite, MariaDB/MySQL, and PostgreSQL (`standalone`).**
 
 <p>
   <a href="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml"><img src="https://github.com/andreisugu/stonyperms-java/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/andreisugu/stonyperms-java/releases"><img src="https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25" />
   <a href="https://stonyperms.192015145.xyz/"><img src="https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f" alt="StonyPermsWeb" /></a>
-  <img src="https://img.shields.io/badge/Platform-Paper_%26_Fabric_26.4.1-7c3aed?style=flat-square" alt="Paper & Fabric 26.4.1" />
+  <img src="https://img.shields.io/badge/Platform-Paper_%7C_Fabric_26.4.1_%7C_Velocity_4.4-7c3aed?style=flat-square" alt="Paper, Fabric 26.4.1 & Velocity 4.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square" alt="Apache 2.0" /></a>
   <a href="https://discord.gg/hMpK3QpXKn"><img src="https://img.shields.io/badge/Discord-Join_the_Suite-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
@@ -50,6 +50,7 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 
 ## ✨ Highlights
 
+- **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/stonyperms` and `/sp`, runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper, Fabric, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
 - **Paper (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
 - **Fabric (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
 - **Core (`core`):**
@@ -234,8 +235,10 @@ the 26.4.1 API on purpose (see [`docs/limitations.md`](docs/limitations.md#paper
 ```
 
 Outputs:
-- `paper/build/libs/stonyperms-java-paper-0.4.0.jar`
-- `fabric/build/libs/stonyperms-java-fabric-0.4.0.jar`
+- `paper/build/libs/stonyperms-java-paper-<version>.jar`
+- `fabric/build/libs/stonyperms-java-fabric-<version>.jar`
+- `velocity/build/libs/stonyperms-java-velocity-<version>.jar`
+- `core/build/libs/core-<version>.jar`
 
 ---
 

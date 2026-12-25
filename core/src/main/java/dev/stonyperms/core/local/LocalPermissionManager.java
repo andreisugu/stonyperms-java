@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +80,13 @@ public final class LocalPermissionManager implements AutoCloseable {
     private static final int MAX_EDITOR_TEXT_LEN = 128;
     private static final int MAX_EDITOR_PERM_LEN = 256;
     private static final long WEB_SESSION_TTL_MS = 2L * 3600L * 1000L;
+    private static final long APPLY_CODE_TTL_MS = 3600L * 1000L;
+    private static final int MAX_WEB_SESSIONS = 128;
+    private static final int MAX_APPLY_CODES = 128;
+    private static final int MAX_BACKEND_PERMISSIONS = 20_000;
+    private static final int MAX_BACKEND_CONTEXT_VALUES = 5_000;
+    private static final long MAX_BACKEND_CATALOG_AGE_SECONDS = 30L * 60L;
+    public static final String SHORT_APPLY_PREFIX = "sp_";
 
     private static final Pattern ENTITY_NAME_PATTERN = Pattern.compile("^[a-z0-9_+-]{1,64}$");
     private static final Pattern EDITOR_CTX_KEY_PATTERN = Pattern.compile("^[a-z0-9_-]{1,32}$");
@@ -126,7 +134,32 @@ public final class LocalPermissionManager implements AutoCloseable {
     private final StandaloneConfig config;
     private final LocalStorage storage;
     private final LocalPermissionEngine engine;
-    private final Consumer<ChangeEvent> eventListener;
+    private final CopyOnWriteArrayList<Consumer<ChangeEvent>> eventListeners = new CopyOnWriteArrayList<>();
+
+    private final Object webStateLock = new Object();
+    private volatile String webBaseUrlOverride;
+    private volatile boolean webLiveSave;
+    private volatile String webPluginVersion = "";
+    private List<String> webOnlineServers = List.of();
+    private List<String> webRuntimePermissions = List.of();
+    private final Map<String, SessionEntry<PortableWebCodec.EditorSessionData>> editorSessions = new LinkedHashMap<>();
+    private final Map<String, SessionEntry<PortableWebCodec.VerboseSessionData>> verboseSessions = new LinkedHashMap<>();
+    private final Map<String, SessionEntry<PortableWebCodec.TreeSessionData>> treeSessions = new LinkedHashMap<>();
+    private final Map<String, SessionEntry<PortableWebCodec.EditorSavePayload>> applyCodes = new LinkedHashMap<>();
+    private final Map<String, BackendCatalog> backendCatalogs = new LinkedHashMap<>();
+
+    public record BackendCatalog(
+            String server, List<String> permissions, Map<String, List<String>> contexts, long updatedAt) {
+    }
+
+    public record BackendCatalogSnapshot(List<String> permissions, Map<String, List<String>> contexts) {
+    }
+
+    public record EditorSaveResult(EditorApplyResult summary, String applyCode) {
+    }
+
+    private record SessionEntry<T>(long createdAtMs, long expiresAtMs, T data) {
+    }
 
     private final ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
     private final Map<UUID, UserRecord> users = new HashMap<>();
@@ -144,7 +177,9 @@ public final class LocalPermissionManager implements AutoCloseable {
         this.engine = new LocalPermissionEngine();
         this.engine.setPrimaryGroupCalculation(config.primaryGroupCalculation());
         this.engine.setStackConfig(config.stackConfig());
-        this.eventListener = eventListener == null ? ignored -> {} : eventListener;
+        if (eventListener != null) {
+            this.eventListeners.add(eventListener);
+        }
 
         reload("");
 
@@ -181,6 +216,140 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public String generation() {
         return generation;
+    }
+
+    public void addEventListener(Consumer<ChangeEvent> listener) {
+        if (listener != null) {
+            eventListeners.add(listener);
+        }
+    }
+
+    public void removeEventListener(Consumer<ChangeEvent> listener) {
+        if (listener != null) {
+            eventListeners.remove(listener);
+        }
+    }
+
+    public void setWebRuntimeConfig(String baseUrl, boolean liveSave, String pluginVersion) {
+        String cleanBase = baseUrl == null ? "" : baseUrl.trim();
+        while (cleanBase.endsWith("/")) {
+            cleanBase = cleanBase.substring(0, cleanBase.length() - 1);
+        }
+        this.webBaseUrlOverride = cleanBase.isEmpty() ? null : cleanBase;
+        this.webLiveSave = liveSave;
+        this.webPluginVersion = pluginVersion == null ? "" : pluginVersion.trim();
+    }
+
+    public String effectiveWebBaseUrl() {
+        String override = this.webBaseUrlOverride;
+        return (override != null && !override.isBlank()) ? override : config.webBaseUrl();
+    }
+
+    public boolean isWebLiveSave() {
+        return webLiveSave;
+    }
+
+    public void setWebRuntimeHints(List<String> servers, List<String> extraPermissions) {
+        synchronized (webStateLock) {
+            if (servers != null) {
+                this.webOnlineServers = List.copyOf(servers);
+            }
+            if (extraPermissions != null) {
+                this.webRuntimePermissions = List.copyOf(extraPermissions);
+            }
+        }
+    }
+
+    public int[] registerBackendCatalog(String server, List<String> permissions, Map<String, List<String>> contexts) {
+        String name = server == null ? "" : server.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty()) {
+            return new int[]{0, 0};
+        }
+        TreeSet<String> permSet = new TreeSet<>();
+        if (permissions != null) {
+            for (String raw : permissions) {
+                if (raw == null) {
+                    continue;
+                }
+                String perm = raw.trim();
+                if (perm.isEmpty() || perm.length() > MAX_EDITOR_PERM_LEN || hasControlChars(perm)) {
+                    continue;
+                }
+                permSet.add(perm);
+                if (permSet.size() >= MAX_BACKEND_PERMISSIONS) {
+                    break;
+                }
+            }
+        }
+        Map<String, List<String>> ctxOut = new LinkedHashMap<>();
+        if (contexts != null) {
+            for (Map.Entry<String, List<String>> entry : contexts.entrySet()) {
+                String key = entry.getKey() == null ? "" : entry.getKey().trim().toLowerCase(Locale.ROOT);
+                if (key.isEmpty() || key.length() > 64 || hasControlChars(key)) {
+                    continue;
+                }
+                TreeSet<String> vals = new TreeSet<>();
+                if (entry.getValue() != null) {
+                    for (String rawVal : entry.getValue()) {
+                        if (rawVal == null) {
+                            continue;
+                        }
+                        String v = rawVal.trim();
+                        if (v.isEmpty() || v.length() > MAX_EDITOR_TEXT_LEN || hasControlChars(v)) {
+                            continue;
+                        }
+                        vals.add(v);
+                        if (vals.size() >= MAX_BACKEND_CONTEXT_VALUES) {
+                            break;
+                        }
+                    }
+                }
+                if (!vals.isEmpty()) {
+                    ctxOut.put(key, List.copyOf(vals));
+                }
+            }
+        }
+        List<String> sortedPerms = List.copyOf(permSet);
+        synchronized (webStateLock) {
+            backendCatalogs.put(name, new BackendCatalog(name, sortedPerms, Map.copyOf(ctxOut), nowEpoch()));
+        }
+        return new int[]{sortedPerms.size(), ctxOut.size()};
+    }
+
+    public BackendCatalogSnapshot backendCatalogSnapshot() {
+        long cutoff = nowEpoch() - MAX_BACKEND_CATALOG_AGE_SECONDS;
+        TreeSet<String> permSet = new TreeSet<>();
+        Map<String, TreeSet<String>> ctxSets = new LinkedHashMap<>();
+        synchronized (webStateLock) {
+            backendCatalogs.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
+            for (BackendCatalog cat : backendCatalogs.values()) {
+                permSet.addAll(cat.permissions());
+                for (Map.Entry<String, List<String>> entry : cat.contexts().entrySet()) {
+                    ctxSets.computeIfAbsent(entry.getKey(), ignored -> new TreeSet<>()).addAll(entry.getValue());
+                }
+            }
+        }
+        Map<String, List<String>> contexts = new LinkedHashMap<>(ctxSets.size());
+        for (Map.Entry<String, TreeSet<String>> e : ctxSets.entrySet()) {
+            contexts.put(e.getKey(), List.copyOf(e.getValue()));
+        }
+        return new BackendCatalogSnapshot(List.copyOf(permSet), Map.copyOf(contexts));
+    }
+
+    /** Ensures a user exists if the identifier is a valid UUID (matching Gate's write-route semantics). */
+    public void ensureUserIfUuidMissing(UUID uuid, String actor) throws IOException {
+        if (uuid == null || NIL_UUID.equals(uuid)) {
+            return;
+        }
+        rw.readLock().lock();
+        try {
+            if (users.containsKey(uuid)) {
+                return;
+            }
+        } finally {
+            rw.readLock().unlock();
+        }
+        resolveOrCreateUser(uuid, "", config.defaultGroup(), false, actor);
     }
 
     // -------------------------------------------------------------------------
@@ -1953,23 +2122,30 @@ public final class LocalPermissionManager implements AutoCloseable {
         String cleanType = (targetType == null || targetType.isBlank()) ? "all" : targetType.trim().toLowerCase(Locale.ROOT);
         String cleanTarget = target == null ? "" : target.trim();
         String effActor = safeActor(actor).isEmpty() ? "Console" : actor.trim();
+        String effAlias = (commandAlias == null || commandAlias.isBlank()) ? "sp" : commandAlias.trim();
+        String effFilter = filter == null ? "" : filter.trim();
 
-        PortableWebCodec.EditorSavePayload payload = new PortableWebCodec.EditorSavePayload();
+        List<JsonLocalStorage.StoredGroup> storedGroups;
+        List<JsonLocalStorage.StoredTrack> storedTracks;
+        List<JsonLocalStorage.StoredUser> storedUsers;
+        List<GroupRecord> allGroups;
+        List<UserRecord> includedUsers = new ArrayList<>();
         long rev;
         rw.readLock().lock();
         try {
             rev = revision.get();
-            List<GroupRecord> allGroups = fetchGroups();
-            payload.groups = allGroups.stream().map(JsonLocalStorage::toStoredGroup).toList();
+            allGroups = fetchGroups();
+            storedGroups = allGroups.stream().map(JsonLocalStorage::toStoredGroup).toList();
             List<TrackRecord> allTracks = fetchTracks();
-            payload.tracks = allTracks.stream().map(JsonLocalStorage::toStoredTrack).toList();
+            storedTracks = allTracks.stream().map(JsonLocalStorage::toStoredTrack).toList();
             UsersPage page = listUsers("", 0, MAX_EDITOR_USERS);
-            List<JsonLocalStorage.StoredUser> storedUsers = new ArrayList<>(page.users().size() + 1);
+            storedUsers = new ArrayList<>(page.users().size() + 1);
             Set<UUID> seen = new HashSet<>(page.users().size());
             for (UserSummary us : page.users()) {
                 UserRecord full = users.get(us.uuid());
                 if (full != null) {
                     storedUsers.add(JsonLocalStorage.toStoredUser(full));
+                    includedUsers.add(full);
                     seen.add(full.uuid());
                 }
             }
@@ -1979,18 +2155,54 @@ public final class LocalPermissionManager implements AutoCloseable {
                     UserRecord tu = targetOpt.get();
                     if (seen.add(tu.uuid())) {
                         storedUsers.add(JsonLocalStorage.toStoredUser(tu));
+                        includedUsers.add(tu);
                     }
                     cleanTarget = tu.uuid().toString();
                 }
             }
-            payload.users = storedUsers;
-            payload.baseRevision = rev;
-            payload.actor = effActor;
         } finally {
             rw.readLock().unlock();
         }
 
-        String code = PortableWebCodec.encodeObject(payload);
+        List<String> runtimeServers;
+        List<String> runtimePerms;
+        synchronized (webStateLock) {
+            runtimeServers = webOnlineServers;
+            runtimePerms = webRuntimePermissions;
+        }
+        BackendCatalogSnapshot catalog = backendCatalogSnapshot();
+
+        TreeSet<String> knownPerms = new TreeSet<>(DEFAULT_KNOWN_PERMISSIONS);
+        for (GroupRecord g : allGroups) {
+            for (Node n : g.nodes()) {
+                if (!n.key().isEmpty()) {
+                    knownPerms.add(n.key());
+                }
+            }
+        }
+        for (UserRecord u : includedUsers) {
+            for (Node n : u.nodes()) {
+                if (!n.key().isEmpty()) {
+                    knownPerms.add(n.key());
+                }
+            }
+        }
+        addBoundedPerms(knownPerms, runtimePerms);
+        addBoundedPerms(knownPerms, extraPermissions);
+        addBoundedPerms(knownPerms, catalog.permissions());
+        List<String> knownPermsList = knownPerms.size() > MAX_KNOWN_PERMISSIONS
+                ? List.copyOf(new ArrayList<>(knownPerms).subList(0, MAX_KNOWN_PERMISSIONS))
+                : List.copyOf(knownPerms);
+
+        Map<String, TreeSet<String>> ctxSets = new LinkedHashMap<>();
+        collectContextsFromEntities(ctxSets, allGroups, includedUsers, runtimeServers, extraContexts, catalog.contexts());
+        Map<String, List<String>> potentialContexts = new LinkedHashMap<>(ctxSets.size());
+        for (Map.Entry<String, TreeSet<String>> e : ctxSets.entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                potentialContexts.put(e.getKey(), List.copyOf(e.getValue()));
+            }
+        }
+
         String targetQuery = "";
         if (!cleanTarget.isEmpty()) {
             if ("group".equals(cleanType)) {
@@ -2001,17 +2213,104 @@ public final class LocalPermissionManager implements AutoCloseable {
                 targetQuery = "track:" + cleanTarget.toLowerCase(Locale.ROOT);
             }
         }
+
+        if (webLiveSave) {
+            PortableWebCodec.EditorSessionMetadata meta = new PortableWebCodec.EditorSessionMetadata();
+            meta.commandAlias = effAlias;
+            meta.actor = effActor;
+            meta.targetType = cleanType;
+            meta.target = cleanTarget.isEmpty() ? null : cleanTarget;
+            meta.filter = effFilter.isEmpty() ? null : effFilter;
+            meta.time = nowMs;
+            meta.expiresAt = expiresAt;
+            meta.defaultGroup = config.defaultGroup();
+            meta.revision = rev;
+            meta.liveSave = true;
+            meta.pluginVersion = webPluginVersion.isEmpty() ? null : webPluginVersion;
+
+            PortableWebCodec.EditorSessionData session = new PortableWebCodec.EditorSessionData();
+            session.token = token;
+            session.metadata = meta;
+            session.groups = storedGroups;
+            session.tracks = storedTracks;
+            session.users = storedUsers;
+            session.knownPermissions = knownPermsList;
+            session.potentialContexts = potentialContexts.isEmpty() ? null : potentialContexts;
+
+            synchronized (webStateLock) {
+                pruneSessionMapLocked(editorSessions, nowMs, MAX_WEB_SESSIONS);
+                editorSessions.put(token, new SessionEntry<>(nowMs, expiresAt, session));
+            }
+            String path = "/editor?session=" + token;
+            if (!targetQuery.isEmpty()) {
+                path += "&target=" + PortableWebCodec.urlEscapeSimple(targetQuery);
+            }
+            String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), path);
+            return new EditorSessionResult(token, url, "", expiresAt, true);
+        }
+
+        PortableWebCodec.EditorSavePayload payload = new PortableWebCodec.EditorSavePayload();
+        payload.groups = storedGroups;
+        payload.tracks = storedTracks;
+        payload.users = storedUsers;
+        payload.baseRevision = rev;
+        payload.actor = effActor;
+
+        String code = PortableWebCodec.encodeObject(payload);
         String suffix = targetQuery.isEmpty()
                 ? "/editor#data=" + code
                 : "/editor?target=" + PortableWebCodec.urlEscapeSimple(targetQuery) + "#data=" + code;
-        String url = PortableWebCodec.joinWebPath(config.webBaseUrl(), suffix);
+        String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), suffix);
         return new EditorSessionResult(token, url, "", expiresAt, false);
     }
 
+    public Optional<PortableWebCodec.EditorSessionData> getEditorSession(String token) {
+        return getSessionEntry(editorSessions, token);
+    }
+
+    public EditorSaveResult saveEditorSession(String token, PortableWebCodec.EditorSavePayload payload)
+            throws IOException {
+        PortableWebCodec.EditorSessionData session = getEditorSession(token)
+                .orElseThrow(() -> new ApiException(404, "session_not_found", "editor session does not exist or has expired"));
+        String actor = (payload != null && payload.actor != null && !payload.actor.isBlank())
+                ? payload.actor.trim()
+                : (session.metadata != null ? session.metadata.actor : "web-editor");
+        EditorApplyResult summary = applyEditorPayload(actor, payload);
+        String shortCode = createShortApplyCode(payload);
+        return new EditorSaveResult(summary, shortCode);
+    }
+
+    public String createShortApplyCode(PortableWebCodec.EditorSavePayload payload) {
+        String code = SHORT_APPLY_PREFIX + randomBase64Token(9);
+        long nowMs = System.currentTimeMillis();
+        synchronized (webStateLock) {
+            pruneSessionMapLocked(applyCodes, nowMs, MAX_APPLY_CODES);
+            applyCodes.put(code, new SessionEntry<>(nowMs, nowMs + APPLY_CODE_TTL_MS, payload));
+        }
+        return code;
+    }
+
     public EditorApplyResult applyEditorCode(String rawCode, String actor) throws IOException {
-        PortableWebCodec.EditorSavePayload payload = PortableWebCodec.decodeEditorPayload(rawCode);
-        String effActor = (actor == null || actor.isBlank()) ? payload.actor : actor.trim();
-        return applyEditorPayload(effActor, payload);
+        String code = rawCode == null ? "" : rawCode.trim();
+        if (code.startsWith(PortableWebCodec.PORTABLE_PREFIX) || code.startsWith(PortableWebCodec.DELTA_PREFIX)) {
+            PortableWebCodec.EditorSavePayload payload = PortableWebCodec.decodeEditorPayload(code);
+            String effActor = (actor == null || actor.isBlank()) ? payload.actor : actor.trim();
+            return applyEditorPayload(effActor, payload);
+        }
+        if (code.startsWith(SHORT_APPLY_PREFIX)) {
+            long nowMs = System.currentTimeMillis();
+            PortableWebCodec.EditorSavePayload payload;
+            synchronized (webStateLock) {
+                SessionEntry<PortableWebCodec.EditorSavePayload> entry = applyCodes.remove(code);
+                if (entry == null || nowMs > entry.expiresAtMs()) {
+                    throw new ApiException(400, "invalid_code", "invalid or expired applyedits code");
+                }
+                payload = entry.data();
+            }
+            String effActor = (actor == null || actor.isBlank()) ? payload.actor : actor.trim();
+            return applyEditorPayload(effActor, payload);
+        }
+        throw new ApiException(400, "invalid_code", "invalid or expired applyedits code");
     }
 
     public EditorApplyResult applyEditorPayload(String actor, PortableWebCodec.EditorSavePayload payload)
@@ -2216,16 +2515,14 @@ public final class LocalPermissionManager implements AutoCloseable {
         } finally {
             rw.readLock().unlock();
         }
-        if (extraPermissions != null) {
-            for (String p : extraPermissions) {
-                if (p != null) {
-                    String t = p.trim();
-                    if (!t.isEmpty() && t.length() <= MAX_EDITOR_PERM_LEN && !hasControlChars(t)) {
-                        allPerms.add(t);
-                    }
-                }
-            }
+        List<String> runtimePerms;
+        synchronized (webStateLock) {
+            runtimePerms = webRuntimePermissions;
         }
+        BackendCatalogSnapshot catalog = backendCatalogSnapshot();
+        addBoundedPerms(allPerms, runtimePerms);
+        addBoundedPerms(allPerms, extraPermissions);
+        addBoundedPerms(allPerms, catalog.permissions());
 
         List<String> filtered = new ArrayList<>();
         String prefixLower = normalizedRoot.toLowerCase(Locale.ROOT);
@@ -2259,13 +2556,36 @@ public final class LocalPermissionManager implements AutoCloseable {
         session.metadata = meta;
         session.permissions = filtered;
 
+        if (webLiveSave) {
+            synchronized (webStateLock) {
+                pruneSessionMapLocked(treeSessions, nowMs, MAX_WEB_SESSIONS);
+                treeSessions.put(token, new SessionEntry<>(nowMs, expiresAt, session));
+            }
+            String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/tree?session=" + token);
+            return new TreeSessionResult(token, url, expiresAt, filtered.size());
+        }
+
         String code = PortableWebCodec.encodeObject(session);
-        String url = PortableWebCodec.joinWebPath(config.webBaseUrl(), "/tree#data=" + code);
+        String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/tree#data=" + code);
         return new TreeSessionResult(token, url, expiresAt, filtered.size());
+    }
+
+    public Optional<PortableWebCodec.TreeSessionData> getTreeSession(String token) {
+        return getSessionEntry(treeSessions, token);
     }
 
     public VerboseSessionResult createVerboseSession(String actor, String commandAlias) throws IOException {
         LocalPermissionEngine.VerboseRecording rec = engine.snapshotVerboseRecording();
+        return createVerboseSessionFromRecording(rec, actor, commandAlias);
+    }
+
+    public VerboseSessionResult createVerboseSessionStoppingRecording(String actor, String commandAlias) throws IOException {
+        LocalPermissionEngine.VerboseRecording rec = engine.stopVerboseRecording();
+        return createVerboseSessionFromRecording(rec, actor, commandAlias);
+    }
+
+    private VerboseSessionResult createVerboseSessionFromRecording(
+            LocalPermissionEngine.VerboseRecording rec, String actor, String commandAlias) throws IOException {
         long nowMs = System.currentTimeMillis();
         long expiresAt = nowMs + WEB_SESSION_TTL_MS;
         String token = randomBase64Token(16);
@@ -2304,9 +2624,132 @@ public final class LocalPermissionManager implements AutoCloseable {
         session.metadata = meta;
         session.entries = rec.entries();
 
+        if (webLiveSave) {
+            synchronized (webStateLock) {
+                pruneSessionMapLocked(verboseSessions, nowMs, MAX_WEB_SESSIONS);
+                verboseSessions.put(token, new SessionEntry<>(nowMs, expiresAt, session));
+            }
+            String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/verbose?session=" + token);
+            return new VerboseSessionResult(token, url, expiresAt, rec.entries().size());
+        }
+
         String code = PortableWebCodec.encodeObject(session);
-        String url = PortableWebCodec.joinWebPath(config.webBaseUrl(), "/verbose#data=" + code);
+        String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/verbose#data=" + code);
         return new VerboseSessionResult(token, url, expiresAt, rec.entries().size());
+    }
+
+    public Optional<PortableWebCodec.VerboseSessionData> getVerboseSession(String token) {
+        return getSessionEntry(verboseSessions, token);
+    }
+
+    private <T> Optional<T> getSessionEntry(Map<String, SessionEntry<T>> map, String token) {
+        String clean = token == null ? "" : token.trim();
+        if (clean.isEmpty()) {
+            return Optional.empty();
+        }
+        long nowMs = System.currentTimeMillis();
+        synchronized (webStateLock) {
+            SessionEntry<T> entry = map.get(clean);
+            if (entry == null) {
+                return Optional.empty();
+            }
+            if (nowMs > entry.expiresAtMs()) {
+                map.remove(clean);
+                return Optional.empty();
+            }
+            return Optional.of(entry.data());
+        }
+    }
+
+    private static <T> void pruneSessionMapLocked(Map<String, SessionEntry<T>> map, long nowMs, int maxEntries) {
+        map.entrySet().removeIf(e -> nowMs > e.getValue().expiresAtMs());
+        while (map.size() >= maxEntries) {
+            String oldestKey = null;
+            long oldestCreated = Long.MAX_VALUE;
+            for (Map.Entry<String, SessionEntry<T>> e : map.entrySet()) {
+                if (e.getValue().createdAtMs() < oldestCreated) {
+                    oldestCreated = e.getValue().createdAtMs();
+                    oldestKey = e.getKey();
+                }
+            }
+            if (oldestKey == null) {
+                break;
+            }
+            map.remove(oldestKey);
+        }
+    }
+
+    private static void addBoundedPerms(TreeSet<String> target, List<String> extras) {
+        if (extras == null) {
+            return;
+        }
+        for (String p : extras) {
+            if (p != null) {
+                String t = p.trim();
+                if (!t.isEmpty() && t.length() <= MAX_EDITOR_PERM_LEN && !hasControlChars(t)) {
+                    target.add(t);
+                }
+            }
+        }
+    }
+
+    private static void collectContextsFromEntities(
+            Map<String, TreeSet<String>> out,
+            List<GroupRecord> groups,
+            List<UserRecord> users,
+            List<String> runtimeServers,
+            Map<String, List<String>> extraContexts,
+            Map<String, List<String>> catalogContexts) {
+        if (runtimeServers != null) {
+            for (String s : runtimeServers) {
+                addContextSuggestion(out, "server", s);
+            }
+        }
+        for (GroupRecord g : groups) {
+            for (Node n : g.nodes()) addContextMapSuggestions(out, n.contexts());
+            for (ParentEntry p : g.parents()) addContextMapSuggestions(out, p.contexts());
+            for (PriorityMeta pm : g.prefixes()) addContextMapSuggestions(out, pm.contexts());
+            for (PriorityMeta pm : g.suffixes()) addContextMapSuggestions(out, pm.contexts());
+            for (MetaEntry me : g.metaEntries()) addContextMapSuggestions(out, me.contexts());
+        }
+        for (UserRecord u : users) {
+            for (Node n : u.nodes()) addContextMapSuggestions(out, n.contexts());
+            for (ParentEntry p : u.parents()) addContextMapSuggestions(out, p.contexts());
+            for (PriorityMeta pm : u.prefixes()) addContextMapSuggestions(out, pm.contexts());
+            for (PriorityMeta pm : u.suffixes()) addContextMapSuggestions(out, pm.contexts());
+            for (MetaEntry me : u.metaEntries()) addContextMapSuggestions(out, me.contexts());
+        }
+        addContextListMapSuggestions(out, extraContexts);
+        addContextListMapSuggestions(out, catalogContexts);
+    }
+
+    private static void addContextMapSuggestions(Map<String, TreeSet<String>> out, Map<String, String> ctx) {
+        if (ctx == null) return;
+        for (Map.Entry<String, String> e : ctx.entrySet()) {
+            addContextSuggestion(out, e.getKey(), e.getValue());
+        }
+    }
+
+    private static void addContextListMapSuggestions(Map<String, TreeSet<String>> out, Map<String, List<String>> ctx) {
+        if (ctx == null) return;
+        for (Map.Entry<String, List<String>> e : ctx.entrySet()) {
+            if (e.getValue() != null) {
+                for (String v : e.getValue()) {
+                    addContextSuggestion(out, e.getKey(), v);
+                }
+            }
+        }
+    }
+
+    private static void addContextSuggestion(Map<String, TreeSet<String>> out, String rawKey, String rawVal) {
+        if (rawKey == null || rawVal == null) return;
+        String k = rawKey.trim().toLowerCase(Locale.ROOT);
+        String v = rawVal.trim();
+        if (k.isEmpty() || v.isEmpty() || !EDITOR_CTX_KEY_PATTERN.matcher(k).matches()
+                || v.length() > MAX_EDITOR_TEXT_LEN || hasControlChars(v)) {
+            return;
+        }
+        out.computeIfAbsent(k, ignored -> new TreeSet<>()).add(v);
     }
 
     // -------------------------------------------------------------------------
@@ -2626,9 +3069,11 @@ public final class LocalPermissionManager implements AutoCloseable {
     }
 
     private void notifyEvent(ChangeEvent event) {
-        try {
-            eventListener.accept(event);
-        } catch (RuntimeException ignored) {
+        for (Consumer<ChangeEvent> listener : eventListeners) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 

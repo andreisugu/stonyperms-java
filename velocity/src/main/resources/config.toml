@@ -1,0 +1,144 @@
+# =============================================================================
+#                          StonyPerms Java (Velocity)
+#   Permissions Engine, Gate-Compatible HTTP/SSE Hub & Embedded Web UI
+# =============================================================================
+
+config_version = 1
+
+# Mode:
+#   "standalone" (default) - runs the full StonyPerms engine + storage on Velocity,
+#                            with optional embedded HTTP/SSE API and StonyPermsWeb UI.
+#   "bridge"               - connects Velocity as a client to an existing Gate/Velocity hub.
+mode = "standalone"
+
+# Whether to install StonyPerms as Velocity's PermissionProvider for players.
+apply_proxy_permissions = true
+
+# Whether to attach the player's connected backend server as context (server=<name>).
+apply_server_contexts = true
+
+# How often online player snapshots are refreshed in bridge mode (minimum 5 seconds).
+refresh_seconds = 30
+
+# Keep using the last cached snapshot for this long if the upstream hub is unreachable.
+stale_grace_seconds = 300
+
+# Deny permissions when no usable snapshot exists (instead of returning UNDEFINED).
+fail_closed = true
+
+# Serve stale snapshots during stale_grace_seconds while upstream is unreachable.
+use_stale_on_error = true
+
+# Cross-server write commands (/sp) default actor override (optional).
+default_actor = ""
+
+# Verbose error logging. Tokens are never logged.
+debug = false
+
+# =============================================================================
+# Standalone Engine & Storage (used when mode = "standalone")
+# =============================================================================
+[standalone]
+# Storage backend: "json" (default), "sqlite", "mysql", "mariadb", or "postgresql".
+storage_type = "json"
+# Relative paths resolve inside plugins/stonyperms/.
+storage_dir = "data"
+default_group = "default"
+# Primary group calculation: "stored", "parents-by-weight", or "all-parents-by-weight".
+primary_group_calculation = "stored"
+audit_log = true
+# Fallback web UI origin when [http_api].enabled = false.
+web_base_url = "https://stonyperms.192015145.xyz"
+expiry_cleanup_seconds = 60
+
+[standalone.database]
+file = ""                  # Optional sqlite path override (relative resolves under plugins/stonyperms/)
+host = "127.0.0.1"
+port = 0                   # 0 uses engine default (3306 for mysql/mariadb, 5432 for postgresql)
+database = "stonyperms"
+username = "stonyperms"
+password = ""
+password_file = ""
+table_prefix = "stonyperms_"
+ssl_mode = "prefer"        # disable | prefer | trust | require | verify-ca | verify-full
+max_pool_size = 10
+min_idle = 5
+max_lifetime_seconds = 1800
+connect_timeout_seconds = 5
+
+[standalone.stack]
+prefix_enabled = false
+prefix_start_spacer = ""
+prefix_mid_spacer = " "
+prefix_end_spacer = ""
+suffix_enabled = false
+suffix_start_spacer = ""
+suffix_mid_spacer = " "
+suffix_end_spacer = ""
+deduplicate = true
+
+# =============================================================================
+# Embedded HTTP/SSE API & StonyPermsWeb Hub (used when mode = "standalone")
+# =============================================================================
+# Disabled by default. Enable this so Paper, Fabric, and Pumpkin backends can
+# bridge to Velocity over HTTP + SSE and operators can use the embedded Web UI
+# with live-save (/sp editor, /sp verbose paste, /sp tree) without Gate.
+[http_api]
+enabled = false
+listen = "127.0.0.1:8737"
+
+# Read-tier bearer token(s), newline-separated for zero-downtime rotation.
+# Resolution order: STONYPERMS_API_TOKEN env var, http_api.token, http_api.token_file.
+token = ""
+token_file = "api.token"
+
+# Allow binding to a non-loopback address. Authentication is still required;
+# use a private network (tailnet/WireGuard) and TLS for remote backends.
+allow_remote = false
+
+# Optional PEM certificate chain and PKCS#8 private key for HTTPS.
+tls_cert = ""
+tls_key = ""
+
+# Advisory snapshot TTL returned to bridge clients, in seconds.
+snapshot_ttl_seconds = 30
+
+# Write-tier endpoints (fail-closed by default). Requires distinct write token(s).
+# Resolution order: STONYPERMS_API_WRITE_TOKEN env var, http_api.write_token, http_api.write_token_file.
+write_enabled = false
+write_token = ""
+write_token_file = ""
+
+# Per-IP token-bucket rate limits. Negative disables; 0 uses defaults.
+rate_limit_per_sec = 60.0
+rate_limit_burst = 120
+write_rate_limit_per_sec = 15.0
+write_rate_limit_burst = 30
+
+# Live SSE invalidation stream (GET /v1/events).
+sse_enabled = true
+sse_max_clients = 32
+
+# Public origin used in /sp editor, /sp verbose paste, and /sp tree links.
+# Leave empty to derive from listen address. Set this behind a reverse proxy.
+# Example: editor_public_url = "https://perms.example.com"
+editor_public_url = ""
+
+# =============================================================================
+# Bridge Mode (used only when mode = "bridge")
+# =============================================================================
+[bridge]
+url = "http://127.0.0.1:8737"
+# Resolution order: STONYPERMS_TOKEN env var, bridge.token, bridge.token_file.
+token = ""
+token_file = "token"
+# Optional write-tier token (required only when bridge.write_enabled = true).
+# Resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write_token, bridge.write_token_file.
+write_enabled = false
+write_token = ""
+write_token_file = ""
+connect_timeout_ms = 1500
+request_timeout_ms = 2500
+sse_enabled = true
+sse_reconnect_min_ms = 1000
+sse_reconnect_max_ms = 30000

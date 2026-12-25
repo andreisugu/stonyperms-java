@@ -20,9 +20,34 @@ import java.util.zip.GZIPOutputStream;
 public final class PortableWebCodec {
 
     public static final String PORTABLE_PREFIX = "sp1_";
+    public static final String DELTA_PREFIX = "sp2_";
     public static final int MAX_PORTABLE_CODE_BYTES = 64 << 10; // 64 KiB
 
     private PortableWebCodec() {
+    }
+
+    public static final class EditorSessionMetadata {
+        public String commandAlias;
+        public String actor;
+        public String targetType;
+        public String target;
+        public String filter;
+        public long time;
+        public long expiresAt;
+        public String defaultGroup;
+        public long revision;
+        public boolean liveSave;
+        public String pluginVersion;
+    }
+
+    public static final class EditorSessionData {
+        public String token;
+        public EditorSessionMetadata metadata;
+        public List<JsonLocalStorage.StoredGroup> groups;
+        public List<JsonLocalStorage.StoredTrack> tracks;
+        public List<JsonLocalStorage.StoredUser> users;
+        public List<String> knownPermissions;
+        public Map<String, List<String>> potentialContexts;
     }
 
     public static final class EditorSavePayload {
@@ -88,10 +113,15 @@ public final class PortableWebCodec {
             throw new ApiException(400, "invalid_apply_code", "invalid or expired applyedits code");
         }
         String trimmed = code.trim();
-        if (!trimmed.startsWith(PORTABLE_PREFIX)) {
+        String prefix;
+        if (trimmed.startsWith(PORTABLE_PREFIX)) {
+            prefix = PORTABLE_PREFIX;
+        } else if (trimmed.startsWith(DELTA_PREFIX)) {
+            prefix = DELTA_PREFIX;
+        } else {
             throw new ApiException(400, "invalid_apply_code", "invalid or expired applyedits code");
         }
-        String encoded = trimmed.substring(PORTABLE_PREFIX.length());
+        String encoded = trimmed.substring(prefix.length());
         if (encoded.isEmpty()) {
             throw new ApiException(400, "invalid_apply_code", "invalid or expired applyedits code");
         }
@@ -99,7 +129,11 @@ public final class PortableWebCodec {
         try {
             compressed = Base64.getUrlDecoder().decode(encoded);
         } catch (IllegalArgumentException error) {
-            throw new ApiException(400, "invalid_apply_code", "invalid base64 payload");
+            try {
+                compressed = Base64.getDecoder().decode(encoded);
+            } catch (IllegalArgumentException error2) {
+                throw new ApiException(400, "invalid_apply_code", "invalid base64 payload");
+            }
         }
         byte[] decompressed;
         try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(compressed));

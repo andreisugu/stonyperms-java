@@ -10,6 +10,24 @@ this checkout:
 - `../stonyperms-java` — this repository (`core`, `paper`, `fabric`, `velocity`)
 - `../stonyperms-pumpkin` — Rust WASM component (`stonyperms-core`, `stonyperms-pumpkin`) for PumpkinMC
 
+## Family Parity Invariant
+
+All three repositories form one product family and MUST maintain **feature, behavioral, and
+contract parity** — never add a capability, bug fix, or protocol change to one member and leave the
+others silently behind:
+
+- **Hub parity (`stonyperms-gate` ↔ `stonyperms-java` Velocity):** Both proxy hubs must implement
+  the same `/v1/*` routes, status codes, error codes, auth tiers, rate limiting, `Idempotency-Key`
+  semantics, `GET /v1/events` SSE frames, live-save web sessions, storage backends, and `/sp`
+  commands.
+- **Adapter & engine parity (`Gate`, `Velocity`, `Paper`, `Fabric`, `Pumpkin`):** All engines must
+  agree on permission evaluation, wildcards, `r=` regex, contexts, expiry, inheritance weights,
+  tracks, affixes/meta, and audit logging as specified in `spec/`. Platform-specific limitations
+  (e.g. Bukkit permission materialization, WASM host constraints) must be documented explicitly
+  rather than diverging silently.
+- **Governance parity:** Keep `AGENTS.md` and `scripts/check-family-parity.sh` aligned across all
+  three repositories whenever shared rules or surfaces change.
+
 ## Mandatory Cross-Repo Co-Change Matrix
 
 Whenever you touch any shared surface, update all affected modules and sibling repositories together:
@@ -22,6 +40,7 @@ Whenever you touch any shared surface, update all affected modules and sibling r
 | **Minecraft / Paper / Fabric / Velocity dependency versions** | Update build scripts (`paper/build.gradle.kts`, `fabric/build.gradle.kts`, `velocity/build.gradle.kts`), `README.md`, `docs/install.md`, `docs/limitations.md`, and `../stonyperms-gate/web/{app.js,wiki-data.js}` (then run `./scripts/sync-web-assets.sh`). Also check `../stonyperms-gate/go.mod` and `../stonyperms-pumpkin/Cargo.toml` for upstream updates. | `./gradlew clean build check` |
 | **Modules / Platforms (`settings.gradle.kts`)** | Ensure the module produces one `<archivesName>-<version>.jar` for `scripts/collect-release-assets.sh`, and update `scripts/write-release-body.sh`, `README.md`, `CONTRIBUTING.md`, `docs/install.md`, `docs/architecture.md`, `docs/adding-a-platform.md`, and `../stonyperms-gate/web/{app.js,wiki-data.js}` (+ `./scripts/sync-web-assets.sh`). | `./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist` |
 | **Versioned release (`vX.Y.Z`)** | Tag all three repositories together (`stonyperms-gate`, `stonyperms-java`, `stonyperms-pumpkin`). Versions derive from git tags (`build.gradle.kts` / `./scripts/git-version.sh`). | `./scripts/check-release-parity.sh --local vX.Y.Z` before pushing, `./scripts/check-release-parity.sh vX.Y.Z` after |
+| **`AGENTS.md` or `scripts/check-family-parity.sh`** | Update all three repositories together so every repo enforces the same parity contract. | `./scripts/check-family-parity.sh` |
 
 ## Hard Rules
 
@@ -38,6 +57,7 @@ Whenever you touch any shared surface, update all affected modules and sibling r
 ./scripts/sync-web-assets.sh --check
 ./gradlew build check
 ./scripts/collect-release-assets.sh "$(./scripts/git-version.sh)" dist
+./scripts/check-family-parity.sh
 ```
 
 When `../stonyperms-gate` is present locally, prefer `./scripts/sync-web-assets.sh --check-upstream`.

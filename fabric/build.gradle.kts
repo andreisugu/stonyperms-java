@@ -3,9 +3,9 @@ plugins {
     java
 }
 
-val minecraftVersion = "26.4"
+val minecraftVersion = "26.4.1"
 val loaderVersion = "0.20.1"
-val fabricApiVersion = "0.169.4+26.4"
+val fabricApiVersion = "0.170.1+26.4.1"
 
 base {
     archivesName.set("stonyperms-java-fabric")

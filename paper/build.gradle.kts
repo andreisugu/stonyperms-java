@@ -12,11 +12,11 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
-// Paper publishes no stable 26.4: every 26.4 artifact on repo.papermc.io is an alpha build.
-// The newest of them is pinned on purpose so the Paper adapter tracks the same Minecraft line
+// Paper publishes no stable 26.4.1 yet: the newest 26.4.1 artifact on repo.papermc.io is a beta build.
+// It is pinned on purpose so the Paper adapter tracks the same Minecraft line
 // as the Fabric and Gate halves of the suite. What that means for an operator is spelled out
 // in docs/limitations.md.
-val paperApiVersion = "26.4.build.71-alpha"
+val paperApiVersion = "26.4.1.build.90-beta"
 val placeholderApiVersion = "2.12.3"
 
 dependencies {

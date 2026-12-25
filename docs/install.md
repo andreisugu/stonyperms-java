@@ -44,9 +44,9 @@ the public internet.
 
 ## 2. Paper
 
-Paper has no stable `26.4` release: this plugin is compiled against the newest `26.4` alpha API
+Paper has no stable `26.4.1` release yet: this plugin is compiled against the newest `26.4.1` beta API
 on purpose, and you should pin your Paper server build close to it. See
-[`limitations.md`](limitations.md#paper-the-264-artifact-tracks-an-alpha-api-line) before
+[`limitations.md`](limitations.md#paper-the-2641-artifact-tracks-a-beta-api-line) before
 deploying, and stay on Paper `26.3` with the previous release if you need a stable server.
 
 1. Drop `stonyperms-java-paper-0.1.0-SNAPSHOT.jar` into `plugins/`.
@@ -102,9 +102,9 @@ not use per-server contexts, it can be empty.
 
 Requirements on the Fabric server:
 
-- Minecraft 26.4
+- Minecraft 26.4.1
 - Fabric Loader 0.20.x
-- Fabric API 0.169.x+26.4
+- Fabric API 0.170.x+26.4.1
 - `fabric-permissions-api` 0.7.2+ (`fabric-permissions-api-v0`)
 
 1. Drop `stonyperms-java-fabric-0.1.0-SNAPSHOT.jar`,

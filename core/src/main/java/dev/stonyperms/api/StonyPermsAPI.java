@@ -9,6 +9,8 @@ import dev.stonyperms.core.CheckResult;
 import dev.stonyperms.core.Decision;
 import dev.stonyperms.core.EditorApplyResult;
 import dev.stonyperms.core.EditorSessionResult;
+import dev.stonyperms.core.ExportResult;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.TreeSessionResult;
 import dev.stonyperms.core.VerboseSessionResult;
 import dev.stonyperms.core.GroupMember;
@@ -576,7 +578,26 @@ public interface StonyPermsAPI {
     CompletableFuture<TreeSessionResult> createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions);
 
+    default CompletableFuture<TreeSessionResult> createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts) {
+        return createTreeSession(root, actor, commandAlias, extraPermissions);
+    }
+
     CompletableFuture<VerboseSessionResult> createVerboseSession(String actor, String commandAlias);
+
+    default CompletableFuture<ExportResult> exportToFile(String filename, String actor) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("export requires standalone mode"));
+    }
+
+    default CompletableFuture<ImportResult> importFromFile(
+            String filename, String forcedFormat, boolean replace, String actor) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("import requires standalone mode"));
+    }
 
     // -------------------------------------------------------------------------
     // Reactive event subscriptions

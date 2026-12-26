@@ -15,6 +15,7 @@ import dev.stonyperms.core.StonyPermsBackend;
 import dev.stonyperms.core.StonyPermsClient;
 import dev.stonyperms.core.StonyPermsEventStream;
 import dev.stonyperms.core.local.LocalStonyPermsBackend;
+import dev.stonyperms.core.local.VerboseCallerTracer;
 import dev.stonyperms.core.cmd.CommandHandler;
 import dev.stonyperms.core.cmd.CommandPlatform;
 import net.kyori.adventure.text.Component;
@@ -130,6 +131,13 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     @Override
     public void onEnable() {
+        VerboseCallerTracer.registerPlatformOriginResolver(clazz -> {
+            try {
+                return JavaPlugin.getProvidingPlugin(clazz).getName();
+            } catch (IllegalArgumentException | IllegalStateException ignored) {
+                return null;
+            }
+        });
         migrateLegacyDataFolder(getDataFolder().toPath(), getLogger());
         scheduler = new PaperScheduler(this);
         io = Executors.newFixedThreadPool(4, runnable -> {

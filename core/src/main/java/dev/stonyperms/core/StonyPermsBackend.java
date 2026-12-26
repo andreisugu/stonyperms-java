@@ -459,6 +459,16 @@ public interface StonyPermsBackend extends SnapshotSource, AutoCloseable {
             String root, String actor, String commandAlias, List<String> extraPermissions)
             throws IOException, InterruptedException;
 
+    default TreeSessionResult createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts) throws IOException, InterruptedException {
+        return createTreeSession(root, actor, commandAlias, extraPermissions);
+    }
+
     VerboseSessionResult createVerboseSession(String actor, String commandAlias)
             throws IOException, InterruptedException;
 
@@ -472,6 +482,15 @@ public interface StonyPermsBackend extends SnapshotSource, AutoCloseable {
 
     default boolean isVerboseRecording() {
         return false;
+    }
+
+    default ExportResult exportToFile(String filename, String actor) throws IOException {
+        throw new UnsupportedOperationException("export requires standalone mode");
+    }
+
+    default ImportResult importFromFile(String filename, String forcedFormat, boolean replace, String actor)
+            throws IOException {
+        throw new UnsupportedOperationException("import requires standalone mode");
     }
 
     @Override

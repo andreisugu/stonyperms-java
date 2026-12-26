@@ -87,12 +87,15 @@ public final class PortableWebCodec {
         public String root;
         public int count;
         public long expiresAt;
+        public String targetUsername;
+        public String targetUuid;
     }
 
     public static final class TreeSessionData {
         public String token;
         public TreeSessionMetadata metadata;
         public List<String> permissions;
+        public Map<String, String> results;
     }
 
     public static String encodeObject(Object payload) throws IOException {

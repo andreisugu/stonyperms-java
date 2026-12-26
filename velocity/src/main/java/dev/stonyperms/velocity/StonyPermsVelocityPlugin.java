@@ -27,6 +27,7 @@ import dev.stonyperms.core.StonyPermsClient;
 import dev.stonyperms.core.StonyPermsEventStream;
 import dev.stonyperms.core.cmd.CommandHandler;
 import dev.stonyperms.core.local.LocalStonyPermsBackend;
+import dev.stonyperms.core.local.VerboseCallerTracer;
 import dev.stonyperms.core.server.StonyPermsHttpServer;
 import dev.stonyperms.core.server.WebAssetProvider;
 import org.slf4j.Logger;
@@ -118,6 +119,19 @@ public final class StonyPermsVelocityPlugin {
 
     @Subscribe
     public void onProxyInitialize(ProxyInitializeEvent event) {
+        VerboseCallerTracer.registerPlatformOriginResolver(clazz -> {
+            ClassLoader cl = clazz.getClassLoader();
+            if (cl == null) {
+                return null;
+            }
+            for (var container : proxy.getPluginManager().getPlugins()) {
+                var instance = container.getInstance().orElse(null);
+                if (instance != null && instance.getClass().getClassLoader() == cl) {
+                    return container.getDescription().getId();
+                }
+            }
+            return null;
+        });
         this.io = Executors.newFixedThreadPool(4, runnable -> {
             Thread t = new Thread(runnable, "stonyperms-velocity-io");
             t.setDaemon(true);

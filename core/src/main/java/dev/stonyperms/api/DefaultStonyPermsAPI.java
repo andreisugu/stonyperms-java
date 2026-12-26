@@ -11,6 +11,8 @@ import dev.stonyperms.core.Contexts;
 import dev.stonyperms.core.Decision;
 import dev.stonyperms.core.EditorApplyResult;
 import dev.stonyperms.core.EditorSessionResult;
+import dev.stonyperms.core.ExportResult;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.TreeSessionResult;
 import dev.stonyperms.core.VerboseSessionResult;
 import dev.stonyperms.core.GroupMember;
@@ -720,10 +722,22 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
     @Override
     public CompletableFuture<TreeSessionResult> createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions) {
+        return createTreeSession(root, actor, commandAlias, extraPermissions, null, null);
+    }
+
+    @Override
+    public CompletableFuture<TreeSessionResult> createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts) {
         if (!isWriteEnabled()) {
             return writesDisabledFailure();
         }
-        return supplyAsync(() -> client.createTreeSession(root, effectiveActor(actor), commandAlias, extraPermissions));
+        return supplyAsync(() -> client.createTreeSession(
+                root, effectiveActor(actor), commandAlias, extraPermissions, targetPlayer, safeContexts(contexts)));
     }
 
     @Override
@@ -732,6 +746,27 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
             return writesDisabledFailure();
         }
         return supplyAsync(() -> client.createVerboseSession(effectiveActor(actor), commandAlias));
+    }
+
+    @Override
+    public CompletableFuture<ExportResult> exportToFile(String filename, String actor) {
+        if (!isWriteEnabled()) {
+            return writesDisabledFailure();
+        }
+        return supplyAsync(() -> client.exportToFile(filename, effectiveActor(actor)));
+    }
+
+    @Override
+    public CompletableFuture<ImportResult> importFromFile(
+            String filename, String forcedFormat, boolean replace, String actor) {
+        if (!isWriteEnabled()) {
+            return writesDisabledFailure();
+        }
+        return supplyAsync(() -> {
+            ImportResult res = client.importFromFile(filename, forcedFormat, replace, effectiveActor(actor));
+            globalRefreshHook.run();
+            return res;
+        });
     }
 
     @Override

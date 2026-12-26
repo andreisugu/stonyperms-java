@@ -600,7 +600,9 @@ final class WriteHandlers {
                 getString(obj, "root"),
                 getString(obj, "actor"),
                 getString(obj, "commandAlias"),
-                getStringList(obj, "extraPermissions"));
+                getStringList(obj, "extraPermissions"),
+                getString(obj, "player"),
+                parseContextsObject(obj.get("contexts")));
         return jsonPayload(201, -1L, created);
     }
 

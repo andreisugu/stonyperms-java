@@ -9,10 +9,12 @@ import dev.stonyperms.core.CheckResult;
 import dev.stonyperms.core.DurationParser;
 import dev.stonyperms.core.EditorApplyResult;
 import dev.stonyperms.core.EditorSessionResult;
+import dev.stonyperms.core.ExportResult;
 import dev.stonyperms.core.GroupMember;
 import dev.stonyperms.core.GroupRecord;
 import dev.stonyperms.core.GroupRef;
 import dev.stonyperms.core.HealthInfo;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.LogEntry;
 import dev.stonyperms.core.MetaEntry;
 import dev.stonyperms.core.MutationResult;
@@ -33,8 +35,16 @@ import dev.stonyperms.core.UserSummary;
 import dev.stonyperms.core.UsersPage;
 import dev.stonyperms.core.VerboseSessionResult;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -2501,6 +2511,16 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public TreeSessionResult createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions) throws IOException {
+        return createTreeSession(root, actor, commandAlias, extraPermissions, null, null);
+    }
+
+    public TreeSessionResult createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts) throws IOException {
         long nowMs = System.currentTimeMillis();
         long expiresAt = nowMs + WEB_SESSION_TTL_MS;
         String token = randomBase64Token(16);
@@ -2512,9 +2532,36 @@ public final class LocalPermissionManager implements AutoCloseable {
             normalizedRoot = ".";
         }
 
+        UserRecord targetUser = null;
+        String targetUsername = null;
+        String targetUuid = null;
+        if (targetPlayer != null && !targetPlayer.isBlank()) {
+            String cleanTarget = targetPlayer.trim();
+            Optional<UserRecord> found;
+            try {
+                UUID parsed = UUID.fromString(cleanTarget);
+                rw.readLock().lock();
+                try {
+                    found = Optional.ofNullable(users.get(parsed));
+                } finally {
+                    rw.readLock().unlock();
+                }
+            } catch (IllegalArgumentException ignored) {
+                found = resolveUserByName(cleanTarget);
+            }
+            if (found.isEmpty()) {
+                throw new ApiException(404, "user_not_found", "user \"" + cleanTarget + "\" not found");
+            }
+            targetUser = found.get();
+            targetUuid = targetUser.uuid().toString();
+            targetUsername = targetUser.username().isEmpty() ? targetUuid : targetUser.username();
+        }
+
         TreeSet<String> allPerms = new TreeSet<>(DEFAULT_KNOWN_PERMISSIONS);
+        Map<String, GroupRecord> groupsSnap;
         rw.readLock().lock();
         try {
+            groupsSnap = new HashMap<>(groups);
             for (GroupRecord g : groups.values()) {
                 for (Node n : g.nodes()) {
                     if (!n.key().isEmpty()) {
@@ -2560,6 +2607,17 @@ public final class LocalPermissionManager implements AutoCloseable {
             }
         }
 
+        Map<String, String> evalResults = null;
+        if (targetUser != null) {
+            Map<String, String> effCtx = contexts == null ? Map.of() : contexts;
+            long nowSec = nowEpoch();
+            evalResults = new LinkedHashMap<>(filtered.size());
+            for (String p : filtered) {
+                LocalPermissionEngine.EngineCheckResult res = engine.evaluateAt(targetUser, groupsSnap, p, effCtx, nowSec);
+                evalResults.put(p, res.result().wireName());
+            }
+        }
+
         PortableWebCodec.TreeSessionMetadata meta = new PortableWebCodec.TreeSessionMetadata();
         meta.uploadedBy = (actor == null || actor.isBlank()) ? "Console" : actor.trim();
         meta.commandAlias = (commandAlias == null || commandAlias.isBlank()) ? "sp" : commandAlias.trim();
@@ -2567,11 +2625,14 @@ public final class LocalPermissionManager implements AutoCloseable {
         meta.root = normalizedRoot;
         meta.count = filtered.size();
         meta.expiresAt = expiresAt;
+        meta.targetUsername = targetUsername;
+        meta.targetUuid = targetUuid;
 
         PortableWebCodec.TreeSessionData session = new PortableWebCodec.TreeSessionData();
         session.token = token;
         session.metadata = meta;
         session.permissions = filtered;
+        session.results = evalResults;
 
         if (webLiveSave) {
             synchronized (webStateLock) {
@@ -2589,6 +2650,275 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public Optional<PortableWebCodec.TreeSessionData> getTreeSession(String token) {
         return getSessionEntry(treeSessions, token);
+    }
+
+    // -------------------------------------------------------------------------
+    // Export / Import (StonyPerms native bundle + LuckPerms auto-import)
+    // -------------------------------------------------------------------------
+
+    private static final class NativeExportBundle {
+        int schemaVersion = SCHEMA_VERSION;
+        long exportedAt;
+        String exportedBy;
+        List<JsonLocalStorage.StoredGroup> groups;
+        List<JsonLocalStorage.StoredTrack> tracks;
+        List<JsonLocalStorage.StoredUser> users;
+    }
+
+    private record ResolvedExportPath(Path path, boolean gzip) {
+    }
+
+    private Path exportsDir() {
+        return config.storageDir().resolve("exports");
+    }
+
+    private ResolvedExportPath resolveSafeExportPath(String rawName, boolean forWrite) throws ApiException {
+        String clean = rawName == null ? "" : rawName.trim();
+        if (clean.isEmpty() || clean.contains("..") || clean.contains("/") || clean.contains("\\")) {
+            throw new ApiException(400, "invalid_request",
+                    "filename must be a simple name without path separators or '..'");
+        }
+        Path dir = exportsDir();
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (forWrite) {
+            boolean gz = lower.endsWith(".gz");
+            if (!gz && !lower.endsWith(".json")) {
+                clean = clean + ".json";
+            }
+            return new ResolvedExportPath(dir.resolve(clean), gz);
+        }
+        List<String> candidates = new ArrayList<>();
+        candidates.add(clean);
+        if (!lower.endsWith(".json") && !lower.endsWith(".json.gz")) {
+            candidates.add(clean + ".json");
+            candidates.add(clean + ".json.gz");
+        }
+        for (String cand : candidates) {
+            Path p = dir.resolve(cand);
+            if (Files.isRegularFile(p)) {
+                return new ResolvedExportPath(p, cand.toLowerCase(Locale.ROOT).endsWith(".gz"));
+            }
+        }
+        throw new ApiException(404, "not_found", "export file \"" + clean + "\" not found in " + dir);
+    }
+
+    public ExportResult exportToFile(String filename, String actor) throws IOException {
+        String effActor = (actor == null || actor.isBlank()) ? "Console" : actor.trim();
+        NativeExportBundle bundle = new NativeExportBundle();
+        bundle.schemaVersion = SCHEMA_VERSION;
+        bundle.exportedAt = nowEpoch();
+        bundle.exportedBy = effActor;
+
+        rw.readLock().lock();
+        try {
+            bundle.groups = groups.values().stream()
+                    .sorted(Comparator.comparing(GroupRecord::name))
+                    .map(JsonLocalStorage::toStoredGroup)
+                    .toList();
+            bundle.tracks = tracks.values().stream()
+                    .sorted(Comparator.comparing(TrackRecord::name))
+                    .map(JsonLocalStorage::toStoredTrack)
+                    .toList();
+            bundle.users = users.values().stream()
+                    .sorted(Comparator.comparing(u -> u.uuid().toString()))
+                    .map(JsonLocalStorage::toStoredUser)
+                    .toList();
+        } finally {
+            rw.readLock().unlock();
+        }
+
+        ResolvedExportPath resolved = resolveSafeExportPath(filename, true);
+        Files.createDirectories(resolved.path().getParent());
+        byte[] rawJson = JsonLocalStorage.PRETTY_GSON.toJson(bundle).getBytes(StandardCharsets.UTF_8);
+        byte[] payload;
+        if (resolved.gzip()) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            try (GZIPOutputStream gz = new GZIPOutputStream(baos)) {
+                gz.write(rawJson);
+            }
+            payload = baos.toByteArray();
+        } else {
+            payload = rawJson;
+        }
+        Path tmp = resolved.path().resolveSibling(resolved.path().getFileName() + ".tmp");
+        Files.write(tmp, payload);
+        try {
+            Files.move(tmp, resolved.path(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp, resolved.path(), StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        String fileLabel = resolved.path().getFileName().toString();
+        rw.writeLock().lock();
+        try {
+            logActionLocked(effActor, "general", fileLabel,
+                    String.format("Exported %d groups, %d tracks, %d users",
+                            bundle.groups.size(), bundle.tracks.size(), bundle.users.size()));
+        } finally {
+            rw.writeLock().unlock();
+        }
+        return new ExportResult(fileLabel, bundle.groups.size(), bundle.tracks.size(), bundle.users.size());
+    }
+
+    public ImportResult importFromFile(String filename, String forcedFormat, boolean replace, String actor) throws IOException {
+        String effActor = (actor == null || actor.isBlank()) ? "Console" : actor.trim();
+        ResolvedExportPath resolved = resolveSafeExportPath(filename, false);
+        byte[] data = Files.readAllBytes(resolved.path());
+        if (resolved.gzip()) {
+            try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(data))) {
+                data = gz.readAllBytes();
+            }
+        }
+
+        String format = "stonyperms";
+        List<GroupRecord> importGroups;
+        List<TrackRecord> importTracks;
+        List<UserRecord> importUsers;
+
+        boolean useLuckPerms = "luckperms".equalsIgnoreCase(forcedFormat)
+                || ((forcedFormat == null || forcedFormat.isBlank()) && LuckPermsImporter.isLuckPermsExport(data));
+        if (useLuckPerms) {
+            LuckPermsImporter.ExportBundle converted = LuckPermsImporter.convert(data);
+            format = "luckperms";
+            importGroups = converted.groups();
+            importTracks = converted.tracks();
+            importUsers = converted.users();
+        } else {
+            NativeExportBundle parsed;
+            try {
+                parsed = JsonLocalStorage.COMPACT_GSON.fromJson(
+                        new String(data, StandardCharsets.UTF_8), NativeExportBundle.class);
+            } catch (RuntimeException error) {
+                throw new ApiException(400, "invalid_bundle", "invalid export file JSON: " + error.getMessage());
+            }
+            if (parsed == null) {
+                throw new ApiException(400, "invalid_bundle", "export file is empty");
+            }
+            importGroups = new ArrayList<>();
+            if (parsed.groups != null) {
+                for (JsonLocalStorage.StoredGroup sg : parsed.groups) {
+                    if (sg != null && sg.name != null && !sg.name.isBlank()) {
+                        importGroups.add(JsonLocalStorage.fromStoredGroup(sg));
+                    }
+                }
+            }
+            importTracks = new ArrayList<>();
+            if (parsed.tracks != null) {
+                for (JsonLocalStorage.StoredTrack st : parsed.tracks) {
+                    if (st != null && st.name != null && !st.name.isBlank()) {
+                        importTracks.add(JsonLocalStorage.fromStoredTrack(st));
+                    }
+                }
+            }
+            importUsers = new ArrayList<>();
+            if (parsed.users != null) {
+                for (JsonLocalStorage.StoredUser su : parsed.users) {
+                    if (su != null && su.uuid != null && !su.uuid.isBlank()) {
+                        try {
+                            UUID uid = UUID.fromString(su.uuid.trim());
+                            if (!NIL_UUID.equals(uid)) {
+                                importUsers.add(JsonLocalStorage.fromStoredUser(su));
+                            }
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                }
+            }
+        }
+
+        int importedGroups = 0;
+        int importedTracks = 0;
+        int importedUsers = 0;
+        long rev;
+        String fileLabel = resolved.path().getFileName().toString();
+
+        rw.writeLock().lock();
+        try {
+            if (replace) {
+                Set<String> keepGroups = new HashSet<>();
+                keepGroups.add("default");
+                for (GroupRecord g : importGroups) {
+                    keepGroups.add(g.name().toLowerCase(Locale.ROOT));
+                }
+                for (String existing : new ArrayList<>(groups.keySet())) {
+                    if (!keepGroups.contains(existing)) {
+                        storage.deleteGroup(existing);
+                        groups.remove(existing);
+                    }
+                }
+
+                Set<String> keepTracks = new HashSet<>();
+                for (TrackRecord t : importTracks) {
+                    keepTracks.add(t.name().toLowerCase(Locale.ROOT));
+                }
+                for (String existing : new ArrayList<>(tracks.keySet())) {
+                    if (!keepTracks.contains(existing)) {
+                        storage.deleteTrack(existing);
+                        tracks.remove(existing);
+                    }
+                }
+
+                Set<UUID> keepUsers = new HashSet<>();
+                for (UserRecord u : importUsers) {
+                    keepUsers.add(u.uuid());
+                }
+                for (UUID existing : new ArrayList<>(users.keySet())) {
+                    if (!keepUsers.contains(existing)) {
+                        storage.deleteUser(existing);
+                        users.remove(existing);
+                    }
+                }
+            }
+
+            for (GroupRecord g : importGroups) {
+                String name = g.name().trim().toLowerCase(Locale.ROOT);
+                if (name.isEmpty()) continue;
+                GroupRecord normalized = new GroupRecord(
+                        name, g.displayName(), g.weight(), g.parents(), g.nodes(),
+                        g.meta(), g.prefixes(), g.suffixes(), g.metaEntries());
+                storage.saveGroup(normalized);
+                groups.put(name, normalized);
+                importedGroups++;
+            }
+            if (!groups.containsKey("default")) {
+                GroupRecord def = new GroupRecord("default", "", 0, List.of(), List.of(), Map.of(), List.of(), List.of(), List.of());
+                storage.saveGroup(def);
+                groups.put("default", def);
+            }
+
+            for (TrackRecord t : importTracks) {
+                String name = t.name().trim().toLowerCase(Locale.ROOT);
+                if (name.isEmpty()) continue;
+                TrackRecord normalized = new TrackRecord(name, t.groups());
+                storage.saveTrack(normalized);
+                tracks.put(name, normalized);
+                importedTracks++;
+            }
+
+            for (UserRecord u : importUsers) {
+                if (u.uuid() == null || NIL_UUID.equals(u.uuid())) continue;
+                storage.saveUser(u);
+                users.put(u.uuid(), u);
+                importedUsers++;
+            }
+
+            nameToUuid.clear();
+            for (UserRecord u : users.values()) {
+                if (!u.username().isEmpty()) {
+                    nameToUuid.put(u.username().toLowerCase(Locale.ROOT), u.uuid());
+                }
+            }
+
+            rev = revision.incrementAndGet();
+            logActionLocked(effActor, "general", fileLabel,
+                    String.format("Imported %d groups, %d tracks, %d users (format=%s, replace=%s)",
+                            importedGroups, importedTracks, importedUsers, format, replace));
+        } finally {
+            rw.writeLock().unlock();
+        }
+
+        notifyEvent(new ChangeEvent(rev, "reload", "", "", "", "", effActor, nowEpoch()));
+        return new ImportResult(fileLabel, format, importedGroups, importedTracks, importedUsers, replace, rev);
     }
 
     public VerboseSessionResult createVerboseSession(String actor, String commandAlias) throws IOException {

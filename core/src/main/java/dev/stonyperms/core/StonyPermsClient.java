@@ -1262,12 +1262,26 @@ public final class StonyPermsClient implements StonyPermsBackend {
     public TreeSessionResult createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions)
             throws IOException, InterruptedException {
+        return createTreeSession(root, actor, commandAlias, extraPermissions, null, null);
+    }
+
+    @Override
+    public TreeSessionResult createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts)
+            throws IOException, InterruptedException {
         requireWriteToken();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("root", (root == null || root.isBlank()) ? "." : root.trim());
         if (actor != null && !actor.isBlank()) body.put("actor", actor.trim());
         if (commandAlias != null && !commandAlias.isBlank()) body.put("commandAlias", commandAlias.trim());
         if (extraPermissions != null && !extraPermissions.isEmpty()) body.put("extraPermissions", extraPermissions);
+        if (targetPlayer != null && !targetPlayer.isBlank()) body.put("player", targetPlayer.trim());
+        if (contexts != null && !contexts.isEmpty()) body.put("contexts", contexts);
 
         HttpRequest request = writeRequest("/v1/tree/sessions", actor, null)
                 .header("Content-Type", "application/json")

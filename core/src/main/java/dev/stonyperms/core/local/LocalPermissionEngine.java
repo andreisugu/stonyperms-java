@@ -31,7 +31,18 @@ public final class LocalPermissionEngine {
     public record EngineCheckResult(Tri result, String source, Node node) {
     }
 
-    public record VerboseEntry(String subject, String permission, String result, String source, long timestamp) {
+    public record VerboseEntry(
+            String subject,
+            String permission,
+            String result,
+            String source,
+            String origin,
+            List<String> stackTrace,
+            long timestamp) {
+
+        public VerboseEntry(String subject, String permission, String result, String source, long timestamp) {
+            this(subject, permission, result, source, null, null, timestamp);
+        }
     }
 
     public record VerboseRecording(
@@ -145,6 +156,10 @@ public final class LocalPermissionEngine {
     private void recordCheckAt(String subject, String permission, Tri result, String source, long nowMs) {
         String safeSubject = subject == null ? "" : subject;
         String safePerm = permission == null ? "" : permission;
+        if (!recordActive) {
+            return;
+        }
+        VerboseCallerTracer.CallOrigin callOrigin = VerboseCallerTracer.capture();
         synchronized (recLock) {
             if (!recordActive || !matchesFilter(recordTargetFilter, recordQueryFilter, safeSubject, safePerm)) {
                 return;
@@ -159,6 +174,8 @@ public final class LocalPermissionEngine {
                         safePerm,
                         (result == null ? Tri.UNDEFINED : result).wireName(),
                         source == null ? "" : source,
+                        callOrigin.origin().isEmpty() ? null : callOrigin.origin(),
+                        callOrigin.stackTrace().isEmpty() ? null : callOrigin.stackTrace(),
                         nowMs));
             } else {
                 recordTruncated = true;

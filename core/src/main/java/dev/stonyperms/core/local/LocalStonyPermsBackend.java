@@ -7,9 +7,11 @@ import dev.stonyperms.core.ChangeEvent;
 import dev.stonyperms.core.CheckResult;
 import dev.stonyperms.core.EditorApplyResult;
 import dev.stonyperms.core.EditorSessionResult;
+import dev.stonyperms.core.ExportResult;
 import dev.stonyperms.core.GroupMember;
 import dev.stonyperms.core.GroupRecord;
 import dev.stonyperms.core.HealthInfo;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.LogEntry;
 import dev.stonyperms.core.MutationResult;
 import dev.stonyperms.core.ParentMode;
@@ -735,7 +737,18 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
     @Override
     public TreeSessionResult createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions) throws IOException {
-        return manager.createTreeSession(root, actor, commandAlias, extraPermissions);
+        return manager.createTreeSession(root, actor, commandAlias, extraPermissions, null, null);
+    }
+
+    @Override
+    public TreeSessionResult createTreeSession(
+            String root,
+            String actor,
+            String commandAlias,
+            List<String> extraPermissions,
+            String targetPlayer,
+            Map<String, String> contexts) throws IOException {
+        return manager.createTreeSession(root, actor, commandAlias, extraPermissions, targetPlayer, contexts);
     }
 
     @Override
@@ -756,6 +769,17 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
     @Override
     public boolean isVerboseRecording() {
         return manager.engine().isVerboseRecording();
+    }
+
+    @Override
+    public ExportResult exportToFile(String filename, String actor) throws IOException {
+        return manager.exportToFile(filename, actor);
+    }
+
+    @Override
+    public ImportResult importFromFile(String filename, String forcedFormat, boolean replace, String actor)
+            throws IOException {
+        return manager.importFromFile(filename, forcedFormat, replace, actor);
     }
 
     @Override

@@ -420,6 +420,19 @@ class StonyPermsHttpServerTest {
                 assertEquals("Bob", client.fetchSnapshotByName("Bob", Map.of()).user().username());
                 assertEquals(1, client.listUsers("", 0, 1).users().size());
 
+                // Per-player color-coded permission tree session
+                client.setPermission(uid.toString(), "paper.custom.fly", true, 0L, 0L, Map.of(), null, "tester", null);
+                TreeSessionResult playerTree = client.createTreeSession(
+                        "paper", "tester", "sp", List.of("paper.custom.fly", "paper.custom.admin"), "Bob", Map.of());
+                assertEquals(2, playerTree.count());
+                HttpResponse<String> playerTreeResp = HttpClient.newHttpClient().send(
+                        HttpRequest.newBuilder(URI.create(base + "/v1/tree/sessions/" + playerTree.token())).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, playerTreeResp.statusCode());
+                assertTrue(playerTreeResp.body().contains("\"targetUsername\":\"Bob\""), playerTreeResp.body());
+                assertTrue(playerTreeResp.body().contains("\"paper.custom.fly\":\"true\""), playerTreeResp.body());
+                assertTrue(playerTreeResp.body().contains("\"paper.custom.admin\":\"undefined\""), playerTreeResp.body());
+
                 client.clearUser(uid.toString(), "all", "tester", null);
                 client.deleteUser(uid.toString(), "tester", null);
                 client.deleteTrack("ladder", "tester", null);

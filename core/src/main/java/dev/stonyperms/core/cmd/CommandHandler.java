@@ -9,8 +9,10 @@ import dev.stonyperms.core.ContextParser;
 import dev.stonyperms.core.DurationParser;
 import dev.stonyperms.core.EditorApplyResult;
 import dev.stonyperms.core.EditorSessionResult;
+import dev.stonyperms.core.ExportResult;
 import dev.stonyperms.core.GroupMember;
 import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.LogEntry;
 import dev.stonyperms.core.MutationResult;
 import dev.stonyperms.core.Node;
@@ -150,6 +152,16 @@ public final class CommandHandler {
             case "verbose" -> {
                 if (!requireWrite(sender)) return true;
                 handleVerbose(sender, label, args);
+                return true;
+            }
+            case "export" -> {
+                if (!requireWrite(sender)) return true;
+                handleExport(sender, label, args);
+                return true;
+            }
+            case "import" -> {
+                if (!requireWrite(sender)) return true;
+                handleImport(sender, label, args);
                 return true;
             }
             default -> {
@@ -1265,6 +1277,9 @@ public final class CommandHandler {
             }
             if (canWrite) {
                 top.addAll(List.of("sync", "networksync", "bulkupdate", "log", "editor", "applyedits", "tree", "verbose"));
+                if (api.isStandalone()) {
+                    top.addAll(List.of("export", "import"));
+                }
             }
             return filter(top, prefix);
         }
@@ -1340,8 +1355,21 @@ public final class CommandHandler {
                 return filter(List.of("20", "50", "targetType=user", "targetType=group", "target=", "actor="), current);
             }
         }
-        if (root.equals("tree") && canWrite && idx == 1) {
-            return filter(List.of(".", "bukkit", "minecraft", "stonyperms", "gate"), current);
+        if (root.equals("tree") && canWrite) {
+            if (idx == 1) {
+                return filter(List.of(".", "bukkit", "minecraft", "stonyperms", "gate"), current);
+            }
+            if (idx == 2) {
+                return filter(platform.onlinePlayerNames(), current);
+            }
+        }
+        if (root.equals("import") && canWrite) {
+            if (idx == 1) {
+                return filter(List.of("luckperms"), current);
+            }
+            if (idx == 2 || idx == 3) {
+                return filter(List.of("--replace"), current);
+            }
         }
         if (root.equals("verbose") && canWrite && idx == 1) {
             List<String> opts = api.isStandalone()
@@ -1647,15 +1675,23 @@ public final class CommandHandler {
 
     private void handleTree(Object sender, String label, List<String> args) {
         String rootPrefix = args.size() >= 2 ? args.get(1) : ".";
+        String targetPlayer = args.size() >= 3 ? args.get(2) : null;
+        Map<String, String> contexts = Map.of();
+        if (targetPlayer != null && !targetPlayer.isBlank()) {
+            Optional<CommandPlatform.OnlinePlayerRef> online = platform.findOnlinePlayer(targetPlayer);
+            contexts = online.map(ref -> ref.contexts().isEmpty() ? platform.defaultContexts() : ref.contexts())
+                    .orElseGet(platform::defaultContexts);
+        }
         String actor = platform.actorName(sender);
-        api.createTreeSession(rootPrefix, actor, label, platform.collectKnownPermissions())
+        api.createTreeSession(rootPrefix, actor, label, platform.collectKnownPermissions(), targetPlayer, contexts)
                 .whenComplete((TreeSessionResult res, Throwable err) -> {
                     if (err != null) {
                         platform.sendMessage(sender, "Failed to generate permission tree: " + formatError(err));
                         return;
                     }
+                    String targetNote = (targetPlayer != null && !targetPlayer.isBlank()) ? " for " + targetPlayer : "";
                     platform.sendUrlMessage(sender,
-                            "[StonyPerms] Permission tree (" + res.count() + " nodes):",
+                            "[StonyPerms] Permission tree" + targetNote + " (" + res.count() + " nodes):",
                             res.url(),
                             "Click to open Permission Tree Viewer");
                 });
@@ -1723,9 +1759,71 @@ public final class CommandHandler {
         });
     }
 
+    private void handleExport(Object sender, String label, List<String> args) {
+        if (!api.isStandalone()) {
+            platform.sendMessage(sender, "Export requires standalone mode (bridge mode stores data on Gate/Velocity).");
+            return;
+        }
+        if (args.size() < 2) {
+            platform.sendMessage(sender, "Usage: /" + label + " export <filename.json|filename.json.gz>");
+            return;
+        }
+        String actor = platform.actorName(sender);
+        api.exportToFile(args.get(1), actor).whenComplete((ExportResult res, Throwable err) -> {
+            if (err != null) {
+                platform.sendMessage(sender, "Export failed: " + formatError(err));
+                return;
+            }
+            platform.sendMessage(sender, String.format(
+                    "Exported %d groups, %d tracks, %d users to %s.",
+                    res.groups(), res.tracks(), res.users(), res.filename()));
+        });
+    }
+
+    private void handleImport(Object sender, String label, List<String> args) {
+        if (!api.isStandalone()) {
+            platform.sendMessage(sender, "Import requires standalone mode (bridge mode stores data on Gate/Velocity).");
+            return;
+        }
+        if (args.size() < 2) {
+            platform.sendMessage(sender, "Usage: /" + label + " import [luckperms] <filename> [--replace]");
+            return;
+        }
+        boolean replace = false;
+        String forcedFormat = "";
+        String filename = "";
+        for (int i = 1; i < args.size(); i++) {
+            String tok = args.get(i);
+            if ("--replace".equalsIgnoreCase(tok)) {
+                replace = true;
+            } else if (filename.isEmpty() && forcedFormat.isEmpty()
+                    && ("luckperms".equalsIgnoreCase(tok) || "lp".equalsIgnoreCase(tok))) {
+                forcedFormat = "luckperms";
+            } else if (filename.isEmpty()) {
+                filename = tok;
+            }
+        }
+        if (filename.isEmpty()) {
+            platform.sendMessage(sender, "Usage: /" + label + " import [luckperms] <filename> [--replace]");
+            return;
+        }
+        String actor = platform.actorName(sender);
+        api.importFromFile(filename, forcedFormat, replace, actor).whenComplete((ImportResult res, Throwable err) -> {
+            if (err != null) {
+                platform.sendMessage(sender, "Import failed: " + formatError(err));
+                return;
+            }
+            String fmt = (res.format() != null && !res.format().isEmpty() && !"stonyperms".equals(res.format()))
+                    ? "format=" + res.format() + ", " : "";
+            platform.sendMessage(sender, String.format(
+                    "Imported %d groups, %d tracks, %d users from %s (%sreplace=%s, rev=%d).",
+                    res.groups(), res.tracks(), res.users(), res.filename(), fmt, res.replaced(), res.revision()));
+        });
+    }
+
     private void sendUsage(Object sender, String label) {
         platform.sendMessage(sender,
-                "Usage: /" + label + " <status|info|refresh|check|search|reload|sync|networksync|bulkupdate|user|group|track|log|editor|applyedits|tree|verbose>");
+                "Usage: /" + label + " <status|info|refresh|check|search|reload|sync|networksync|bulkupdate|user|group|track|log|editor|applyedits|tree|verbose|export|import>");
     }
 
     private static boolean isModifierToken(String tok) {

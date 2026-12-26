@@ -826,6 +826,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
             Snapshot prev = appliedSnapshots.put(id, snapshot);
             if (prev == null || prev.revision() != snapshot.revision() || !prev.equals(snapshot)) {
+                player.updateCommands();
                 long prevRev = prev == null ? -1L : prev.revision();
                 if (api != null) {
                     api.notifyUserUpdated(id, snapshot);
@@ -843,13 +844,21 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         UUID id = player.getUniqueId();
         if (!paperConfig.failClosed()) {
             applier.apply(player, Map.of());
+            player.updateCommands();
             return;
         }
         Set<String> permissions = new java.util.HashSet<>(universe.collect());
         permissions.addAll(managedKeys.getOrDefault(id, Set.of()));
         applier.apply(player, PaperMaterialization.failClosedValues(permissions));
         clearPlayerDisplay(player);
+        player.updateCommands();
     }
+
+    private static final LegacyComponentSerializer LEGACY_HEX_SERIALIZER = LegacyComponentSerializer.builder()
+            .character('\u00a7')
+            .hexColors()
+            .useUnusualXRepeatedCharacterHexFormat()
+            .build();
 
     private void applyPlayerDisplay(Player player, UserInfo user) {
         PaperConfig config = paperConfig;
@@ -858,7 +867,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
         String formatted = DisplayFormat.translateAlternateColorCodes(
                 DisplayFormat.formatDisplayName(user, player.getName()));
-        Component display = LegacyComponentSerializer.legacySection().deserialize(formatted);
+        Component display = LEGACY_HEX_SERIALIZER.deserialize(formatted);
         player.displayName(display);
         player.playerListName(display);
     }
@@ -874,12 +883,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     static Component renderChatMessage(String format, UserInfo user, String username, Component message) {
         DisplayFormat.ChatParts parts = DisplayFormat.formatChatParts(format, user, username);
-        LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
-        Component before = legacy.deserialize(DisplayFormat.translateAlternateColorCodes(parts.beforeMessage()));
+        Component before = LEGACY_HEX_SERIALIZER.deserialize(
+                DisplayFormat.translateAlternateColorCodes(parts.beforeMessage()));
         Component after = parts.afterMessage().isEmpty()
                 ? Component.empty()
-                : legacy.deserialize(DisplayFormat.translateAlternateColorCodes(parts.afterMessage()));
-        NamedTextColor msgColor = namedColorForCode(DisplayFormat.trailingColorCode(parts.beforeMessage()));
+                : LEGACY_HEX_SERIALIZER.deserialize(DisplayFormat.translateAlternateColorCodes(parts.afterMessage()));
+        String trailingHex = DisplayFormat.trailingHexColor(parts.beforeMessage());
+        net.kyori.adventure.text.format.TextColor msgColor = trailingHex != null
+                ? net.kyori.adventure.text.format.TextColor.fromHexString(trailingHex)
+                : namedColorForCode(DisplayFormat.trailingColorCode(parts.beforeMessage()));
         Component msgPart = msgColor == null ? message : message.colorIfAbsent(msgColor);
         return Component.text().append(before).append(msgPart).append(after).build();
     }

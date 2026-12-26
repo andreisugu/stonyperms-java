@@ -31,6 +31,11 @@ class FabricDisplayManagerTest {
         assertEquals("[VIP] Andrei: &4raw-text", chat.getString());
         assertEquals(TextColor.fromLegacyFormat(ChatFormatting.WHITE),
                 FabricLegacyText.trailingStyle("&a[VIP] Andrei&r&7: &f").getColor());
+
+        Component hexPrefix = FabricLegacyText.parse("&#FF55AA\u2605 [VIP] ");
+        assertEquals("\u2605 [VIP] ", hexPrefix.getString());
+        assertEquals(TextColor.fromRgb(0xFF55AA),
+                FabricLegacyText.trailingStyle("&#FF55AA\u2605 [VIP] ").getColor());
     }
 
     @Test

@@ -40,5 +40,10 @@ class DisplayFormatTest {
         assertEquals('4', DisplayFormat.trailingColorCode("&4&l[Owner] "));
         assertEquals('\0', DisplayFormat.trailingColorCode("&4[Owner] &r"));
         assertEquals('7', DisplayFormat.trailingColorCode("&7"));
+        assertEquals("\u00a7#ff55aa\u2605 [VIP] ", DisplayFormat.translateAlternateColorCodes("&#FF55AA\u2605 [VIP] "));
+        assertEquals("#ff55aa", DisplayFormat.trailingHexColor("&a[Old] &#FF55AA[New] "));
+        assertEquals('\0', DisplayFormat.trailingColorCode("&a[Old] &#FF55AA[New] "));
+        assertEquals(null, DisplayFormat.trailingHexColor("&#FF55AA[New] &f"));
+        assertEquals(null, DisplayFormat.trailingHexColor("&#FF55AA[New] &r"));
     }
 }

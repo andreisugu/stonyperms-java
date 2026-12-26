@@ -50,5 +50,10 @@ class NeoForgeDisplayManagerTest {
         assertEquals("[VIP] Stevie *: hello neo!", rendered.getString());
         assertEquals(TextColor.fromLegacyFormat(ChatFormatting.WHITE),
                 NeoForgeLegacyText.trailingStyle("&6[VIP] Stevie &7*&r&7: &f").getColor());
+
+        Component hexPrefix = NeoForgeLegacyText.parse("&#22CC88\u2605 [Neo] ");
+        assertEquals("\u2605 [Neo] ", hexPrefix.getString());
+        assertEquals(TextColor.fromRgb(0x22CC88),
+                NeoForgeLegacyText.trailingStyle("&#22CC88\u2605 [Neo] ").getColor());
     }
 }

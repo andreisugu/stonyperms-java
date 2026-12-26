@@ -23,4 +23,16 @@ class PaperChatRenderTest {
         assertEquals("[VIP] Andrei: &4not-parsed", PlainTextComponentSerializer.plainText().serialize(rendered));
         assertEquals(NamedTextColor.WHITE, rendered.children().get(1).color());
     }
+
+    @Test
+    void rendersHexPrefixUnicodeAndSpecialCharsSafely() {
+        UserInfo vip = new UserInfo("u1", "Andrei", "vip", false, Map.of(), "&#FF55AA\u2605 [VIP] ", "");
+        Component message = Component.text("100% $10 &4raw");
+
+        Component rendered = StonyPermsPlugin.renderChatMessage(
+                "{prefix}{name}{suffix}&r&7: &#22CC88{message}", vip, "Andrei", message);
+
+        assertEquals("\u2605 [VIP] Andrei: 100% $10 &4raw", PlainTextComponentSerializer.plainText().serialize(rendered));
+        assertEquals(net.kyori.adventure.text.format.TextColor.fromHexString("#22cc88"), rendered.children().get(1).color());
+    }
 }

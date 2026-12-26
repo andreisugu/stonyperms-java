@@ -68,7 +68,7 @@ class StonyPermsHttpServerTest {
     @Test
     void fullGateContractRoundTripWithClientAndSse(@TempDir Path tempDir) throws Exception {
         WebAssetProvider assets = path -> switch (path) {
-            case "index.html" -> "<html><head></head><body><script src=\"./app.js\"></script></body></html>"
+            case "index.html" -> "<html><head></head><body><script src=\"/app.js\"></script></body></html>"
                     .getBytes(StandardCharsets.UTF_8);
             case "app.js" -> "console.log('stonyperms');".getBytes(StandardCharsets.UTF_8);
             default -> null;
@@ -93,12 +93,19 @@ class StonyPermsHttpServerTest {
             assertEquals(200, healthz.statusCode());
             assertTrue(healthz.body().contains("\"ok\""));
 
-            HttpResponse<String> webPage = rawHttp.send(
-                    HttpRequest.newBuilder(URI.create(base + "/editor")).GET().build(),
+            for (String spaRoute : List.of("/", "/editor", "/editor/", "/verbose", "/tree", "/wiki", "/wiki/", "/wiki/group-commands", "/wiki/group-commands/")) {
+                HttpResponse<String> webPage = rawHttp.send(
+                        HttpRequest.newBuilder(URI.create(base + spaRoute)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, webPage.statusCode(), "SPA route " + spaRoute);
+                assertTrue(webPage.body().contains("window.STONYPERMS_VERSION=\"0.4.0-test\";"));
+                assertEquals("nosniff", webPage.headers().firstValue("X-Content-Type-Options").orElse(""));
+            }
+
+            HttpResponse<String> badWikiAsset = rawHttp.send(
+                    HttpRequest.newBuilder(URI.create(base + "/wiki/styles.css")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, webPage.statusCode());
-            assertTrue(webPage.body().contains("window.STONYPERMS_VERSION=\"0.4.0-test\";"));
-            assertEquals("nosniff", webPage.headers().firstValue("X-Content-Type-Options").orElse(""));
+            assertEquals(404, badWikiAsset.statusCode());
 
             HttpResponse<String> jsAsset = rawHttp.send(
                     HttpRequest.newBuilder(URI.create(base + "/app.js")).GET().build(),

@@ -215,8 +215,7 @@ public final class StonyPermsHttpServer implements AutoCloseable {
             }
 
             if ("GET".equals(method)) {
-                if ("/".equals(rawPath) || "/editor".equals(rawPath) || "/verbose".equals(rawPath)
-                        || "/tree".equals(rawPath) || "/wiki".equals(rawPath)) {
+                if (isWebSpaRoute(rawPath)) {
                     handleWebHtml(exchange);
                     return;
                 }
@@ -805,6 +804,24 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     // -------------------------------------------------------------------------
     // Embedded Web UI Handlers
     // -------------------------------------------------------------------------
+
+    private static boolean isWebSpaRoute(String rawPath) {
+        if ("/".equals(rawPath)
+                || "/editor".equals(rawPath) || "/editor/".equals(rawPath)
+                || "/verbose".equals(rawPath) || "/verbose/".equals(rawPath)
+                || "/tree".equals(rawPath) || "/tree/".equals(rawPath)
+                || "/wiki".equals(rawPath) || "/wiki/".equals(rawPath)) {
+            return true;
+        }
+        if (rawPath.startsWith("/wiki/")) {
+            String rest = rawPath.substring("/wiki/".length());
+            if (rest.endsWith("/")) {
+                rest = rest.substring(0, rest.length() - 1);
+            }
+            return !rest.isEmpty() && !rest.contains("/") && !rest.contains(".");
+        }
+        return false;
+    }
 
     private void handleWebHtml(HttpExchange exchange) throws IOException {
         byte[] page = webAssets.load("index.html");

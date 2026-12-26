@@ -42,8 +42,8 @@ public interface WebAssetProvider {
     }
 
     /**
-     * Injects {@code window.STONYPERMS_VERSION} before {@code <script src="./app.js"></script>},
-     * matching {@code stonyperms-gate/api/web.go#injectWebVersion}.
+     * Injects {@code window.STONYPERMS_VERSION} before {@code <script src="/app.js"></script>}
+     * (or legacy {@code ./app.js}), matching {@code stonyperms-gate/api/web.go#injectWebVersion}.
      */
     static byte[] injectWebVersion(byte[] htmlBytes, String version) {
         if (htmlBytes == null || version == null || version.isBlank()) {
@@ -52,10 +52,11 @@ public interface WebAssetProvider {
         String html = new String(htmlBytes, StandardCharsets.UTF_8);
         String quoted = new Gson().toJson(version.trim());
         String tag = "<script>window.STONYPERMS_VERSION=" + quoted + ";</script>\n";
-        String appScript = "<script src=\"./app.js\"></script>";
-        int idx = html.indexOf(appScript);
-        if (idx >= 0) {
-            return (html.substring(0, idx) + tag + html.substring(idx)).getBytes(StandardCharsets.UTF_8);
+        for (String appScript : new String[]{"<script src=\"/app.js\"></script>", "<script src=\"./app.js\"></script>"}) {
+            int idx = html.indexOf(appScript);
+            if (idx >= 0) {
+                return (html.substring(0, idx) + tag + html.substring(idx)).getBytes(StandardCharsets.UTF_8);
+            }
         }
         int headIdx = html.indexOf("</head>");
         if (headIdx >= 0) {

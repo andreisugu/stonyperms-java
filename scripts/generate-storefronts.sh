@@ -219,8 +219,8 @@ ${PAPER_PRERELEASE_NOTE}
 
 | Mode | Best For | Storage / Source of Truth | Commands |
 | :--- | :--- | :--- | :--- |
-| **\`standalone\`** | Single Paper or Folia servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
-| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+| **\`standalone\`** *(default)* | Single Paper or Folia servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
 
 ---
 
@@ -345,8 +345,8 @@ cat > "$STAGE/fabric.md" <<EOF
 
 | Mode | Best For | Storage / Source of Truth | Commands |
 | :--- | :--- | :--- | :--- |
-| **\`standalone\`** | Single Fabric or Quilt servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
-| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+| **\`standalone\`** *(default)* | Single Fabric or Quilt servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
 
 ---
 
@@ -452,8 +452,8 @@ ${NEOFORGE_PRERELEASE_NOTE}
 
 | Mode | Best For | Storage / Source of Truth | Commands |
 | :--- | :--- | :--- | :--- |
-| **\`standalone\`** | Single NeoForge servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
-| **\`bridge\`** *(default)* | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
+| **\`standalone\`** *(default)* | Single NeoForge servers or SQL-backed setups without a proxy hub | Local **JSON**, **SQLite** (\`${SQLITE_VER}\`), **MariaDB/MySQL** (\`${MARIADB_VER}\`), or **PostgreSQL** (\`${POSTGRES_VER}\`) via HikariCP \`${HIKARI_VER}\` | \`/stonyperms\` and \`/sp\` |
+| **\`bridge\`** | Multi-server networks behind Gate or Velocity | Syncs snapshots from **StonyPerms Gate** or **StonyPerms Velocity** via Bearer HTTP + live \`GET /v1/events\` SSE | \`/stonyperms\` *(leaves \`/sp\` to the proxy)* |
 
 ---
 

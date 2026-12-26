@@ -1,8 +1,8 @@
 # StonyPerms Java (Paper)
 # Schema version used by automatic config migration.
 config-version: 2
-# Mode: "bridge" (backed by Gate HTTP/SSE) or "standalone" (self-contained local JSON store + command /sp).
-mode: "bridge"
+# Mode: "standalone" (default, self-contained local JSON/SQL store + /sp) or "bridge" (synced with Gate/Velocity HTTP + SSE).
+mode: "standalone"
 
 api:
   # StonyPerms Gate API. Prefer loopback; for a remote backend use a private
@@ -83,9 +83,11 @@ use-stale-on-error: true
 # Apply attachments to operators too. Set false to leave ops fully vanilla.
 apply-to-ops: true
 
-# Cross-server write integration (fail-closed by default in bridge mode; defaults to true when omitted in standalone mode).
+# Write control:
+# - In standalone mode: enabled by default (set enabled: false to make it read-only).
+# - In bridge mode: disabled by default (set enabled: true + a separate api.write-token to allow remote writes).
 write:
-  enabled: false
+  # enabled: false
   default-actor: ""
 
 # Live SSE invalidation stream (GET /v1/events) in bridge mode.

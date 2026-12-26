@@ -55,7 +55,7 @@ public record NeoForgeConfig(
     private static final String DEFAULT_CONFIG = """
             {
               "configVersion": 2,
-              "mode": "bridge",
+              "mode": "standalone",
               "api": {
                 "url": "http://127.0.0.1:8737",
                 "token": "",
@@ -107,7 +107,6 @@ public record NeoForgeConfig(
               "useStaleOnError": true,
               "applyToOps": true,
               "write": {
-                "enabled": false,
                 "defaultActor": ""
               },
               "sse": {
@@ -137,7 +136,8 @@ public record NeoForgeConfig(
         }
         Path file = configDir.resolve(FILE_NAME);
         if (!Files.isRegularFile(file)) {
-            return false;
+            // Fresh installs generate DEFAULT_CONFIG which defaults to standalone mode.
+            return true;
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -161,13 +161,17 @@ public record NeoForgeConfig(
             return root;
         }
         try {
-            String mode = root.has("mode") && root.get("mode").isJsonPrimitive()
-                    ? root.get("mode").getAsString() : "bridge";
+            boolean hadMode = root.has("mode") && root.get("mode").isJsonPrimitive();
+            String mode = hadMode ? root.get("mode").getAsString() : "bridge";
             boolean standalone = "standalone".equalsIgnoreCase(mode);
             JsonObject existingWrite = object(root, "write");
             boolean hadWriteEnabled = existingWrite.has("enabled");
             Path backup = file.resolveSibling(file.getFileName() + ".bak-v" + version + "-" + System.currentTimeMillis());
             Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
+            if (!hadMode) {
+                // Legacy v0/v1 configs predate standalone mode; preserve bridge behavior across migration.
+                root.addProperty("mode", "bridge");
+            }
             JsonObject defaults = JsonParser.parseString(DEFAULT_CONFIG).getAsJsonObject();
             deepMergeDefaults(root, defaults);
             if (standalone && !hadWriteEnabled) {

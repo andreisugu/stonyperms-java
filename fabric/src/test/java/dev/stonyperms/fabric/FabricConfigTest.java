@@ -18,12 +18,42 @@ class FabricConfigTest {
     Path configDir;
 
     @Test
-    void createsDefaultConfigAndReadsTokenFile() throws Exception {
-        Files.writeString(configDir.resolve("token"), "file-token-0123456789\n");
+    void createsDefaultConfigInStandaloneModeWithWritesEnabled() throws Exception {
+        assertTrue(FabricConfig.peekIsStandalone(configDir));
 
         FabricConfig config = FabricConfig.load(configDir, null);
 
         assertTrue(Files.exists(configDir.resolve(FabricConfig.FILE_NAME)));
+        assertTrue(config.isStandalone());
+        assertEquals(FabricConfig.Mode.STANDALONE, config.mode());
+        assertNull(config.apiUrl());
+        assertTrue(config.writeEnabled());
+        assertFalse(config.sseEnabled());
+        assertEquals(30, config.refreshSeconds());
+        assertTrue(config.failClosed());
+        assertTrue(config.useStaleOnError());
+        assertTrue(config.applyToOps());
+        assertTrue(config.displayEnabled());
+        assertTrue(config.chatEnabled());
+        assertEquals("{prefix}{name}{suffix}&r&7: &f{message}", config.chatFormat());
+        assertFalse(config.isRemotePlainHttp());
+    }
+
+    @Test
+    void readsBridgeConfigAndTokenFile() throws Exception {
+        Files.writeString(configDir.resolve("token"), "file-token-0123456789\n");
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge",
+                  "api": {"url": "http://127.0.0.1:8737", "tokenFile": "token"}
+                }
+                """);
+        assertFalse(FabricConfig.peekIsStandalone(configDir));
+
+        FabricConfig config = FabricConfig.load(configDir, null);
+
+        assertFalse(config.isStandalone());
         assertEquals("file-token-0123456789", config.token());
         assertEquals(30, config.refreshSeconds());
         assertTrue(config.failClosed());
@@ -53,6 +83,7 @@ class FabricConfigTest {
 
         FabricConfig config = FabricConfig.load(configDir, "env-token-0123456789");
 
+        assertFalse(config.isStandalone());
         assertEquals("env-token-0123456789", config.token());
         assertEquals("survival", config.serverName());
         assertEquals(10, config.refreshSeconds());
@@ -115,14 +146,22 @@ class FabricConfigTest {
     }
 
     @Test
-    void missingTokenIsRejected() {
+    void missingTokenIsRejectedInBridgeMode() throws Exception {
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "bridge"}
+                """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null));
     }
 
     @Test
     void parsesStandaloneModeWithoutApiOrTokensAndSupportsPeek() throws Exception {
+        assertTrue(FabricConfig.peekIsStandalone(configDir));
+        Files.writeString(configDir.resolve(FabricConfig.LEGACY_FILE_NAME), """
+                {"api": {"url": "http://127.0.0.1:8737", "token": "legacy-token-0123456789"}}
+                """);
         assertFalse(FabricConfig.peekIsStandalone(configDir));
+        Files.delete(configDir.resolve(FabricConfig.LEGACY_FILE_NAME));
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
                 {
                   "mode": "standalone",

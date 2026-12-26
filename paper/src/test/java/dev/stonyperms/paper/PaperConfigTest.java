@@ -19,6 +19,28 @@ class PaperConfigTest {
     Path dataFolder;
 
     @Test
+    void bundledDefaultConfigBootsStandaloneWithWritesEnabledAndCleanBridgeSwitch() throws Exception {
+        YamlConfiguration bundled;
+        try (var in = PaperConfigTest.class.getClassLoader().getResourceAsStream("config.yml");
+             var reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(in), java.nio.charset.StandardCharsets.UTF_8)) {
+            bundled = YamlConfiguration.loadConfiguration(reader);
+        }
+
+        PaperConfig standalone = PaperConfig.from(bundled, dataFolder, null, null);
+        assertTrue(standalone.isStandalone());
+        assertTrue(standalone.writeEnabled());
+        assertFalse(standalone.sseEnabled());
+
+        // Switching only mode to "bridge" + providing a read token must stay fail-closed on writes.
+        bundled.set("mode", "bridge");
+        bundled.set("api.token", "inline-token-0123456789");
+        PaperConfig bridge = PaperConfig.from(bundled, dataFolder, null, null);
+        assertFalse(bridge.isStandalone());
+        assertFalse(bridge.writeEnabled());
+        assertTrue(bridge.sseEnabled());
+    }
+
+    @Test
     void readsDefaultsAndInlineToken() throws Exception {
         YamlConfiguration config = new YamlConfiguration();
         config.set("api.token", "inline-token-0123456789");

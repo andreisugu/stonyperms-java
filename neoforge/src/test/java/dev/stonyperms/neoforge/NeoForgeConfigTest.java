@@ -19,7 +19,33 @@ class NeoForgeConfigTest {
     private static final String WRITE_TOKEN = "fedcba9876543210fedcba9876543210";
 
     @Test
+    void createsDefaultConfigInStandaloneModeWithWritesEnabled(@TempDir Path dir) throws Exception {
+        assertTrue(NeoForgeConfig.peekIsStandalone(dir));
+
+        NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
+
+        assertTrue(cfg.isStandalone());
+        assertTrue(cfg.writeEnabled());
+        assertFalse(cfg.sseEnabled());
+        assertTrue(cfg.failClosed());
+        assertTrue(cfg.applyToOps());
+        assertTrue(cfg.displayEnabled());
+        assertTrue(cfg.chatEnabled());
+        assertEquals("neoforge", cfg.effectiveDefaultActor());
+        assertFalse(cfg.isRemotePlainHttp());
+        assertTrue(Files.isRegularFile(dir.resolve(NeoForgeConfig.FILE_NAME)));
+    }
+
+    @Test
     void loadsBridgeConfigFromEnvToken(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge"
+                }
+                """, StandardCharsets.UTF_8);
+        assertFalse(NeoForgeConfig.peekIsStandalone(dir));
+
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, VALID_TOKEN, null);
 
         assertFalse(cfg.isStandalone());
@@ -33,7 +59,6 @@ class NeoForgeConfigTest {
         assertTrue(cfg.chatEnabled());
         assertEquals("neoforge", cfg.effectiveDefaultActor());
         assertFalse(cfg.isRemotePlainHttp());
-        assertTrue(Files.isRegularFile(dir.resolve(NeoForgeConfig.FILE_NAME)));
     }
 
     @Test
@@ -62,7 +87,10 @@ class NeoForgeConfigTest {
     }
 
     @Test
-    void rejectsBridgeWithoutToken(@TempDir Path dir) {
+    void rejectsBridgeWithoutToken(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "bridge"}
+                """, StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
     }
 
@@ -97,6 +125,22 @@ class NeoForgeConfigTest {
         assertTrue(cfg.writeEnabled());
         String saved = Files.readString(dir.resolve(NeoForgeConfig.FILE_NAME), StandardCharsets.UTF_8);
         assertTrue(saved.contains("\"configVersion\": 2"));
+    }
+
+    @Test
+    void migratesLegacyV0ConfigWithoutModeAsBridge(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+                {
+                  "api": { "url": "http://127.0.0.1:8737", "token": "%s" },
+                  "serverName": "legacy-forge"
+                }
+                """.formatted(VALID_TOKEN), StandardCharsets.UTF_8);
+
+        NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
+        assertFalse(cfg.isStandalone());
+        assertFalse(cfg.writeEnabled());
+        String saved = Files.readString(dir.resolve(NeoForgeConfig.FILE_NAME), StandardCharsets.UTF_8);
+        assertTrue(saved.contains("\"mode\": \"bridge\""));
     }
 
     @Test

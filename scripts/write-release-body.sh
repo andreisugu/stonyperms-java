@@ -118,20 +118,34 @@ subject=${subject//|/\\|}
 
 # The body is markdown, so its backticks are code spans: they are escaped here to stay
 # literal.
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 {
     case "$KIND" in
         versioned)
-            printf "\`StonyPerms Java v%s\` publishes one jar per module, and they are not\n" "$VERSION"
-            printf "interchangeable. \`core\` is the library the platform jars bundle: it is the code\n"
-            printf "they share, and it is not what an operator installs. Install \`paper\` on a Paper\n"
-            printf "server, \`fabric\` on a Fabric server, \`neoforge\` on a NeoForge server, or \`velocity\` on a Velocity proxy. Downloading\n"
-            printf "\`core\` on its own leaves you with nothing to load. Every jar is built from the tagged commit.\n\n"
+            if [[ -x "$SCRIPT_DIR/generate-release-notes.sh" ]]; then
+                "$SCRIPT_DIR/generate-release-notes.sh" "v${VERSION}" "$PREVIOUS_TAG" "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+            fi
+            printf "### Choosing the Right JAR (\`StonyPerms Java v%s\`)\n\n" "$VERSION"
+            printf -- "- **Paper / Folia:** \`stonyperms-java-paper-%s.jar\` -> \`plugins/\`\n" "$VERSION"
+            printf -- "- **Fabric / Quilt:** \`stonyperms-java-fabric-%s.jar\` -> \`mods/\` *(bundles \`fabric-permissions-api\`)*\n" "$VERSION"
+            printf -- "- **NeoForge:** \`stonyperms-java-neoforge-%s.jar\` -> \`mods/\`\n" "$VERSION"
+            printf -- "- **Velocity Proxy:** \`stonyperms-java-velocity-%s.jar\` -> \`plugins/\`\n" "$VERSION"
+            printf -- "- \`core\` is the shared library already bundled inside each platform jar — do not install it directly.\n\n"
             ;;
         nightly)
             printf "Rolling \`nightly\` build of the StonyPerms Java modules, from the tip of \`main\`.\n\n"
             ;;
     esac
 
+    printf '### Assets & Checksums\n\n'
+    printf '| Asset | SHA-256 |\n'
+    printf '| :--- | :--- |\n'
+    while read -r sum name; do
+        [[ -n "${name:-}" ]] || continue
+        printf "| \`%s\` | \`%s\` |\n" "$name" "$sum"
+    done <"$SUMS"
+
+    printf '\n<details>\n<summary>Build metadata</summary>\n\n'
     printf '| Field | Value |\n'
     printf '| :--- | :--- |\n'
     printf "| Commit | \`%s\` |\n" "$short_sha"
@@ -139,20 +153,11 @@ subject=${subject//|/\\|}
     printf '| Built | %s |\n' "$built_at"
     printf '| Workflow run | [%s](%s) |\n' "$GITHUB_RUN_ID" "$run_url"
     printf "| Trigger | \`%s\` |\n" "$GITHUB_EVENT_NAME"
+    printf '\n</details>\n\n'
 
-    printf '\n| Asset | SHA-256 |\n'
-    printf '| :--- | :--- |\n'
-    while read -r sum name; do
-        [[ -n "${name:-}" ]] || continue
-        printf "| \`%s\` | \`%s\` |\n" "$name" "$sum"
-    done <"$SUMS"
-
-    printf '\n'
     case "$KIND" in
         versioned)
-            printf "The jars were built by \`.github/workflows/release.yml\` from this tag.\n"
-            printf "\`SHA256SUMS\` in the same release repeats every digest above, so\n"
-            printf "\`sha256sum -c SHA256SUMS\` verifies a download.\n"
+            printf "Verify downloads with \`sha256sum -c SHA256SUMS\`.\n"
             ;;
         nightly)
             printf "This is a prerelease rebuilt by CI on every successful \`main\` build: the assets\n"

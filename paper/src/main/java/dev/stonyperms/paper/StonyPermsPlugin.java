@@ -403,7 +403,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         Command cmd = new Command(
                 "sp",
                 "StonyPerms standalone permission administration",
-                "/sp <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>",
+                "/sp <help|info|status|sync|networksync|reload|reloadconfig|check|search|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|user|group|track|log|editor|applyedits|tree|verbose|bulkupdate|export|import>",
                 List.of()) {
             @Override
             public boolean execute(CommandSender sender, String commandLabel, String[] args) {

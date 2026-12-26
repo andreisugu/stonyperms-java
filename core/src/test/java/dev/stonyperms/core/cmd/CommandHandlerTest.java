@@ -152,6 +152,8 @@ class CommandHandlerTest {
                 respond(exchange, 200, "{\"revision\":1,\"groups\":[{\"name\":\"vip\",\"weight\":50,\"displayName\":\"VIP\"}]}");
             } else if (path.equals("/v1/groups") && method.equals("POST")) {
                 respond(exchange, 201, "{\"revision\":2,\"group\":{\"name\":\"vip\",\"weight\":50,\"displayName\":\"VIP\"}}");
+            } else if (path.equals("/v1/groups/vip/members") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":3,\"members\":[{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"permanent\":true}]}");
             } else if (path.startsWith("/v1/groups/")) {
                 respond(exchange, 200, "{\"revision\":3,\"group\":{\"name\":\"vip\",\"weight\":60,\"displayName\":\"VIP\"}}");
             } else if (path.startsWith("/v1/users/")) {
@@ -242,6 +244,8 @@ class CommandHandlerTest {
                 respond(exchange, 200, "{\"revision\":12,\"user\":{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"primaryGroup\":\"default\",\"nodes\":[{\"key\":\"essentials.fly\",\"value\":true}]}}");
             } else if (path.startsWith("/v1/users/")) {
                 respond(exchange, 200, "{\"revision\":13,\"user\":{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"primaryGroup\":\"vip\"}}");
+            } else if (path.equals("/v1/groups/vip/members") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":3,\"members\":[{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"permanent\":true}]}");
             } else if (path.startsWith("/v1/groups/")) {
                 respond(exchange, 200, "{\"revision\":14,\"group\":{\"name\":\"vip\",\"weight\":50}}");
             } else if (path.equals("/v1/tracks/donors") && method.equals("GET")) {
@@ -346,10 +350,180 @@ class CommandHandlerTest {
             assertTrue(trkClone.awaitMessages(1, 5, TimeUnit.SECONDS));
             assertTrue(calls.stream().anyMatch(c -> c.startsWith("POST /v1/tracks:") && c.contains("\"name\":\"staff\"")));
 
-            assertTrue(handler.tabComplete(writer, new String[]{""}).containsAll(List.of("search", "bulkupdate", "sync", "networksync")));
-            assertTrue(handler.tabComplete(writer, new String[]{"user", "Steve", "permission", ""}).containsAll(List.of("info", "unsettemp")));
-            assertTrue(handler.tabComplete(writer, new String[]{"user", "Steve", "parent", ""}).containsAll(List.of("info", "removetemp", "settrack", "cleartrack")));
-            assertTrue(handler.tabComplete(writer, new String[]{"track", "donors", ""}).contains("clone"));
+            assertTrue(handler.tabComplete(writer, new String[]{""}).containsAll(List.of("search", "bulkupdate", "sync", "networksync", "creategroup", "listgroups", "createtrack", "listtracks")));
+            assertTrue(handler.tabComplete(writer, new String[]{"user", "Steve", "permission", ""}).containsAll(List.of("info", "check", "clear", "unsettemp")));
+            assertTrue(handler.tabComplete(writer, new String[]{"user", "Steve", "parent", ""}).containsAll(List.of("info", "clear", "removetemp", "settrack", "cleartrack")));
+            assertTrue(handler.tabComplete(writer, new String[]{"track", "donors", ""}).containsAll(List.of("append", "insert", "remove", "clear", "clone", "editor")));
+        }
+    }
+
+    @Test
+    void executesFullLuckPermsParityCommands() throws Exception {
+        UUID steveId = UUID.randomUUID();
+        UUID alexId = UUID.randomUUID();
+        List<String> calls = new CopyOnWriteArrayList<>();
+
+        executor = Executors.newSingleThreadExecutor();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getRawPath();
+            String query = exchange.getRequestURI().getRawQuery();
+            String fullPath = query == null || query.isEmpty() ? path : path + "?" + query;
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            calls.add(method + " " + fullPath + ":" + body);
+
+            if (path.equals("/v1/groups") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":1,\"groups\":[{\"name\":\"default\",\"weight\":0},{\"name\":\"vip\",\"weight\":50,\"displayName\":\"VIP\"}]}");
+            } else if (path.equals("/v1/groups") && method.equals("POST")) {
+                respond(exchange, 201, "{\"revision\":2,\"group\":{\"name\":\"vip\",\"weight\":50,\"displayName\":\"VIP\"}}");
+            } else if (path.equals("/v1/groups/vip") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":2,\"group\":{\"name\":\"vip\",\"weight\":50,\"displayName\":\"VIP\",\"nodes\":[{\"key\":\"essentials.fly\",\"value\":true}],\"parents\":[{\"group\":\"default\"}],\"prefixes\":[{\"priority\":50,\"value\":\"&6[VIP] \"}],\"meta\":{\"tier\":\"gold\"},\"metaEntries\":[{\"key\":\"tier\",\"value\":\"gold\"}]}}");
+            } else if (path.equals("/v1/groups/vip/members") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":3,\"members\":[{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"permanent\":true}]}");
+            } else if (path.startsWith("/v1/groups/")) {
+                respond(exchange, 200, "{\"revision\":3,\"group\":{\"name\":\"vip\",\"weight\":60,\"displayName\":\"VIP+\"}}");
+            } else if (path.equals("/v1/tracks") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":4,\"tracks\":[{\"name\":\"staff\",\"groups\":[\"default\",\"vip\"]}]}");
+            } else if (path.equals("/v1/tracks") && method.equals("POST")) {
+                respond(exchange, 201, "{\"revision\":5,\"track\":{\"name\":\"staff\",\"groups\":[]}}");
+            } else if (path.equals("/v1/tracks/staff") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":5,\"track\":{\"name\":\"staff\",\"groups\":[\"default\",\"mod\"]}}");
+            } else if (path.startsWith("/v1/tracks/")) {
+                respond(exchange, 200, "{\"revision\":6,\"track\":{\"name\":\"staff\",\"groups\":[\"vip\",\"default\",\"mod\"]}}");
+            } else if (path.equals("/v1/users/Steve") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":7,\"user\":{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"primaryGroup\":\"vip\",\"nodes\":[{\"key\":\"essentials.fly\",\"value\":true}],\"parents\":[{\"group\":\"vip\"}],\"prefixes\":[{\"priority\":50,\"value\":\"&6[VIP] \"}],\"meta\":{\"nick\":\"Stevie\"},\"metaEntries\":[{\"key\":\"nick\",\"value\":\"Stevie\"}]}}");
+            } else if (path.equals("/v1/users/Alex") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":7,\"user\":{\"uuid\":\"" + alexId + "\",\"username\":\"Alex\",\"primaryGroup\":\"default\"}}");
+            } else if (path.endsWith("/check") && method.equals("POST")) {
+                respond(exchange, 200, "{\"revision\":7,\"value\":\"true\",\"source\":\"group:vip\"}");
+            } else if (path.startsWith("/v1/users/")) {
+                respond(exchange, 200, "{\"revision\":8,\"user\":{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"primaryGroup\":\"vip\"}}");
+            } else if (path.equals("/v1/search") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":8,\"query\":\"group.vip\",\"groupHits\":[],\"userHits\":[{\"targetType\":\"user\",\"target\":\"Steve\",\"uuid\":\"" + steveId + "\",\"nodeKey\":\"group.vip\",\"value\":true}]}");
+            } else if (path.equals("/v1/logs") && method.equals("GET")) {
+                respond(exchange, 200, "{\"revision\":8,\"logs\":[{\"timestamp\":1700000000,\"actor\":\"console\",\"targetType\":\"user\",\"target\":\"Steve\",\"action\":\"Set fly.use\"}]}");
+            } else if (path.equals("/v1/web/sessions") && method.equals("POST")) {
+                respond(exchange, 201, "{\"url\":\"https://stonyperms.example/editor#session=abc\",\"expiresInSeconds\":1800}");
+            } else {
+                respond(exchange, 404, "{\"error\":\"not_found\"}");
+            }
+        });
+        server.start();
+
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsClient client = new StonyPermsClient(
+                base, "read-token-0123456789", "write-token-0123456789", Duration.ofSeconds(1), Duration.ofSeconds(2))) {
+            DefaultStonyPermsAPI rwApi = new DefaultStonyPermsAPI(
+                    new PermissionService(client, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                    client, executor, true, "console", ignored -> {}, () -> {});
+            FakePlatform platform = new FakePlatform(steveId);
+            CommandHandler handler = new CommandHandler(rwApi, platform);
+
+            // Top-level flat LuckPerms commands
+            FakeSender s1 = new FakeSender("Admin", true, true);
+            handler.execute(s1, "sp", new String[]{"creategroup", "vip", "50", "VIP"});
+            assertTrue(s1.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s1.messages.getFirst().contains("Created group 'vip'"));
+
+            FakeSender s2 = new FakeSender("Admin", true, true);
+            handler.execute(s2, "sp", new String[]{"listgroups"});
+            assertTrue(s2.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s2.messages.stream().anyMatch(m -> m.contains("vip")));
+
+            FakeSender s3 = new FakeSender("Admin", true, true);
+            handler.execute(s3, "sp", new String[]{"createtrack", "staff"});
+            assertTrue(s3.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s3.messages.getFirst().contains("Created track 'staff'"));
+
+            FakeSender s4 = new FakeSender("Admin", true, true);
+            handler.execute(s4, "sp", new String[]{"listtracks"});
+            assertTrue(s4.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s4.messages.stream().anyMatch(m -> m.contains("staff")));
+
+            // Track insert & clear
+            FakeSender s5 = new FakeSender("Admin", true, true);
+            handler.execute(s5, "sp", new String[]{"t", "staff", "insert", "vip", "1"});
+            assertTrue(s5.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(calls.stream().anyMatch(c -> c.startsWith("PUT /v1/tracks/staff:") && c.contains("[\"vip\",\"default\",\"mod\"]")));
+
+            FakeSender s6 = new FakeSender("Admin", true, true);
+            handler.execute(s6, "sp", new String[]{"track", "staff", "clear"});
+            assertTrue(s6.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(calls.stream().anyMatch(c -> c.startsWith("PUT /v1/tracks/staff:") && c.contains("[]")));
+
+            // User p/m aliases, permission check, meta info, showtracks, clone
+            FakeSender s7 = new FakeSender("Admin", true, true);
+            handler.execute(s7, "sp", new String[]{"u", "Steve", "p", "check", "essentials.fly"});
+            assertTrue(s7.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s7.messages.getFirst().toLowerCase().contains("true"), s7.messages.toString());
+
+            FakeSender s8 = new FakeSender("Admin", true, true);
+            handler.execute(s8, "sp", new String[]{"user", "Steve", "m", "info"});
+            assertTrue(s8.awaitMessages(5, 5, TimeUnit.SECONDS));
+            assertTrue(s8.messages.stream().anyMatch(m -> m.contains("nick = Stevie")), s8.messages.toString());
+
+            FakeSender s9 = new FakeSender("Admin", true, true);
+            handler.execute(s9, "sp", new String[]{"user", "Steve", "showtracks"});
+            assertTrue(s9.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s9.messages.stream().anyMatch(m -> m.contains("staff")));
+
+            FakeSender s10 = new FakeSender("Admin", true, true);
+            handler.execute(s10, "sp", new String[]{"user", "Steve", "clone", "Alex"});
+            assertTrue(s10.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s10.messages.getFirst().contains("Cloned user 'Steve' to 'Alex'"));
+
+            // Group listmembers, showtracks, clone, clear
+            FakeSender s11 = new FakeSender("Admin", true, true);
+            handler.execute(s11, "sp", new String[]{"g", "vip", "listmembers"});
+            assertTrue(s11.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s11.messages.stream().anyMatch(m -> m.contains("Steve")));
+
+            FakeSender s12 = new FakeSender("Admin", true, true);
+            handler.execute(s12, "sp", new String[]{"group", "vip", "showtracks"});
+            assertTrue(s12.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s12.messages.stream().anyMatch(m -> m.contains("staff")));
+
+            FakeSender s13 = new FakeSender("Admin", true, true);
+            handler.execute(s13, "sp", new String[]{"group", "vip", "clone", "mvp"});
+            assertTrue(s13.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s13.messages.getFirst().contains("Cloned group 'vip' to 'mvp'"));
+
+            FakeSender s14 = new FakeSender("Admin", true, true);
+            handler.execute(s14, "sp", new String[]{"group", "vip", "clear"});
+            assertTrue(s14.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s14.messages.getFirst().contains("Cleared"));
+
+            // Log subcommands: recent, search, userhistory, notify
+            FakeSender s15 = new FakeSender("Admin", true, true);
+            handler.execute(s15, "sp", new String[]{"log", "userhistory", "Steve"});
+            assertTrue(s15.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(calls.stream().anyMatch(c -> c.startsWith("GET /v1/logs?") && c.contains("targetType=user") && c.contains("target=Steve")));
+
+            FakeSender s16 = new FakeSender("Admin", true, true);
+            handler.execute(s16, "sp", new String[]{"history", "search", "fly"});
+            assertTrue(s16.awaitMessages(2, 5, TimeUnit.SECONDS));
+            assertTrue(s16.messages.stream().anyMatch(m -> m.contains("Set fly.use")));
+
+            FakeSender s17 = new FakeSender("Admin", true, true);
+            handler.execute(s17, "sp", new String[]{"log", "notify"});
+            assertTrue(s17.awaitMessages(1, 5, TimeUnit.SECONDS));
+
+            // reloadconfig, deletegroup, deletetrack
+            FakeSender s18 = new FakeSender("Admin", true, true);
+            handler.execute(s18, "sp", new String[]{"reloadconfig"});
+            assertTrue(s18.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(s18.messages.getFirst().contains("reloaded"));
+
+            FakeSender s19 = new FakeSender("Admin", true, true);
+            handler.execute(s19, "sp", new String[]{"deletegroup", "vip"});
+            assertTrue(s19.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(calls.stream().anyMatch(c -> c.startsWith("DELETE /v1/groups/vip")));
+
+            FakeSender s20 = new FakeSender("Admin", true, true);
+            handler.execute(s20, "sp", new String[]{"deletetrack", "staff"});
+            assertTrue(s20.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(calls.stream().anyMatch(c -> c.startsWith("DELETE /v1/tracks/staff")));
         }
     }
 

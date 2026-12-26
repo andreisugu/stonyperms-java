@@ -10,7 +10,7 @@ softdepend: [Vault, PlaceholderAPI]
 commands:
   stonyperms:
     description: StonyPerms Java administration
-    usage: /stonyperms <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>
+    usage: /stonyperms <help|info|status|sync|networksync|reload|reloadconfig|check|search|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|user|group|track|log|editor|applyedits|tree|verbose|bulkupdate|export|import>
 permissions:
   stonyperms.admin:
     description: Inspect status and snapshots, reload StonyPerms Java, and administer users, groups, and tracks

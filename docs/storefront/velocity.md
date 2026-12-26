@@ -11,6 +11,16 @@
 
 Run Velocity as your network's standalone single source of truth — Paper / Folia, Fabric / Quilt, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in `bridge` mode to an upstream Gate or Velocity hub.
 
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Velocity 4.4.x+**, **Minecraft 26.4.1+**, **Java 25+**). No backports to Minecraft `1.8`–`1.21` are planned — if your network is staying on `1.21` or older, LuckPerms remains the right tool for that line.
+
 ---
 
 ## Key Features

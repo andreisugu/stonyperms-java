@@ -13,6 +13,16 @@
 
 **Platforms:** Fabric `26.4.1` · Quilt Loader (native Fabric mod support + standard Fabric API + `fabric-permissions-api`) — one Fabric mod jar serves both loaders.
 
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Fabric / Quilt 26.4.1+**, **Java 25+**). No backports to Minecraft `1.8`–`1.21` are planned — if your server is staying on `1.21` or older, LuckPerms remains the right tool for that line.
+
 ---
 
 ## Requirements

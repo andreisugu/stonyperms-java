@@ -129,8 +129,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
             printf -- "- **Paper / Folia:** \`stonyperms-java-paper-%s.jar\` -> \`plugins/\`\n" "$VERSION"
             printf -- "- **Fabric / Quilt:** \`stonyperms-java-fabric-%s.jar\` -> \`mods/\` *(bundles \`fabric-permissions-api\`)*\n" "$VERSION"
             printf -- "- **NeoForge:** \`stonyperms-java-neoforge-%s.jar\` -> \`mods/\`\n" "$VERSION"
-            printf -- "- **Velocity Proxy:** \`stonyperms-java-velocity-%s.jar\` -> \`plugins/\`\n" "$VERSION"
-            printf -- "- \`core\` is the shared library already bundled inside each platform jar — do not install it directly.\n\n"
+            printf -- "- **Velocity Proxy:** \`stonyperms-java-velocity-%s.jar\` -> \`plugins/\`\n\n" "$VERSION"
+            printf "> **Do not install \`stonyperms-java-core-%s.jar\`** into \`plugins/\` or \`mods/\` — it is a developer library already bundled inside every platform jar above.\n\n" "$VERSION"
             ;;
         nightly)
             printf "Rolling \`nightly\` build of the StonyPerms Java modules, from the tip of \`main\`.\n\n"

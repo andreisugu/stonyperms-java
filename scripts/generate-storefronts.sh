@@ -119,6 +119,16 @@ cat > "$STAGE/velocity.md" <<EOF
 
 Run Velocity as your network's standalone single source of truth — Paper / Folia, Fabric / Quilt, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in \`bridge\` mode to an upstream Gate or Velocity hub.
 
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Velocity ${VELOCITY_MINOR}.x+**, **Minecraft ${PAPER_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your network is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+
 ---
 
 ## Key Features
@@ -212,6 +222,16 @@ cat > "$STAGE/paper.md" <<EOF
 **Platforms:** Paper \`${PAPER_MC_VER}\` · Folia \`${PAPER_MC_VER}\` — ships with \`folia-supported: true\` and native **EntityScheduler** / **GlobalRegionScheduler** / **AsyncScheduler** region-safe execution.
 
 ${PAPER_PRERELEASE_NOTE}
+
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (\`/lp export lp-migration\`), drop \`lp-migration.json.gz\` into \`plugins/StonyPerms/exports/\`, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Paper / Folia ${PAPER_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
 
 ---
 
@@ -328,6 +348,16 @@ cat > "$STAGE/fabric.md" <<EOF
 
 **Platforms:** Fabric \`${FABRIC_MC_VER}\` · Quilt Loader (native Fabric mod support + standard Fabric API + \`fabric-permissions-api\`) — one Fabric mod jar serves both loaders.
 
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Fabric / Quilt ${FABRIC_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+
 ---
 
 ## Requirements
@@ -438,6 +468,16 @@ cat > "$STAGE/neoforge.md" <<EOF
 **StonyPerms NeoForge** is a server-side permissions mod for **Minecraft ${NEOFORGE_MC_VER}** on **NeoForge** (\`${NEOFORGE_VER}\`, Java \`${JAVA_VER}+\`). Run **standalone** with local JSON or SQL storage, or run in **bridge mode** synced live with **StonyPerms Gate** or **StonyPerms Velocity** over HTTP + Server-Sent Events (SSE). Pair it with the same family's **Paper / Folia** and **Fabric / Quilt** adapters on your other backends.
 
 ${NEOFORGE_PRERELEASE_NOTE}
+
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**NeoForge ${NEOFORGE_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
 
 ---
 

@@ -32,6 +32,16 @@
   <a href="#-minekube-gate-extensions-suite">Gate Suite</a>
 </p>
 
+<a href="https://stonyperms.192015145.xyz/editor?demo=1">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor-light.png" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png" />
+    <img src="https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png" alt="StonyPermsWeb Permissions Editor — click to try the interactive demo" width="880" />
+  </picture>
+</a>
+<br />
+<sub><em>Built-in <strong>StonyPermsWeb</strong> Editor (embedded in Velocity &amp; Gate; portable <code>sp1_</code> codes on standalone servers) — <a href="https://stonyperms.192015145.xyz/editor?demo=1">launch interactive demo</a></em></sub>
+
 </div>
 
 ---
@@ -69,6 +79,24 @@ Download the jar for your server from [GitHub Releases](https://github.com/andre
 - **Connecting to Gate or Velocity?** In `config/stonyperms.toml`, set `mode = "bridge"`, `server_name`, and `[bridge].url`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
 
 > Looking for **Minekube Gate** or **PumpkinMC**? See [`stonyperms-gate` Quick Start](https://github.com/andreisugu/stonyperms-gate#-quick-start) or [`stonyperms-pumpkin` Quick Start](https://github.com/andreisugu/stonyperms-pumpkin#-quick-start).
+
+---
+
+## 🔄 Migrating from LuckPerms
+
+Moving a single Paper/Fabric/NeoForge server or a full Velocity network from LuckPerms takes two commands — groups, weights, prefixes/suffixes, parent inheritance, regex `r=` nodes, contexts, temporary expiries, tracks, and users import natively:
+
+```text
+# 1. On your existing LuckPerms server:
+/lp export lp-migration
+
+# 2. Copy lp-migration.json.gz into StonyPerms' exports/ folder and run:
+/sp import luckperms lp-migration.json.gz --replace
+```
+
+Your staff's command muscle memory carries over directly: `/sp` (and `/stonyperms`) implements full LuckPerms-style CLI parity across Velocity, Paper/Folia, Fabric/Quilt, and NeoForge (`creategroup`, `listgroups`, `createtrack`, `user`/`group`/`track`/`log`, `settemp`, `addtemp`, `promote`/`demote`, `clone`, `clear`, `bulkupdate`, `verbose`, `tree`).
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Minecraft 26.4.1+**, **Java 25+**, **Velocity 4.4+**) rather than maintaining legacy reflection/NMS shims. No backports to Minecraft `1.8`–`1.21` are planned — if your server is staying on `1.21` or older, LuckPerms remains the right choice for that version line.
 
 ---
 

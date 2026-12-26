@@ -14,6 +14,16 @@
 
 > **Build note:** Paper and Folia `26.4.1` currently track a prerelease API line (`26.4.1.build.90-beta`). Pin your Paper or Folia server build close to this version; see [docs/limitations.md](https://github.com/andreisugu/stonyperms-java/blob/main/docs/limitations.md).
 
+[![StonyPermsWeb Editor](https://raw.githubusercontent.com/andreisugu/stonyperms-gate/main/docs/assets/stonyperms-web-editor.png)](https://stonyperms.192015145.xyz/editor?demo=1)
+
+---
+
+## Migrating from LuckPerms
+
+Export from LuckPerms (`/lp export lp-migration`), drop `lp-migration.json.gz` into `plugins/StonyPerms/exports/`, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains full LuckPerms CLI command parity.
+
+> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Paper / Folia 26.4.1+**, **Java 25+**). No backports to Minecraft `1.8`–`1.21` are planned — if your server is staying on `1.21` or older, LuckPerms remains the right tool for that line.
+
 ---
 
 ## Two Operating Modes

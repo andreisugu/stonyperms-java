@@ -26,6 +26,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -35,8 +36,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.PluginEnableEvent;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -48,6 +52,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -72,6 +77,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
     /** Bukkit data folder name used before the project was renamed to StonyPerms Java. */
     static final String LEGACY_DATA_FOLDER = "StonyPermsBridge";
+
+    private static final Set<String> CONFLICTING_PERMISSION_PLUGINS = Set.of(
+            "luckperms",
+            "permissionsex",
+            "groupmanager",
+            "ultrapermissions",
+            "zpermissions",
+            "bpermissions",
+            "powerranks");
 
     private static volatile StonyPermsAPI activeApi;
 
@@ -98,6 +112,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     private PaperPermissionUniverse universe;
     private Runnable placeholderCleanup = () -> {};
     private Runnable vaultCleanup = () -> {};
+    private volatile boolean placeholderRegistered;
+    private volatile boolean vaultRegistered;
     private ScheduledTask refreshTask;
     private ScheduledTask catalogTask;
     private volatile Map<String, String> worldDimensions = Map.of();
@@ -131,6 +147,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+        warnConflictingPlugins();
         if (getCommand("stonyperms") != null) {
             getCommand("stonyperms").setExecutor(this);
             getCommand("stonyperms").setTabCompleter(this);
@@ -329,16 +346,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         getServer().getServicesManager().register(
                 StonyPermsAPI.class, newApi, this, ServicePriority.Normal);
 
-        if (newConfig.integrationsPlaceholderApi()
-                && getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            placeholderCleanup = PlaceholderApiRegistrar.register(
-                    this, newApi, this::safePlayerContexts, defaultContexts());
-        }
-        if (newConfig.integrationsVault()
-                && getServer().getPluginManager().isPluginEnabled("Vault")) {
-            vaultCleanup = VaultRegistrar.register(
-                    this, newApi, this::safePlayerContexts, this::worldContexts, this::cachedOnlineWorld);
-        }
+        tryRegisterIntegrations(newConfig, newApi);
 
         if (newConfig.isRemotePlainHttp()) {
             getLogger().warning("api.url uses plain HTTP to a non-loopback host; prefer TLS or a private network");
@@ -418,11 +426,102 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         } catch (RuntimeException ignored) {
         }
         placeholderCleanup = () -> {};
+        placeholderRegistered = false;
         try {
             vaultCleanup.run();
         } catch (RuntimeException ignored) {
         }
         vaultCleanup = () -> {};
+        vaultRegistered = false;
+    }
+
+    private void tryRegisterIntegrations(PaperConfig cfg, DefaultStonyPermsAPI targetApi) {
+        if (cfg == null || targetApi == null) {
+            return;
+        }
+        if (!placeholderRegistered
+                && cfg.integrationsPlaceholderApi()
+                && isPluginOrProviderEnabled("PlaceholderAPI")) {
+            placeholderCleanup = PlaceholderApiRegistrar.register(
+                    this, targetApi, this::safePlayerContexts, defaultContexts());
+            placeholderRegistered = true;
+        }
+        if (!vaultRegistered
+                && cfg.integrationsVault()
+                && isPluginOrProviderEnabled("Vault")) {
+            vaultCleanup = VaultRegistrar.register(
+                    this, targetApi, this::safePlayerContexts, this::worldContexts, this::cachedOnlineWorld);
+            vaultRegistered = true;
+        }
+    }
+
+    private boolean isPluginOrProviderEnabled(String targetName) {
+        if (getServer().getPluginManager().isPluginEnabled(targetName)) {
+            return true;
+        }
+        for (Plugin plugin : getServer().getPluginManager().getPlugins()) {
+            if (plugin != null && plugin.isEnabled() && providesPlugin(plugin, targetName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean providesPlugin(Plugin plugin, String targetName) {
+        if (plugin == null || targetName == null || targetName.isBlank()) {
+            return false;
+        }
+        Collection<String> provides = List.of();
+        try {
+            provides = plugin.getPluginMeta().getProvidedPlugins();
+        } catch (Throwable ignored) {
+        }
+        return providesPlugin(plugin.getName(), provides, targetName);
+    }
+
+    static boolean providesPlugin(String pluginName, Collection<String> provides, String targetName) {
+        if (targetName == null || targetName.isBlank()) {
+            return false;
+        }
+        if (pluginName != null && pluginName.equalsIgnoreCase(targetName)) {
+            return true;
+        }
+        if (provides != null) {
+            for (String provided : provides) {
+                if (provided != null && provided.equalsIgnoreCase(targetName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static List<String> detectConflictingPlugins(Collection<String> enabledPluginNames) {
+        if (enabledPluginNames == null || enabledPluginNames.isEmpty()) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String name : enabledPluginNames) {
+            if (name != null && CONFLICTING_PERMISSION_PLUGINS.contains(name.toLowerCase(Locale.ROOT))) {
+                found.add(name);
+            }
+        }
+        return found;
+    }
+
+    private void warnConflictingPlugins() {
+        List<String> names = new ArrayList<>();
+        for (Plugin plugin : getServer().getPluginManager().getPlugins()) {
+            if (plugin != null && plugin.isEnabled()) {
+                names.add(plugin.getName());
+            }
+        }
+        List<String> conflicts = detectConflictingPlugins(names);
+        if (!conflicts.isEmpty()) {
+            getLogger().warning("Detected other permissions plugin(s) installed alongside StonyPerms: "
+                    + String.join(", ", conflicts)
+                    + ". Running multiple permissions plugins on the same server causes conflicting permission checks and Vault hooks.");
+        }
     }
 
     private void stopEventStream() {
@@ -676,7 +775,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         refreshAsync(player);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
@@ -688,6 +787,35 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         applier.clear(player);
         clearPlayerDisplay(player);
         refreshing.remove(id);
+    }
+
+    @EventHandler
+    public void onPluginEnable(PluginEnableEvent event) {
+        Plugin enabled = event.getPlugin();
+        if (enabled == null || enabled == this) {
+            return;
+        }
+        if (providesPlugin(enabled, "Vault") || providesPlugin(enabled, "PlaceholderAPI")) {
+            tryRegisterIntegrations(paperConfig, api);
+        }
+        List<String> conflicts = detectConflictingPlugins(List.of(enabled.getName()));
+        if (!conflicts.isEmpty()) {
+            getLogger().warning("Detected conflicting permissions plugin enabled alongside StonyPerms: "
+                    + enabled.getName()
+                    + ". Running multiple permissions plugins causes conflicting permission checks and Vault hooks.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGameModeChange(PlayerGameModeChangeEvent event) {
+        Player player = event.getPlayer();
+        GameMode nextMode = event.getNewGameMode();
+        if (paperConfig != null && paperConfig.isStandalone() && localBackend != null) {
+            refreshSyncStandalone(player, false, nextMode);
+            return;
+        }
+        applyPlayer(player, nextMode);
+        refreshAsync(player, nextMode);
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -720,6 +848,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private void refreshSyncStandalone(Player player, boolean ensureUser) {
+        refreshSyncStandalone(player, ensureUser, player.getGameMode());
+    }
+
+    private void refreshSyncStandalone(Player player, boolean ensureUser, GameMode gameModeOverride) {
         LocalStonyPermsBackend local = localBackend;
         PermissionService currentService = service;
         if (local == null || currentService == null) {
@@ -730,16 +862,20 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 local.ensureOnlineUser(
                         player.getUniqueId(), player.getName(), paperConfig.effectiveDefaultActor());
             }
-            currentService.refresh(player.getUniqueId(), contexts(player));
+            currentService.refresh(player.getUniqueId(), contexts(player, gameModeOverride));
             lastError = "";
         } catch (Exception error) {
             lastError = error.getClass().getSimpleName() + ": " + error.getMessage();
             noteFailure();
         }
-        applyPlayer(player);
+        applyPlayer(player, gameModeOverride);
     }
 
     private void refreshAsync(Player player) {
+        refreshAsync(player, player.getGameMode());
+    }
+
+    private void refreshAsync(Player player, GameMode gameModeOverride) {
         UUID id = player.getUniqueId();
         java.util.concurrent.atomic.AtomicBoolean alreadyInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
         refreshing.computeIfPresent(id, (k, retry) -> {
@@ -753,7 +889,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             refreshing.computeIfPresent(id, (k, retry) -> Boolean.TRUE);
             return;
         }
-        Map<String, String> contexts = contexts(player);
+        Map<String, String> contexts = contexts(player, gameModeOverride);
         try {
             io.submit(() -> {
                 boolean retryNeeded = false;
@@ -794,6 +930,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private void applyPlayer(Player player) {
+        applyPlayer(player, player.getGameMode());
+    }
+
+    private void applyPlayer(Player player, GameMode gameModeOverride) {
         UUID id = player.getUniqueId();
         if (player.isOp() && !paperConfig.applyToOps()) {
             bypassedOps.add(id);
@@ -804,7 +944,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             return;
         }
         bypassedOps.remove(id);
-        Map<String, String> contexts = contexts(player);
+        Map<String, String> contexts = contexts(player, gameModeOverride);
         SnapshotCache.Key key = new SnapshotCache.Key(id, Contexts.key(contexts));
         SnapshotCache.Lookup lookup = service.lookup(id, contexts);
         if (!lookup.present() || (lookup.state() == SnapshotCache.State.STALE && !paperConfig.useStaleOnError())) {
@@ -959,14 +1099,26 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private Map<String, String> contexts(Player player) {
+        return contexts(player, player.getGameMode());
+    }
+
+    private Map<String, String> contexts(Player player, GameMode gameModeOverride) {
         Map<String, String> contexts = new LinkedHashMap<>();
         if (!paperConfig.serverName().isEmpty()) {
             contexts.put("server", paperConfig.serverName());
         }
         World world = player.getWorld();
-        contexts.put("world", world.getName());
-        contexts.put("dimension-type", dimensionType(world));
-        contexts.put("gamemode", player.getGameMode().name().toLowerCase(Locale.ROOT));
+        if (world != null) {
+            String worldName = world.getName();
+            if (worldName != null && !worldName.isBlank()) {
+                contexts.put("world", worldName);
+            }
+            contexts.put("dimension-type", dimensionType(world));
+        }
+        GameMode mode = gameModeOverride != null ? gameModeOverride : player.getGameMode();
+        if (mode != null) {
+            contexts.put("gamemode", mode.name().toLowerCase(Locale.ROOT));
+        }
         Map<String, String> snapshot = Map.copyOf(contexts);
         cachedPlayerContexts.put(player.getUniqueId(), snapshot);
         return snapshot;

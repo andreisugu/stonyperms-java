@@ -256,4 +256,32 @@ class LocalPermissionManagerTest {
             assertEquals("true", reopened.check(reopened.fetchUser("Alex").uuid(), "demo.fly", Map.of()).value());
         }
     }
+
+    @Test
+    void promoteAndDemotePreserveTemporaryGroupExpiry(@TempDir Path tempDir) throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            mgr.createGroup("vip", 50, "", "admin");
+            mgr.createGroup("mvp", 60, "", "admin");
+            mgr.createTrack("donors", List.of("vip", "mvp"), "admin");
+
+            UUID id = UUID.randomUUID();
+            long expiry = 9_999_999_000L;
+            mgr.resolveOrCreateUser(id, "TempDonor", "default", true, "admin");
+            mgr.setParent(id.toString(), "vip", ParentMode.ADD, 0L, expiry, Map.of(), true, "admin");
+
+            var promoted = mgr.stepUserTrack(id.toString(), "donors", true, "admin");
+            assertEquals("vip", promoted.fromGroup());
+            assertEquals("mvp", promoted.toGroup());
+            assertEquals(1, promoted.user().parents().size());
+            assertEquals("mvp", promoted.user().parents().getFirst().group());
+            assertEquals(expiry, promoted.user().parents().getFirst().expiry());
+
+            var demoted = mgr.stepUserTrack(id.toString(), "donors", false, "admin");
+            assertEquals("mvp", demoted.fromGroup());
+            assertEquals("vip", demoted.toGroup());
+            assertEquals(1, demoted.user().parents().size());
+            assertEquals("vip", demoted.user().parents().getFirst().group());
+            assertEquals(expiry, demoted.user().parents().getFirst().expiry());
+        }
+    }
 }

@@ -399,7 +399,7 @@ public final class FabricRuntime implements AutoCloseable {
      * snapshot lands makes the full command set available without a reconnect.
      */
     private void resendCommandTree(MinecraftServer srv, UUID id) {
-        if (srv == null || id == null || closed.get()) {
+        if (srv == null || id == null || closed.get() || srv.isStopped()) {
             return;
         }
         ServerPlayer player = srv.getPlayerList().getPlayer(id);
@@ -558,10 +558,29 @@ public final class FabricRuntime implements AutoCloseable {
     }
 
     public Map<String, String> contexts(ServerPlayer player) {
-        String world = player.level().dimension().identifier().toString();
-        Map<String, String> contexts = new LinkedHashMap<>(FabricContext.of(config.serverName(), world));
-        contexts.put("dimension-type", player.level().dimension().identifier().getPath());
-        contexts.put("gamemode", player.gameMode().getName().toLowerCase(Locale.ROOT));
+        if (player == null) {
+            return defaultContexts();
+        }
+        String world = null;
+        String dimensionType = null;
+        var level = player.level();
+        if (level != null && level.dimension() != null && level.dimension().identifier() != null) {
+            world = level.dimension().identifier().toString();
+            dimensionType = level.dimension().identifier().getPath();
+        }
+        String gameMode = player.gameMode() != null ? player.gameMode().getName() : null;
+        return buildContexts(config.serverName(), world, dimensionType, gameMode);
+    }
+
+    static Map<String, String> buildContexts(
+            String serverName, String world, String dimensionType, String gameMode) {
+        Map<String, String> contexts = new LinkedHashMap<>(FabricContext.of(serverName, world));
+        if (dimensionType != null && !dimensionType.isBlank()) {
+            contexts.put("dimension-type", dimensionType);
+        }
+        if (gameMode != null && !gameMode.isBlank()) {
+            contexts.put("gamemode", gameMode.toLowerCase(Locale.ROOT));
+        }
         return contexts;
     }
 

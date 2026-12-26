@@ -26,6 +26,8 @@ import me.lucko.fabric.api.permissions.v0.PermissionCheckEvent;
 import me.lucko.fabric.api.permissions.v0.Permissions;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.util.TriState;
@@ -61,6 +63,9 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class StonyPermsFabricMod implements ModInitializer {
 
+    private static final List<String> CONFLICTING_MOD_IDS = List.of(
+            "luckperms", "ftbranks", "permissionsex", "player-roles");
+
     private static final Logger LOGGER = LoggerFactory.getLogger("stonyperms-java");
     private static volatile FabricRuntime runtime;
     private static volatile String loaderName = FabricRuntime.LOADER_FABRIC;
@@ -72,7 +77,14 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        loaderName = FabricRuntime.detectLoaderName(FabricLoader.getInstance());
+        FabricLoader loader = FabricLoader.getInstance();
+        loaderName = FabricRuntime.detectLoaderName(loader);
+        List<String> conflicts = detectConflictingMods(loader);
+        if (!conflicts.isEmpty()) {
+            LOGGER.warn("Detected other permissions mod(s) loaded alongside StonyPerms: {}. "
+                    + "Running multiple fabric-permissions-api providers causes unpredictable permission conflicts.",
+                    String.join(", ", conflicts));
+        }
         ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> shutdown());
 
@@ -102,8 +114,17 @@ public final class StonyPermsFabricMod implements ModInitializer {
             }
         });
 
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                FabricDisplayManager.clear(server, handler.getPlayer().getScoreboardName()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            if (server != null && !server.isStopped() && handler != null && handler.getPlayer() != null) {
+                FabricDisplayManager.clear(server, handler.getPlayer().getScoreboardName());
+            }
+        });
+
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) ->
+                refreshPlayerContextChange(player));
+
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
+                refreshPlayerContextChange(newPlayer));
 
         StonyPermsEvents.USER_UPDATED.register((uuid, snapshot, previousRevision) -> {
             FabricRuntime current = runtime;
@@ -283,6 +304,37 @@ public final class StonyPermsFabricMod implements ModInitializer {
             // Fall through to string primitive decode
         }
         return codec.parse(JsonOps.INSTANCE, new JsonPrimitive(rawValue)).result().orElse(null);
+    }
+
+    static List<String> detectConflictingMods(FabricLoader loader) {
+        if (loader == null) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String modId : CONFLICTING_MOD_IDS) {
+            if (loader.isModLoaded(modId)) {
+                found.add(modId);
+            }
+        }
+        return found;
+    }
+
+    private static void refreshPlayerContextChange(ServerPlayer player) {
+        FabricRuntime current = runtime;
+        if (current == null || player == null) {
+            return;
+        }
+        MinecraftServer srv = current.server();
+        if (srv == null || srv.isStopped()) {
+            return;
+        }
+        if (current.config().isStandalone()) {
+            current.ensureAndRefreshSync(player);
+            current.snapshot(player).ifPresent(
+                    snap -> FabricDisplayManager.apply(srv, player, snap, current));
+        } else {
+            current.refreshAsync(player);
+        }
     }
 
     private void onServerStarted(MinecraftServer server) {

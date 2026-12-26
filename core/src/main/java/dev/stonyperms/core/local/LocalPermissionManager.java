@@ -1118,10 +1118,27 @@ public final class LocalPermissionManager implements AutoCloseable {
             }
 
             List<ParentEntry> parents = u.parents();
+            long preservedExpiry = 0L;
             if (!fromGroup.isEmpty()) {
+                boolean hasPermanent = false;
+                for (ParentEntry p : parents) {
+                    if (p.contexts().isEmpty() && p.group().equalsIgnoreCase(fromGroup)) {
+                        if (p.expiry() <= 0L) {
+                            hasPermanent = true;
+                            break;
+                        }
+                        if (p.expiry() > preservedExpiry) {
+                            preservedExpiry = p.expiry();
+                        }
+                    }
+                }
+                if (hasPermanent) {
+                    preservedExpiry = 0L;
+                }
                 parents = removeParentList(parents, fromGroup, Map.of(), false).list;
             }
-            parents = addParentWithModifier(parents, new ParentEntry(nextGroup, 0L, Map.of()), "replace", nowEpoch());
+            parents = addParentWithModifier(
+                    parents, new ParentEntry(nextGroup, preservedExpiry, Map.of()), "replace", nowEpoch());
             UserRecord updated = new UserRecord(
                     u.uuid(), u.username(), nextGroup, parents, u.nodes(),
                     u.meta(), u.prefixes(), u.suffixes(), u.metaEntries());

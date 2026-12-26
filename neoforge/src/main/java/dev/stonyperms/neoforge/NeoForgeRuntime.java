@@ -306,19 +306,23 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     public void ensureAndRefreshSync(ServerPlayer player) {
+        ensureAndRefreshSync(player, contexts(player));
+    }
+
+    public void ensureAndRefreshSync(ServerPlayer player, Map<String, String> contexts) {
         if (player == null || closed.get()) {
             return;
         }
         UUID id = player.getUUID();
-        Map<String, String> contexts = contexts(player);
+        Map<String, String> effectiveContexts = contexts != null ? contexts : defaultContexts();
         try {
             if (localBackend != null) {
                 localBackend.ensureOnlineUser(id, player.getName().getString(), config.effectiveDefaultActor());
             }
-            service.refresh(id, contexts);
-            SnapshotCache.Lookup lookup = service.lookup(id, contexts);
+            service.refresh(id, effectiveContexts);
+            SnapshotCache.Lookup lookup = service.lookup(id, effectiveContexts);
             if (lookup.present()) {
-                recordSnapshotUpdate(id, lookup.snapshot(), contexts);
+                recordSnapshotUpdate(id, lookup.snapshot(), effectiveContexts);
             }
             lastError = "";
         } catch (Exception error) {
@@ -328,9 +332,10 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     public void refreshAsync(ServerPlayer player) {
-        UUID id = player.getUUID();
-        Map<String, String> contexts = contexts(player);
-        refreshAsync(id, contexts);
+        if (player == null) {
+            return;
+        }
+        refreshAsync(player.getUUID(), contexts(player));
     }
 
     void refreshAsync(UUID id, Map<String, String> contexts) {
@@ -389,7 +394,7 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     private void resendCommandTree(MinecraftServer srv, UUID id) {
-        if (srv == null || id == null || closed.get()) {
+        if (srv == null || id == null || closed.get() || srv.isStopped()) {
             return;
         }
         ServerPlayer player = srv.getPlayerList().getPlayer(id);
@@ -600,10 +605,35 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     public Map<String, String> contexts(ServerPlayer player) {
-        String world = player.level().dimension().identifier().toString();
-        Map<String, String> contexts = new LinkedHashMap<>(NeoForgeContext.of(config.serverName(), world));
-        contexts.put("dimension-type", player.level().dimension().identifier().getPath());
-        contexts.put("gamemode", player.gameMode().getName().toLowerCase(Locale.ROOT));
+        return contexts(player, null);
+    }
+
+    public Map<String, String> contexts(ServerPlayer player, String gameModeOverride) {
+        if (player == null) {
+            return defaultContexts();
+        }
+        String world = null;
+        String dimensionType = null;
+        var level = player.level();
+        if (level != null && level.dimension() != null && level.dimension().identifier() != null) {
+            world = level.dimension().identifier().toString();
+            dimensionType = level.dimension().identifier().getPath();
+        }
+        String gameMode = gameModeOverride != null
+                ? gameModeOverride
+                : (player.gameMode() != null ? player.gameMode().getName() : null);
+        return buildContexts(config.serverName(), world, dimensionType, gameMode);
+    }
+
+    static Map<String, String> buildContexts(
+            String serverName, String world, String dimensionType, String gameMode) {
+        Map<String, String> contexts = new LinkedHashMap<>(NeoForgeContext.of(serverName, world));
+        if (dimensionType != null && !dimensionType.isBlank()) {
+            contexts.put("dimension-type", dimensionType);
+        }
+        if (gameMode != null && !gameMode.isBlank()) {
+            contexts.put("gamemode", gameMode.toLowerCase(Locale.ROOT));
+        }
         return contexts;
     }
 

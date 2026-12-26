@@ -2,11 +2,12 @@ package dev.stonyperms.velocity;
 
 import com.google.inject.Inject;
 import com.velocitypowered.api.command.CommandMeta;
+import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
-import com.velocitypowered.api.event.player.ServerPostConnectEvent;
+import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
@@ -33,6 +34,7 @@ import org.slf4j.Logger;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,6 +49,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 
 /**
  * StonyPerms Velocity proxy plugin.
@@ -69,6 +72,9 @@ import java.util.concurrent.atomic.AtomicLong;
 )
 public final class StonyPermsVelocityPlugin {
 
+    private static final List<String> CONFLICTING_PLUGIN_IDS = List.of(
+            "luckperms", "bungeeperms", "ultrapermissions", "powerfulperms");
+
     private static volatile StonyPermsAPI activeApi;
 
     private final ProxyServer proxy;
@@ -76,6 +82,7 @@ public final class StonyPermsVelocityPlugin {
     private final Path dataDirectory;
     private final PermissionResolver resolver = new PermissionResolver();
     private final Set<String> observedPermissions = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, String> activeServerNames = new ConcurrentHashMap<>();
     private final AtomicLong lastFailureLogAt = new AtomicLong();
 
     private ExecutorService io;
@@ -133,6 +140,16 @@ public final class StonyPermsVelocityPlugin {
                 .plugin(this)
                 .build();
         proxy.getCommandManager().register(meta, new VelocityCommand(() -> this.commandHandler));
+
+        var pluginManager = proxy.getPluginManager();
+        if (pluginManager != null) {
+            List<String> conflicts = detectConflictingPlugins(pluginManager::isLoaded);
+            if (!conflicts.isEmpty()) {
+                logger.warn("Detected other permissions plugin(s) loaded alongside StonyPerms on Velocity: {}. "
+                        + "Running multiple permission providers on the same proxy causes unpredictable conflicts.",
+                        String.join(", ", conflicts));
+            }
+        }
     }
 
     @Subscribe
@@ -187,11 +204,19 @@ public final class StonyPermsVelocityPlugin {
         }
     }
 
-    @Subscribe
-    public void onServerPostConnect(ServerPostConnectEvent event) {
+    @Subscribe(order = PostOrder.FIRST)
+    public void onServerConnected(ServerConnectedEvent event) {
         Player player = event.getPlayer();
         if (player == null) {
             return;
+        }
+        String serverName = event.getServer() != null && event.getServer().getServerInfo() != null
+                ? event.getServer().getServerInfo().getName()
+                : "";
+        if (serverName != null && !serverName.isBlank()) {
+            activeServerNames.put(player.getUniqueId(), serverName);
+        } else {
+            activeServerNames.remove(player.getUniqueId());
         }
         refreshPlayerAsync(player);
     }
@@ -199,10 +224,26 @@ public final class StonyPermsVelocityPlugin {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         Player player = event.getPlayer();
+        if (player != null) {
+            activeServerNames.remove(player.getUniqueId());
+        }
         PermissionService svc = this.service;
         if (player != null && svc != null) {
             svc.cache().invalidate(player.getUniqueId());
         }
+    }
+
+    static List<String> detectConflictingPlugins(Predicate<String> isLoaded) {
+        if (isLoaded == null) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String id : CONFLICTING_PLUGIN_IDS) {
+            if (isLoaded.test(id)) {
+                found.add(id);
+            }
+        }
+        return found;
     }
 
     synchronized boolean reloadPlugin() {
@@ -349,7 +390,15 @@ public final class StonyPermsVelocityPlugin {
 
     Map<String, String> contextsFor(Player player) {
         VelocityConfig cfg = this.config;
-        return VelocityPermissionProvider.contextsFor(player, cfg == null || cfg.applyServerContexts());
+        boolean applyServers = cfg == null || cfg.applyServerContexts();
+        if (!applyServers || player == null) {
+            return Map.of();
+        }
+        String tracked = activeServerNames.get(player.getUniqueId());
+        if (tracked != null && !tracked.isBlank()) {
+            return Map.of("server", tracked);
+        }
+        return VelocityPermissionProvider.contextsFor(player, true);
     }
 
     void refreshAllOnline() {

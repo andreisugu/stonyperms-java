@@ -28,6 +28,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.PermissionSetSupplier;
 import net.minecraft.server.players.NameAndId;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -100,6 +101,9 @@ public final class StonyPermsNeoForgeMod {
                 return srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()));
             });
 
+    private static final List<String> CONFLICTING_MOD_IDS = List.of(
+            "luckperms", "ftbranks", "permissionsex", "player-roles");
+
     private static final Logger LOGGER = LoggerFactory.getLogger("stonyperms-java");
     private static volatile NeoForgeRuntime runtime;
 
@@ -112,7 +116,10 @@ public final class StonyPermsNeoForgeMod {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerChangedDimension);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerRespawn);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerChangeGameMode);
         NeoForge.EVENT_BUS.addListener(this::onServerChat);
+        warnConflictingMods();
         LOGGER.info("StonyPerms Java initialized (NeoForge adapter, handler={})", StonyPermsPermissionHandler.IDENTIFIER);
     }
 
@@ -258,7 +265,10 @@ public final class StonyPermsNeoForgeMod {
         if (current == null || !(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        NeoForgeDisplayManager.clear(current.server(), player.getScoreboardName());
+        MinecraftServer srv = current.server();
+        if (srv != null && !srv.isStopped()) {
+            NeoForgeDisplayManager.clear(srv, player.getScoreboardName());
+        }
     }
 
     private void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
@@ -266,12 +276,71 @@ public final class StonyPermsNeoForgeMod {
         if (current == null || !(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
+        refreshPlayerContextChange(current, player, null);
+    }
+
+    private void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        NeoForgeRuntime current = runtime;
+        if (current == null || !(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        refreshPlayerContextChange(current, player, null);
+    }
+
+    private void onPlayerChangeGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
+        NeoForgeRuntime current = runtime;
+        if (current == null || !(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        String nextMode = event.getNewGameMode() != null ? event.getNewGameMode().getName() : null;
+        refreshPlayerContextChange(current, player, nextMode);
+    }
+
+    private static void refreshPlayerContextChange(
+            NeoForgeRuntime current, ServerPlayer player, String gameModeOverride) {
+        MinecraftServer srv = current.server();
+        if (srv == null || srv.isStopped()) {
+            return;
+        }
+        Map<String, String> ctx = current.contexts(player, gameModeOverride);
         if (current.config().isStandalone()) {
-            current.ensureAndRefreshSync(player);
+            current.ensureAndRefreshSync(player, ctx);
             current.snapshot(player).ifPresent(
-                    snap -> NeoForgeDisplayManager.apply(current.server(), player, snap, current));
+                    snap -> NeoForgeDisplayManager.apply(srv, player, snap, current));
         } else {
-            current.refreshAsync(player);
+            current.refreshAsync(player.getUUID(), ctx);
+        }
+    }
+
+    static List<String> detectConflictingMods(java.util.function.Predicate<String> isLoaded) {
+        if (isLoaded == null) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String modId : CONFLICTING_MOD_IDS) {
+            if (isLoaded.test(modId)) {
+                found.add(modId);
+            }
+        }
+        return found;
+    }
+
+    private static void warnConflictingMods() {
+        try {
+            ModList modList = ModList.get();
+            if (modList == null) {
+                return;
+            }
+            List<String> conflicts = detectConflictingMods(modList::isLoaded);
+            if (!conflicts.isEmpty()) {
+                LOGGER.warn("Detected other permissions mod(s) loaded alongside StonyPerms: {}. "
+                        + "Ensure only one NeoForge PermissionAPI handler is active.",
+                        String.join(", ", conflicts));
+            }
+        } catch (Throwable ignored) {
         }
     }
 

@@ -42,7 +42,7 @@ Download the jar for your server from [GitHub Releases](https://github.com/andre
 
 > **Single server vs. Proxy network:**
 > - **Single server (no proxy):** everything defaults to **`standalone`** mode — drop it in, start your server, and it works right away using local JSON storage (or switch to SQLite/MySQL/PostgreSQL).
-> - **Behind Gate or Velocity:** switch `mode` to **`bridge`**, set `api.url` + `server-name` (`serverName`), and add your hub's read token so your proxy syncs permissions live to every backend.
+> - **Behind Gate or Velocity:** switch `mode` to **`bridge`**, set `bridge.url` + `server-name` (`server_name`), and add your hub's read token so your proxy syncs permissions live to every backend.
 
 ### Velocity `4.4.x` (Proxy Hub)
 1. Drop `stonyperms-java-velocity-<version>.jar` into `plugins/` and start Velocity.
@@ -53,20 +53,20 @@ Download the jar for your server from [GitHub Releases](https://github.com/andre
 1. Drop `stonyperms-java-paper-<version>.jar` into `plugins/` and start your server.
    *(The same jar works on both Paper and Folia — Folia support activates automatically, no extra steps needed.)*
 2. Works right out of the box in `standalone` mode (`plugins/StonyPerms/config.yml`). Run `/sp info` or `/sp editor` to start managing permissions.
-- **Connecting to Gate or Velocity?** In `plugins/StonyPerms/config.yml`, set `mode: "bridge"`, `api.url`, and `server-name`, put your hub's read token in `plugins/StonyPerms/token` (or env var `STONYPERMS_TOKEN`), restart, and verify with `/stonyperms status`.
+- **Connecting to Gate or Velocity?** In `plugins/StonyPerms/config.yml`, set `mode: "bridge"`, `bridge.url`, and `server-name`, put your hub's read token in `plugins/StonyPerms/token` (or env var `STONYPERMS_TOKEN`), restart, and verify with `/stonyperms status`.
 - **Optional extras:** Drop in **Vault** or **PlaceholderAPI** if other plugins need them — StonyPerms hooks into both automatically.
 
 ### Fabric & Quilt `26.4.1`
 1. **Extra dependency:** Put **Fabric API** into `mods/` alongside `stonyperms-java-fabric-<version>.jar` (`fabric-permissions-api` is already bundled inside the jar!).
    - **Using Quilt Loader?** Use the exact same Fabric jar + standard **Fabric API**. Do **not** install discontinued QFAPI/QSL.
-2. Start your server — works right out of the box in `standalone` mode (`config/stonyperms.json`). Run `/stonyperms status` (reports `loader=Fabric` or `loader=Quilt`) or `/sp info`.
-- **Connecting to Gate or Velocity?** In `config/stonyperms.json`, set `"mode": "bridge"`, `api.url`, and `serverName`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
+2. Start your server — works right out of the box in `standalone` mode (`config/stonyperms.toml`, auto-migrating any legacy `config/stonyperms.json`). Run `/stonyperms status` (reports `loader=Fabric` or `loader=Quilt`) or `/sp info`.
+- **Connecting to Gate or Velocity?** In `config/stonyperms.toml`, set `mode = "bridge"`, `server_name`, and `[bridge].url`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
 
 ### NeoForge `26.4.1`
 1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/` and start your server.
    *(StonyPerms automatically activates `stonyperms:handler` when NeoForge is still using its built-in default handler. If you previously installed another permission mod, set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.)*
-2. Works right out of the box in `standalone` mode (`config/stonyperms.json`). Run `/stonyperms status` or `/sp info`.
-- **Connecting to Gate or Velocity?** In `config/stonyperms.json`, set `"mode": "bridge"`, `api.url`, and `serverName`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
+2. Works right out of the box in `standalone` mode (`config/stonyperms.toml`, auto-migrating any legacy `config/stonyperms.json`). Run `/stonyperms status` or `/sp info`.
+- **Connecting to Gate or Velocity?** In `config/stonyperms.toml`, set `mode = "bridge"`, `server_name`, and `[bridge].url`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
 
 > Looking for **Minekube Gate** or **PumpkinMC**? See [`stonyperms-gate` Quick Start](https://github.com/andreisugu/stonyperms-gate#-quick-start) or [`stonyperms-pumpkin` Quick Start](https://github.com/andreisugu/stonyperms-pumpkin#-quick-start).
 
@@ -139,7 +139,7 @@ Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled**
 In `standalone` SQL mode, passwords resolve in priority order:
 1. `STONYPERMS_DB_PASSWORD` environment variable
 2. Inline `database.password`
-3. `database.password-file` (Paper / Folia) / `database.passwordFile` (Fabric / Quilt / NeoForge), trimmed of trailing CR/LF
+3. `standalone.database.password-file` (Paper / Folia) / `standalone.database.password_file` (Velocity / Fabric / Quilt / NeoForge), trimmed of trailing CR/LF
 
 **Paper / Folia (`plugins/StonyPerms/config.yml`):**
 ```yaml
@@ -161,25 +161,23 @@ standalone:
   primary-group-calculation: "stored"
 ```
 
-**Fabric / Quilt (`config/stonyperms.json`):**
-```json
-{
-  "mode": "standalone",
-  "standalone": {
-    "storageType": "sqlite",
-    "storageDir": "stonyperms/data",
-    "database": {
-      "host": "127.0.0.1",
-      "port": 0,
-      "database": "stonyperms",
-      "username": "stonyperms",
-      "passwordFile": "",
-      "tablePrefix": "stonyperms_",
-      "sslMode": "prefer"
-    },
-    "primaryGroupCalculation": "stored"
-  }
-}
+**Fabric / Quilt & NeoForge (`config/stonyperms.toml`):**
+```toml
+mode = "standalone"
+
+[standalone]
+storage_type = "sqlite"
+storage_dir = "stonyperms/data"
+primary_group_calculation = "stored"
+
+[standalone.database]
+host = "127.0.0.1"
+port = 0
+database = "stonyperms"
+username = "stonyperms"
+password_file = ""
+table_prefix = "stonyperms_"
+ssl_mode = "prefer"
 ```
 
 ---
@@ -206,13 +204,14 @@ Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-jav
 
    ```toml
    # config/stonyperms.toml
-   api_enabled = true
-   api_listen = "127.0.0.1:8737"
-   api_token_file = "config/stonyperms-api.token"
-   api_sse_enabled = true
+   [http_api]
+   enabled = true
+   listen = "127.0.0.1:8737"
+   token_file = "config/stonyperms-api.token"
+   sse_enabled = true
    # Optional:
-   # api_write_enabled = true
-   # api_write_token_file = "config/stonyperms-api-write.token"
+   # write_enabled = true
+   # write_token_file = "config/stonyperms-api-write.token"
    ```
 
    ```bash

@@ -50,35 +50,29 @@
 
 1. Download `stonyperms-java-fabric-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
 2. Place `stonyperms-java-fabric-<version>.jar` and **Fabric API** into your server's `mods/` directory (`fabric-permissions-api` `0.7.2` is bundled automatically via Jar-in-Jar).
-3. Start once to generate `config/stonyperms.json`.
+3. Start once to generate `config/stonyperms.toml` (legacy `config/stonyperms.json` auto-migrates with a backup).
 
-### Standalone Example (`config/stonyperms.json`)
+### Standalone Example (`config/stonyperms.toml`)
 
-```json
-{
-  "mode": "standalone",
-  "standalone": {
-    "storageType": "sqlite",
-    "storageDir": "stonyperms/data",
-    "defaultGroup": "default"
-  }
-}
+```toml
+mode = "standalone"
+
+[standalone]
+storage_type = "sqlite"
+storage_dir = "stonyperms/data"
+default_group = "default"
 ```
 
-### Bridge Example (`config/stonyperms.json`)
+### Bridge Example (`config/stonyperms.toml`)
 
-```json
-{
-  "mode": "bridge",
-  "serverName": "survival",
-  "api": {
-    "url": "http://127.0.0.1:8737",
-    "tokenFile": "token"
-  },
-  "sse": {
-    "enabled": true
-  }
-}
+```toml
+mode = "bridge"
+server_name = "survival"
+
+[bridge]
+url = "http://127.0.0.1:8737"
+token_file = "token" # chmod 600, or set STONYPERMS_TOKEN env var
+sse_enabled = true
 ```
 
 ---

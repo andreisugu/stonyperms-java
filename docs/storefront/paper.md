@@ -58,11 +58,10 @@ standalone:
 ```yaml
 mode: "bridge"
 server-name: "survival"
-api:
+bridge:
   url: "http://127.0.0.1:8737"
   token-file: "token" # chmod 600, or set STONYPERMS_TOKEN env var
-sse:
-  enabled: true
+  sse-enabled: true
 ```
 
 ---

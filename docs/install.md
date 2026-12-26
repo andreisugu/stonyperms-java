@@ -12,13 +12,14 @@ On the Gate host:
 2. Enable the API in `config/stonyperms.toml`:
 
    ```toml
-   api_enabled = true
-   api_listen = "127.0.0.1:8737"
-   api_token_file = "config/stonyperms-api.token"
-   api_allow_remote = false
-   api_tls_cert = ""
-   api_tls_key = ""
-   api_snapshot_ttl_seconds = 30
+   [http_api]
+   enabled = true
+   listen = "127.0.0.1:8737"
+   token_file = "config/stonyperms-api.token"
+   allow_remote = false
+   tls_cert = ""
+   tls_key = ""
+   snapshot_ttl_seconds = 30
    ```
 
 3. Create the token:
@@ -57,20 +58,22 @@ line, so pin a Folia build close to the Paper API pin.
 3. Configure:
 
    ```yaml
-   api:
+   mode: "bridge"
+   server-name: "lobby"         # must match StonyPerms' backend name
+   apply-to-ops: true
+   debug: false
+
+   bridge:
      url: "http://127.0.0.1:8737"
      token: ""
      token-file: "token"        # relative to plugins/StonyPerms/
      connect-timeout-ms: 1500
      request-timeout-ms: 2500
-
-   server-name: "lobby"         # must match StonyPerms' backend name
-   refresh-seconds: 30
-   stale-grace-seconds: 300
-   fail-closed: true
-   use-stale-on-error: true
-   apply-to-ops: true
-   debug: false
+     refresh-seconds: 30
+     stale-grace-seconds: 300
+     fail-closed: true
+     use-stale-on-error: true
+     sse-enabled: true
    ```
 
 4. Put the token in `plugins/StonyPerms/token` with mode `600`, or set
@@ -112,25 +115,26 @@ Requirements on the Fabric (or Quilt) server:
 - `fabric-permissions-api` `0.7.2` (`fabric-permissions-api-v0`) is **bundled inside `stonyperms-java-fabric-<version>.jar` via Jar-in-Jar** — no separate download needed
 
 1. Drop `stonyperms-java-fabric-<version>.jar` and `fabric-api-*.jar` into `mods/`.
-2. Start once to create `config/stonyperms.json`, then stop.
+2. Start once to create `config/stonyperms.toml` (any legacy `config/stonyperms.json` or `config/stonyperms-bridge.json` is migrated automatically with a backup), then stop.
 3. Configure:
 
-   ```json
-   {
-     "api": {
-       "url": "http://127.0.0.1:8737",
-       "token": "",
-       "tokenFile": "token",
-       "connectTimeoutMs": 1500,
-       "requestTimeoutMs": 2500
-     },
-     "serverName": "survival",
-     "refreshSeconds": 30,
-     "staleGraceSeconds": 300,
-     "failClosed": true,
-     "useStaleOnError": true,
-     "debug": false
-   }
+   ```toml
+   config_version = 3
+   mode = "bridge"
+   server_name = "survival"
+   debug = false
+
+   [bridge]
+   url = "http://127.0.0.1:8737"
+   token = ""
+   token_file = "token"
+   connect_timeout_ms = 1500
+   request_timeout_ms = 2500
+   refresh_seconds = 30
+   stale_grace_seconds = 300
+   fail_closed = true
+   use_stale_on_error = true
+   sse_enabled = true
    ```
 
 4. Put the token in `config/token` (relative to the Fabric config directory)
@@ -159,8 +163,8 @@ Requirements on the NeoForge server:
 - NeoForge `26.4.1.x` (currently tracks NeoForge's `26.4.1` beta line)
 
 1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
-2. Start once to create `config/stonyperms.json`. During `PermissionGatherEvent.Handler`, StonyPerms automatically activates `stonyperms:handler` whenever `config/neoforge-synced.toml` is still set to `neoforge:default_handler` (while preserving any third-party permission handler you explicitly configured — only edit `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
-3. Configure `config/stonyperms.json` (defaults to `mode: "standalone"` with local JSON/SQLite/MariaDB/MySQL/PostgreSQL, or switch to `mode: "bridge"` with `api.url` + `tokenFile` / `STONYPERMS_TOKEN`).
+2. Start once to create `config/stonyperms.toml` (legacy `config/stonyperms.json` auto-migrates with a backup). During `PermissionGatherEvent.Handler`, StonyPerms automatically activates `stonyperms:handler` whenever `config/neoforge-synced.toml` is still set to `neoforge:default_handler` (while preserving any third-party permission handler you explicitly configured — only edit `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
+3. Configure `config/stonyperms.toml` (defaults to `mode = "standalone"` with local JSON/SQLite/MariaDB/MySQL/PostgreSQL, or switch to `mode = "bridge"` with `[bridge].url` + `token_file` / `STONYPERMS_TOKEN`).
 4. Restart and check `/stonyperms status` in console or as an op.
 
 ## 3c. Velocity (Full Proxy Hub or Bridge)
@@ -180,7 +184,7 @@ by itself on first start:
 | Platform | Old location | New location |
 | --- | --- | --- |
 | Paper | `plugins/StonyPermsBridge/` | `plugins/StonyPerms/` |
-| Fabric | `config/stonyperms-bridge.json` | `config/stonyperms.json` |
+| Fabric | `config/stonyperms-bridge.json` / `config/stonyperms.json` | `config/stonyperms.toml` |
 
 - If only the old location exists it is moved, and the log names both paths.
 - If only the new location exists nothing happens.
@@ -238,7 +242,7 @@ Paper and Fabric.
 
 If `/stonyperms status` shows a last error, check in this order:
 
-1. Is `api_enabled = true` and is Gate listening?
+1. Is `[http_api] enabled = true` and is Gate listening?
 2. Does the token match (environment variable first)?
 3. Is `server-name` the same backend name StonyPerms uses?
 4. Is the backend clock sane? Expiry and TTL use wall-clock time.

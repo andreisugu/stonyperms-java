@@ -30,16 +30,16 @@ class StonyPermsPermissionHandlerTest {
     @Test
     void resolvesOfflineBooleanStringIntegerComponentAndDynamicContexts(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "standalone",
-                  "serverName": "modded",
-                  "failClosed": false,
-                  "standalone": {
-                    "storageType": "json",
-                    "storageDir": "data"
-                  }
-                }
+                config_version = 3
+                mode = "standalone"
+                server_name = "modded"
+
+                [standalone]
+                storage_type = "json"
+                storage_dir = "data"
+
+                [bridge]
+                fail_closed = false
                 """, StandardCharsets.UTF_8);
 
         NeoForgeConfig config = NeoForgeConfig.load(dir, null, null);

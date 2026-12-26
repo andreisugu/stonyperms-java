@@ -266,8 +266,14 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             return false;
         }
 
-        Duration connectTimeout = Duration.ofMillis(Math.max(250, getConfig().getInt("api.connect-timeout-ms", 1500)));
-        Duration requestTimeout = Duration.ofMillis(Math.max(500, getConfig().getInt("api.request-timeout-ms", 2500)));
+        int connectMs = getConfig().isSet("bridge.connect-timeout-ms")
+                ? getConfig().getInt("bridge.connect-timeout-ms", 1500)
+                : getConfig().getInt("api.connect-timeout-ms", 1500);
+        int requestMs = getConfig().isSet("bridge.request-timeout-ms")
+                ? getConfig().getInt("bridge.request-timeout-ms", 2500)
+                : getConfig().getInt("api.request-timeout-ms", 2500);
+        Duration connectTimeout = Duration.ofMillis(Math.max(250, connectMs));
+        Duration requestTimeout = Duration.ofMillis(Math.max(500, requestMs));
         StonyPermsBackend newBackend;
         LocalStonyPermsBackend newLocalBackend = null;
         if (newConfig.isStandalone()) {

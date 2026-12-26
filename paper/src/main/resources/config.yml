@@ -1,34 +1,46 @@
-# StonyPerms Java (Paper)
+# =============================================================================
+#                          StonyPerms Java (Paper / Folia)
+#       Standalone Permissions Engine & Live HTTP/SSE Bridge Adapter
+# =============================================================================
+
 # Schema version used by automatic config migration.
-config-version: 2
-# Mode: "standalone" (default, self-contained local JSON/SQL store + /sp) or "bridge" (synced with Gate/Velocity HTTP + SSE).
+config-version: 3
+
+# Mode:
+#   "standalone" (default) - self-contained local JSON/SQL permissions store + /sp.
+#   "bridge"               - syncs live over HTTP + SSE with a Gate or Velocity hub.
 mode: "standalone"
 
-api:
-  # StonyPerms Gate API. Prefer loopback; for a remote backend use a private
-  # network (tailnet/WireGuard) and HTTPS.
-  url: "http://127.0.0.1:8737"
+# Must match the hub backend server name used by StonyPerms contexts (server=<name>).
+# Leave empty to send no server context.
+server-name: ""
 
-  # Read token resolution order: STONYPERMS_TOKEN env var, api.token, api.token-file.
-  # Do not commit a real token.
-  token: ""
-  token-file: "token"
+# Apply attachments and display formatting to operators too. Set false to leave ops vanilla.
+apply-to-ops: true
 
-  # Optional write-tier token (required only when write.enabled is true in bridge mode).
-  # Resolution order: STONYPERMS_WRITE_TOKEN env var, api.write-token, api.write-token-file.
-  write-token: ""
-  write-token-file: ""
+# Optional override for the audit log actor name (defaults to "paper" or "paper:<server-name>").
+default-actor: ""
 
-  connect-timeout-ms: 1500
-  request-timeout-ms: 2500
+# Verbose refresh failure logging. Tokens are never logged.
+debug: false
 
-# Standalone mode configuration (used only when mode is "standalone").
+# =============================================================================
+# Standalone Engine & Storage (used when mode is "standalone")
+# =============================================================================
 standalone:
   # Storage engine: "json" (default flat-file), "sqlite", "mysql", "mariadb", or "postgresql".
   storage-type: "json"
   # Directory containing JSON files (or default stonyperms.db for sqlite).
   # Relative paths resolve inside plugins/StonyPerms/.
   storage-dir: "data"
+  default-group: "default"
+  # Primary group calculation: "stored", "parents-by-weight", or "all-parents-by-weight".
+  primary-group-calculation: "stored"
+  audit-log: true
+  web-base-url: "https://stonyperms.192015145.xyz"
+  expiry-cleanup-seconds: 60
+  # Set write-enabled: false to make standalone mode read-only.
+  write-enabled: true
   database:
     file: ""                  # Optional sqlite path override (relative resolves under plugins/StonyPerms/)
     host: "127.0.0.1"
@@ -43,71 +55,57 @@ standalone:
     min-idle: 5
     max-lifetime-seconds: 1800
     connect-timeout-seconds: 5
-  default-group: "default"
-  # Primary group calculation: "stored", "parents-by-weight", or "all-parents-by-weight".
-  primary-group-calculation: "stored"
-  audit-log: true
-  web-base-url: "https://stonyperms.192015145.xyz"
-  expiry-cleanup-seconds: 60
   stack:
-    prefix:
-      enabled: false
-      start-spacer: ""
-      mid-spacer: " "
-      end-spacer: ""
-    suffix:
-      enabled: false
-      start-spacer: ""
-      mid-spacer: " "
-      end-spacer: ""
+    prefix-enabled: false
+    prefix-start-spacer: ""
+    prefix-mid-spacer: " "
+    prefix-end-spacer: ""
+    suffix-enabled: false
+    suffix-start-spacer: ""
+    suffix-mid-spacer: " "
+    suffix-end-spacer: ""
     deduplicate: true
 
-# Must match the Gate backend server name used by StonyPerms contexts.
-# Leave empty to send no server context.
-server-name: ""
+# =============================================================================
+# Bridge Mode (used when mode is "bridge")
+# =============================================================================
+bridge:
+  # Hub API URL (Gate or Velocity). Prefer loopback or a private network + HTTPS.
+  url: "http://127.0.0.1:8737"
+  # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token, bridge.token-file.
+  # Do not commit a real token.
+  token: ""
+  token-file: "token"
+  # Write-tier mutations (fail-closed by default in bridge mode; requires a distinct write token).
+  write-enabled: false
+  # Write token resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write-token, bridge.write-token-file.
+  write-token: ""
+  write-token-file: ""
+  connect-timeout-ms: 1500
+  request-timeout-ms: 2500
+  # How often online players are refreshed (minimum 5 seconds).
+  refresh-seconds: 30
+  # Keep using the last snapshot for this long if the hub is unreachable.
+  stale-grace-seconds: 300
+  # When no usable snapshot exists, deny StonyPerms-managed permissions instead of Bukkit defaults.
+  fail-closed: true
+  # Serve a cached snapshot during stale-grace-seconds while the hub is down.
+  use-stale-on-error: true
+  # Live SSE invalidation stream (GET /v1/events).
+  sse-enabled: true
+  sse-reconnect-min-ms: 1000
+  sse-reconnect-max-ms: 30000
 
-# How often online players are refreshed (minimum 5 seconds).
-refresh-seconds: 30
-
-# If the API is unavailable, keep using the last snapshot for this long.
-# After this window, fail-closed mode removes all StonyPerms-managed grants.
-stale-grace-seconds: 300
-
-# When no usable snapshot exists, deny StonyPerms-managed permissions instead
-# of falling back to Bukkit defaults.
-fail-closed: true
-
-# Serve a cached snapshot during the stale-grace window while the API is down.
-use-stale-on-error: true
-
-# Apply attachments to operators too. Set false to leave ops fully vanilla.
-apply-to-ops: true
-
-# Write control:
-# - In standalone mode: enabled by default (set enabled: false to make it read-only).
-# - In bridge mode: disabled by default (set enabled: true + a separate api.write-token to allow remote writes).
-write:
-  # enabled: false
-  default-actor: ""
-
-# Live SSE invalidation stream (GET /v1/events) in bridge mode.
-sse:
-  enabled: true
-  reconnect-min-ms: 1000
-  reconnect-max-ms: 30000
-
-# Soft-dependency integrations (registered only if the plugin is enabled).
-integrations:
-  placeholderapi: true
-  vault: true
-
-# Chat and display-name prefix formatting driven by StonyPerms snapshots.
+# =============================================================================
+# Chat, Display & Integrations
+# =============================================================================
 chat:
   enabled: true
   format: "{prefix}{name}{suffix}&r&7: &f{message}"
 
-tablist:
+display:
   enabled: true
 
-# Verbose refresh failure logging. Tokens are never logged.
-debug: false
+integrations:
+  placeholderapi: true
+  vault: true

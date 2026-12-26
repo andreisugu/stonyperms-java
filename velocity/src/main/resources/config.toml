@@ -3,7 +3,7 @@
 #   Permissions Engine, Gate-Compatible HTTP/SSE Hub & Embedded Web UI
 # =============================================================================
 
-config_version = 1
+config_version = 2
 
 # Mode:
 #   "standalone" (default) - runs the full StonyPerms engine + storage on Velocity,
@@ -11,29 +11,21 @@ config_version = 1
 #   "bridge"               - connects Velocity as a client to an existing Gate/Velocity hub.
 mode = "standalone"
 
-# Whether to install StonyPerms as Velocity's PermissionProvider for players.
-apply_proxy_permissions = true
-
-# Whether to attach the player's connected backend server as context (server=<name>).
-apply_server_contexts = true
-
-# How often online player snapshots are refreshed in bridge mode (minimum 5 seconds).
-refresh_seconds = 30
-
-# Keep using the last cached snapshot for this long if the upstream hub is unreachable.
-stale_grace_seconds = 300
-
-# Deny permissions when no usable snapshot exists (instead of returning UNDEFINED).
-fail_closed = true
-
-# Serve stale snapshots during stale_grace_seconds while upstream is unreachable.
-use_stale_on_error = true
-
 # Cross-server write commands (/sp) default actor override (optional).
 default_actor = ""
 
 # Verbose error logging. Tokens are never logged.
 debug = false
+
+# =============================================================================
+# Proxy Integration
+# =============================================================================
+[proxy]
+# Whether to install StonyPerms as Velocity's PermissionProvider for players.
+apply_proxy_permissions = true
+
+# Whether to attach the player's connected backend server as context (server=<name>).
+apply_server_contexts = true
 
 # =============================================================================
 # Standalone Engine & Storage (used when mode = "standalone")
@@ -80,9 +72,9 @@ deduplicate = true
 # =============================================================================
 # Embedded HTTP/SSE API & StonyPermsWeb Hub (used when mode = "standalone")
 # =============================================================================
-# Disabled by default. Enable this so Paper, Fabric, and Pumpkin backends can
-# bridge to Velocity over HTTP + SSE and operators can use the embedded Web UI
-# with live-save (/sp editor, /sp verbose paste, /sp tree) without Gate.
+# Disabled by default. Enable this so Paper/Folia, Fabric/Quilt, NeoForge, and
+# Pumpkin backends can bridge to Velocity over HTTP + SSE and operators can use
+# the embedded Web UI with live-save (/sp editor, /sp verbose paste, /sp tree).
 [http_api]
 enabled = false
 listen = "127.0.0.1:8737"
@@ -139,6 +131,10 @@ write_token = ""
 write_token_file = ""
 connect_timeout_ms = 1500
 request_timeout_ms = 2500
+refresh_seconds = 30
+stale_grace_seconds = 300
+fail_closed = true
+use_stale_on_error = true
 sse_enabled = true
 sse_reconnect_min_ms = 1000
 sse_reconnect_max_ms = 30000

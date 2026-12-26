@@ -32,15 +32,13 @@ class NeoForgeRuntimeTest {
     @Test
     void standaloneRuntimeReportsStatusAndObservedPermissions(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "standalone",
-                  "serverName": "neotest",
-                  "standalone": {
-                    "storageType": "json",
-                    "storageDir": "data"
-                  }
-                }
+                config_version = 3
+                mode = "standalone"
+                server_name = "neotest"
+
+                [standalone]
+                storage_type = "json"
+                storage_dir = "data"
                 """, StandardCharsets.UTF_8);
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);

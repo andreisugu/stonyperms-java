@@ -22,7 +22,7 @@ import java.util.Locale;
  */
 public final class VelocityConfig {
 
-    public static final int CURRENT_CONFIG_VERSION = 1;
+    public static final int CURRENT_CONFIG_VERSION = 2;
 
     public static final class ConfigException extends Exception {
         public ConfigException(String message) {
@@ -139,13 +139,29 @@ public final class VelocityConfig {
         if (!"standalone".equals(rawMode) && !"bridge".equals(rawMode)) {
             throw new ConfigException("mode must be 'standalone' or 'bridge', got: " + rawMode);
         }
-        boolean applyProxyPermissions = bool(root, "apply_proxy_permissions", true);
-        boolean applyServerContexts = bool(root, "apply_server_contexts", true);
-        int refreshSeconds = Math.max(5, integer(root, "refresh_seconds", 30));
-        int staleGraceSeconds = Math.max(0, integer(root, "stale_grace_seconds", 300));
-        boolean failClosed = bool(root, "fail_closed", true);
-        boolean useStaleOnError = bool(root, "use_stale_on_error", true);
-        String defaultActor = str(root, "default_actor", "").trim();
+        Toml proxySec = table(root, "proxy");
+        Toml bridgeSec = table(root, "bridge");
+        boolean applyProxyPermissions = proxySec.contains("apply_proxy_permissions")
+                ? bool(proxySec, "apply_proxy_permissions", true)
+                : bool(root, "apply_proxy_permissions", true);
+        boolean applyServerContexts = proxySec.contains("apply_server_contexts")
+                ? bool(proxySec, "apply_server_contexts", true)
+                : bool(root, "apply_server_contexts", true);
+        int refreshSeconds = Math.max(5, bridgeSec.contains("refresh_seconds")
+                ? integer(bridgeSec, "refresh_seconds", 30)
+                : integer(root, "refresh_seconds", 30));
+        int staleGraceSeconds = Math.max(0, bridgeSec.contains("stale_grace_seconds")
+                ? integer(bridgeSec, "stale_grace_seconds", 300)
+                : integer(root, "stale_grace_seconds", 300));
+        boolean failClosed = bridgeSec.contains("fail_closed")
+                ? bool(bridgeSec, "fail_closed", true)
+                : bool(root, "fail_closed", true);
+        boolean useStaleOnError = bridgeSec.contains("use_stale_on_error")
+                ? bool(bridgeSec, "use_stale_on_error", true)
+                : bool(root, "use_stale_on_error", true);
+        String defaultActor = root.contains("default_actor")
+                ? str(root, "default_actor", "").trim()
+                : str(bridgeSec, "default_actor", "").trim();
         boolean debug = bool(root, "debug", false);
 
         if ("standalone".equals(rawMode)) {

@@ -19,11 +19,13 @@ class NeoForgeConfigTest {
     private static final String WRITE_TOKEN = "fedcba9876543210fedcba9876543210";
 
     @Test
-    void createsDefaultConfigInStandaloneModeWithWritesEnabled(@TempDir Path dir) throws Exception {
+    void createsDefaultCommentedTomlConfigInStandaloneModeWithWritesEnabled(@TempDir Path dir) throws Exception {
         assertTrue(NeoForgeConfig.peekIsStandalone(dir));
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
 
+        assertEquals("stonyperms.toml", NeoForgeConfig.FILE_NAME);
+        assertTrue(Files.isRegularFile(dir.resolve(NeoForgeConfig.FILE_NAME)));
         assertTrue(cfg.isStandalone());
         assertTrue(cfg.writeEnabled());
         assertFalse(cfg.sseEnabled());
@@ -33,16 +35,13 @@ class NeoForgeConfigTest {
         assertTrue(cfg.chatEnabled());
         assertEquals("neoforge", cfg.effectiveDefaultActor());
         assertFalse(cfg.isRemotePlainHttp());
-        assertTrue(Files.isRegularFile(dir.resolve(NeoForgeConfig.FILE_NAME)));
     }
 
     @Test
-    void loadsBridgeConfigFromEnvToken(@TempDir Path dir) throws Exception {
+    void loadsBridgeTomlConfigFromEnvToken(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge"
-                }
+                config_version = 3
+                mode = "bridge"
                 """, StandardCharsets.UTF_8);
         assertFalse(NeoForgeConfig.peekIsStandalone(dir));
 
@@ -62,17 +61,15 @@ class NeoForgeConfigTest {
     }
 
     @Test
-    void loadsStandaloneSqliteConfig(@TempDir Path dir) throws Exception {
+    void loadsStandaloneSqliteTomlConfig(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "standalone",
-                  "serverName": "modded",
-                  "standalone": {
-                    "storageType": "sqlite",
-                    "storageDir": "sp-data"
-                  }
-                }
+                config_version = 3
+                mode = "standalone"
+                server_name = "modded"
+
+                [standalone]
+                storage_type = "sqlite"
+                storage_dir = "sp-data"
                 """, StandardCharsets.UTF_8);
 
         assertTrue(NeoForgeConfig.peekIsStandalone(dir));
@@ -87,22 +84,21 @@ class NeoForgeConfigTest {
     }
 
     @Test
-    void rejectsBridgeWithoutToken(@TempDir Path dir) throws Exception {
+    void rejectsBridgeWithoutTokenAndWriteEnabledWithoutWriteToken(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "bridge"}
+                config_version = 3
+                mode = "bridge"
                 """, StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
-    }
 
-    @Test
-    void rejectsWriteEnabledWithoutWriteToken(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": { "url": "http://127.0.0.1:8737", "token": "%s" },
-                  "write": { "enabled": true }
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "%s"
+                write_enabled = true
                 """.formatted(VALID_TOKEN), StandardCharsets.UTF_8);
 
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
@@ -112,8 +108,8 @@ class NeoForgeConfigTest {
     }
 
     @Test
-    void migratesVersionZeroConfigToV2(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+    void migratesLegacyJsonConfigsToCanonicalTomlWithBackup(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve(NeoForgeConfig.LEGACY_JSON_FILE_NAME), """
                 {
                   "mode": "standalone",
                   "serverName": "forge1"
@@ -123,13 +119,17 @@ class NeoForgeConfigTest {
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
         assertTrue(cfg.isStandalone());
         assertTrue(cfg.writeEnabled());
+        assertEquals("forge1", cfg.serverName());
+        assertTrue(Files.exists(dir.resolve(NeoForgeConfig.FILE_NAME)));
+        assertFalse(Files.exists(dir.resolve(NeoForgeConfig.LEGACY_JSON_FILE_NAME)));
         String saved = Files.readString(dir.resolve(NeoForgeConfig.FILE_NAME), StandardCharsets.UTF_8);
-        assertTrue(saved.contains("\"configVersion\": 2"));
+        assertTrue(saved.contains("config_version = 3"));
+        assertTrue(saved.contains("server_name = \"forge1\""));
     }
 
     @Test
-    void migratesLegacyV0ConfigWithoutModeAsBridge(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+    void migratesLegacyV0JsonWithoutModeAsBridge(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve(NeoForgeConfig.LEGACY_JSON_FILE_NAME), """
                 {
                   "api": { "url": "http://127.0.0.1:8737", "token": "%s" },
                   "serverName": "legacy-forge"
@@ -140,17 +140,18 @@ class NeoForgeConfigTest {
         assertFalse(cfg.isStandalone());
         assertFalse(cfg.writeEnabled());
         String saved = Files.readString(dir.resolve(NeoForgeConfig.FILE_NAME), StandardCharsets.UTF_8);
-        assertTrue(saved.contains("\"mode\": \"bridge\""));
+        assertTrue(saved.contains("mode = \"bridge\""));
     }
 
     @Test
     void detectsRemotePlainHttp(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": { "url": "http://10.0.0.5:8737", "token": "%s" }
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "http://10.0.0.5:8737"
+                token = "%s"
                 """.formatted(VALID_TOKEN), StandardCharsets.UTF_8);
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
@@ -158,47 +159,44 @@ class NeoForgeConfigTest {
     }
 
     @Test
-    void rejectsMalformedJsonOverlappingTokensAndInvalidStandaloneOptions(@TempDir Path dir) throws Exception {
-        for (String badJson : new String[]{"", "{broken", "[]", "null"}) {
-            Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), badJson, StandardCharsets.UTF_8);
+    void rejectsMalformedTomlOverlappingTokensAndInvalidStandaloneOptions(@TempDir Path dir) throws Exception {
+        for (String badToml : new String[]{"", "mode = \"broken", "[bad", "mode = \"cluster\""}) {
+            Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), badToml, StandardCharsets.UTF_8);
             assertFalse(NeoForgeConfig.peekIsStandalone(dir));
             assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, VALID_TOKEN, null));
         }
 
-        // Non-object section
-        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
-                "{\"configVersion\": 2, \"api\": \"http://127.0.0.1:8737\"}", StandardCharsets.UTF_8);
-        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, VALID_TOKEN, null));
-
         // Overlapping read & write tokens
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": { "url": "http://127.0.0.1:8737", "token": "%s", "writeToken": "%s" },
-                  "write": { "enabled": true }
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "%s"
+                write_enabled = true
+                write_token = "%s"
                 """.formatted(VALID_TOKEN, VALID_TOKEN), StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
 
-        // Typo in primaryGroupCalculation, bad webBaseUrl, out-of-range DB port, bad API port
+        // Typo in primary_group_calculation, bad web_base_url, out-of-range DB port, bad API port
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
-                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"primaryGroupCalculation\": \"parents_by_weight\"}}",
+                "mode = \"standalone\"\n[standalone]\nprimary_group_calculation = \"parents_by_weight\"\n",
                 StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
 
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
-                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"webBaseUrl\": \"javascript:alert(1)\"}}",
+                "mode = \"standalone\"\n[standalone]\nweb_base_url = \"javascript:alert(1)\"\n",
                 StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
 
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
-                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"database\": {\"port\": 99999}}}",
+                "mode = \"standalone\"\n[standalone.database]\nport = 99999\n",
                 StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
 
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
-                "{\"configVersion\": 2, \"api\": {\"url\": \"http://127.0.0.1:99999\", \"token\": \"" + VALID_TOKEN + "\"}}",
+                "mode = \"bridge\"\n[bridge]\nurl = \"http://127.0.0.1:99999\"\ntoken = \"" + VALID_TOKEN + "\"\n",
                 StandardCharsets.UTF_8);
         assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
     }
@@ -207,16 +205,26 @@ class NeoForgeConfigTest {
     void supportsCommentedRotationTokenFileAndClampsOptions(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("token"), "# comment\n\n" + VALID_TOKEN + "\nsecond-token-0123456789abcdef\n", StandardCharsets.UTF_8);
         Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": { "url": "https://hub.example.com", "tokenFile": "token", "connectTimeoutMs": 10, "requestTimeoutMs": 10 },
-                  "refreshSeconds": 0,
-                  "staleGraceSeconds": -1,
-                  "sse": { "enabled": false, "reconnectMinMs": 3000, "reconnectMaxMs": 500 },
-                  "display": { "enabled": false },
-                  "chat": { "enabled": false, "format": "{name}: {message}" }
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "https://hub.example.com"
+                token_file = "token"
+                connect_timeout_ms = 10
+                request_timeout_ms = 10
+                refresh_seconds = 0
+                stale_grace_seconds = -1
+                sse_enabled = false
+                sse_reconnect_min_ms = 3000
+                sse_reconnect_max_ms = 500
+
+                [display]
+                enabled = false
+
+                [chat]
+                enabled = false
+                format = "{name}: {message}"
                 """, StandardCharsets.UTF_8);
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);

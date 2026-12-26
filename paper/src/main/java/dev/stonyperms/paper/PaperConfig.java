@@ -152,7 +152,7 @@ public record PaperConfig(
         StandaloneConfig standaloneCfg = null;
 
         if (mode == Mode.STANDALONE) {
-            writeEnabled = config.getBoolean("write.enabled", true);
+            writeEnabled = firstBool(config, true, "standalone.write-enabled", "write.enabled");
             sseEnabled = false;
             String rawStorageDir = safeTrim(config.getString("standalone.storage-dir", "data"));
             if (rawStorageDir.isEmpty()) {
@@ -199,14 +199,14 @@ public record PaperConfig(
             String webBaseUrl = safeTrim(config.getString("standalone.web-base-url", StandaloneConfig.DEFAULT_WEB_URL));
             long expiryCleanupSeconds = Math.max(5L, config.getLong("standalone.expiry-cleanup-seconds", 60L));
             StandaloneConfig.StackConfig stack = new StandaloneConfig.StackConfig(
-                    config.getBoolean("standalone.stack.prefix.enabled", false),
-                    config.getString("standalone.stack.prefix.start-spacer", ""),
-                    config.getString("standalone.stack.prefix.mid-spacer", " "),
-                    config.getString("standalone.stack.prefix.end-spacer", ""),
-                    config.getBoolean("standalone.stack.suffix.enabled", false),
-                    config.getString("standalone.stack.suffix.start-spacer", ""),
-                    config.getString("standalone.stack.suffix.mid-spacer", " "),
-                    config.getString("standalone.stack.suffix.end-spacer", ""),
+                    firstBool(config, false, "standalone.stack.prefix-enabled", "standalone.stack.prefix.enabled"),
+                    firstString(config, "", "standalone.stack.prefix-start-spacer", "standalone.stack.prefix.start-spacer"),
+                    firstString(config, " ", "standalone.stack.prefix-mid-spacer", "standalone.stack.prefix.mid-spacer"),
+                    firstString(config, "", "standalone.stack.prefix-end-spacer", "standalone.stack.prefix.end-spacer"),
+                    firstBool(config, false, "standalone.stack.suffix-enabled", "standalone.stack.suffix.enabled"),
+                    firstString(config, "", "standalone.stack.suffix-start-spacer", "standalone.stack.suffix.start-spacer"),
+                    firstString(config, " ", "standalone.stack.suffix-mid-spacer", "standalone.stack.suffix.mid-spacer"),
+                    firstString(config, "", "standalone.stack.suffix-end-spacer", "standalone.stack.suffix.end-spacer"),
                     config.getBoolean("standalone.stack.deduplicate", true));
             try {
                 standaloneCfg = new StandaloneConfig(
@@ -216,57 +216,65 @@ public record PaperConfig(
                 throw new PaperConfigException(error.getMessage(), error);
             }
         } else {
-            String configuredUrl = config.getString("api.url", "http://127.0.0.1:8737");
+            String configuredUrl = firstNonBlankString(config, "http://127.0.0.1:8737", "bridge.url", "api.url");
             String url = configuredUrl == null ? "http://127.0.0.1:8737" : configuredUrl.trim();
             try {
                 apiUrl = URI.create(url);
             } catch (IllegalArgumentException error) {
-                throw new PaperConfigException("api.url is not a valid URI", error);
+                throw new PaperConfigException("bridge.url is not a valid URI", error);
             }
             String scheme = apiUrl.getScheme() == null ? "" : apiUrl.getScheme().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) {
-                throw new PaperConfigException("api.url must use http or https");
+                throw new PaperConfigException("bridge.url must use http or https");
             }
             if (apiUrl.getHost() == null || apiUrl.getHost().isBlank()) {
-                throw new PaperConfigException("api.url must include a host");
+                throw new PaperConfigException("bridge.url must include a host");
             }
             if (apiUrl.getPort() > 65535) {
-                throw new PaperConfigException("api.url port out of range: " + apiUrl.getPort());
+                throw new PaperConfigException("bridge.url port out of range: " + apiUrl.getPort());
             }
 
+            String inlineToken = firstNonBlankString(config, "", "bridge.token", "api.token");
+            String tokenFile = firstNonBlankString(config, "", "bridge.token-file", "api.token-file");
             token = resolveRequiredToken(
-                    config.getString("api.token", ""),
-                    config.getString("api.token-file", ""),
+                    inlineToken,
+                    tokenFile,
                     dataFolder,
                     envToken,
-                    "STONYPERMS_TOKEN, api.token, or api.token-file");
+                    "STONYPERMS_TOKEN, bridge.token, or bridge.token-file");
             validateTokenFormat(token, "API token");
 
-            writeEnabled = config.getBoolean("write.enabled", false);
+            writeEnabled = firstBool(config, false, "bridge.write-enabled", "write.enabled");
+            String inlineWriteToken = firstNonBlankString(config, "", "bridge.write-token", "api.write-token");
+            String writeTokenFile = firstNonBlankString(config, "", "bridge.write-token-file", "api.write-token-file");
             writeToken = resolveOptionalToken(
-                    config.getString("api.write-token", ""),
-                    config.getString("api.write-token-file", ""),
+                    inlineWriteToken,
+                    writeTokenFile,
                     dataFolder,
                     envWriteToken);
             if (writeEnabled) {
                 if (writeToken.isBlank()) {
                     throw new PaperConfigException(
-                            "write.enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, api.write-token, or api.write-token-file");
+                            "bridge.write-enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, bridge.write-token, or bridge.write-token-file");
                 }
                 validateTokenFormat(writeToken, "API write token");
                 if (HttpServerConfig.constantTimeEquals(token, writeToken)) {
                     throw new PaperConfigException("API read and write tokens must be distinct");
                 }
             }
-            sseEnabled = config.getBoolean("sse.enabled", true);
+            sseEnabled = firstBool(config, true, "bridge.sse-enabled", "sse.enabled");
         }
 
         String serverName = safeTrim(config.getString("server-name", ""));
-        String defaultActor = safeTrim(config.getString("write.default-actor", ""));
-        int refresh = Math.max(5, config.getInt("refresh-seconds", 30));
-        int staleGrace = Math.max(0, config.getInt("stale-grace-seconds", 300));
-        long sseMin = Math.max(100L, config.getLong("sse.reconnect-min-ms", 1000L));
-        long sseMax = Math.max(sseMin, config.getLong("sse.reconnect-max-ms", 30_000L));
+        String defaultActor = safeTrim(firstNonBlankString(
+                config, "", "default-actor", "bridge.default-actor", "write.default-actor"));
+        int refresh = Math.max(5, firstInt(config, 30, "bridge.refresh-seconds", "refresh-seconds"));
+        int staleGrace = Math.max(0, firstInt(config, 300, "bridge.stale-grace-seconds", "stale-grace-seconds"));
+        long sseMin = Math.max(100L, firstLong(config, 1000L, "bridge.sse-reconnect-min-ms", "sse.reconnect-min-ms"));
+        long sseMax = Math.max(sseMin, firstLong(config, 30_000L, "bridge.sse-reconnect-max-ms", "sse.reconnect-max-ms"));
+        boolean failClosed = firstBool(config, true, "bridge.fail-closed", "fail-closed");
+        boolean useStaleOnError = firstBool(config, true, "bridge.use-stale-on-error", "use-stale-on-error");
+        boolean displayEnabled = firstBool(config, true, "display.enabled", "tablist.enabled");
 
         return new PaperConfig(
                 mode,
@@ -276,8 +284,8 @@ public record PaperConfig(
                 serverName,
                 refresh,
                 staleGrace,
-                config.getBoolean("fail-closed", true),
-                config.getBoolean("use-stale-on-error", true),
+                failClosed,
+                useStaleOnError,
                 config.getBoolean("apply-to-ops", true),
                 writeEnabled,
                 defaultActor,
@@ -288,9 +296,60 @@ public record PaperConfig(
                 config.getBoolean("integrations.vault", true),
                 config.getBoolean("chat.enabled", true),
                 DisplayFormat.normalizeChatFormat(config.getString("chat.format", DisplayFormat.DEFAULT_CHAT_FORMAT)),
-                config.getBoolean("tablist.enabled", true),
+                displayEnabled,
                 config.getBoolean("debug", false),
                 standaloneCfg);
+    }
+
+    private static boolean firstBool(FileConfiguration config, boolean fallback, String... paths) {
+        for (String path : paths) {
+            if (config.isSet(path)) {
+                return config.getBoolean(path, fallback);
+            }
+        }
+        return fallback;
+    }
+
+    private static int firstInt(FileConfiguration config, int fallback, String... paths) {
+        for (String path : paths) {
+            if (config.isSet(path)) {
+                return config.getInt(path, fallback);
+            }
+        }
+        return fallback;
+    }
+
+    private static long firstLong(FileConfiguration config, long fallback, String... paths) {
+        for (String path : paths) {
+            if (config.isSet(path)) {
+                return config.getLong(path, fallback);
+            }
+        }
+        return fallback;
+    }
+
+    private static String firstString(FileConfiguration config, String fallback, String... paths) {
+        for (String path : paths) {
+            if (config.isSet(path)) {
+                String value = config.getString(path);
+                if (value != null) {
+                    return value;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private static String firstNonBlankString(FileConfiguration config, String fallback, String... paths) {
+        for (String path : paths) {
+            if (config.isSet(path)) {
+                String value = config.getString(path);
+                if (value != null && !value.isBlank()) {
+                    return value;
+                }
+            }
+        }
+        return fallback;
     }
 
     public String effectiveDefaultActor() {

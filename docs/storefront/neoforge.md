@@ -38,35 +38,29 @@
 
 1. Download `stonyperms-java-neoforge-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
 2. Drop the jar into your NeoForge server's `mods/` folder (requires **Minecraft 26.4.1**, **NeoForge 26.4.1.5-beta**, and **Java 25+**).
-3. Start the server — StonyPerms generates `config/stonyperms.json` and automatically activates `stonyperms:handler` over `neoforge:default_handler` (only set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
+3. Start the server — StonyPerms generates `config/stonyperms.toml` (auto-migrating any legacy `config/stonyperms.json`) and automatically activates `stonyperms:handler` over `neoforge:default_handler` (only set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
 
-### Standalone Example (`config/stonyperms.json`)
+### Standalone Example (`config/stonyperms.toml`)
 
-```json
-{
-  "mode": "standalone",
-  "standalone": {
-    "storageType": "sqlite",
-    "storageDir": "stonyperms/data",
-    "defaultGroup": "default"
-  }
-}
+```toml
+mode = "standalone"
+
+[standalone]
+storage_type = "sqlite"
+storage_dir = "stonyperms/data"
+default_group = "default"
 ```
 
-### Bridge Example (`config/stonyperms.json`)
+### Bridge Example (`config/stonyperms.toml`)
 
-```json
-{
-  "mode": "bridge",
-  "serverName": "modded",
-  "api": {
-    "url": "http://127.0.0.1:8737",
-    "tokenFile": "token"
-  },
-  "sse": {
-    "enabled": true
-  }
-}
+```toml
+mode = "bridge"
+server_name = "modded"
+
+[bridge]
+url = "http://127.0.0.1:8737"
+token_file = "token" # chmod 600, or set STONYPERMS_TOKEN env var
+sse_enabled = true
 ```
 
 ---

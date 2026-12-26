@@ -18,12 +18,19 @@ class FabricConfigTest {
     Path configDir;
 
     @Test
-    void createsDefaultConfigInStandaloneModeWithWritesEnabled() throws Exception {
+    void createsDefaultCommentedTomlConfigInStandaloneModeWithWritesEnabled() throws Exception {
         assertTrue(FabricConfig.peekIsStandalone(configDir));
 
         FabricConfig config = FabricConfig.load(configDir, null);
 
-        assertTrue(Files.exists(configDir.resolve(FabricConfig.FILE_NAME)));
+        Path tomlFile = configDir.resolve(FabricConfig.FILE_NAME);
+        assertEquals("stonyperms.toml", FabricConfig.FILE_NAME);
+        assertTrue(Files.exists(tomlFile));
+        String raw = Files.readString(tomlFile);
+        assertTrue(raw.contains("config_version = 3"));
+        assertTrue(raw.contains("[standalone.database]"));
+        assertTrue(raw.contains("[bridge]"));
+
         assertTrue(config.isStandalone());
         assertEquals(FabricConfig.Mode.STANDALONE, config.mode());
         assertNull(config.apiUrl());
@@ -40,14 +47,15 @@ class FabricConfigTest {
     }
 
     @Test
-    void readsBridgeConfigAndTokenFile() throws Exception {
+    void readsCanonicalBridgeTomlAndTokenFile() throws Exception {
         Files.writeString(configDir.resolve("token"), "file-token-0123456789\n");
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": {"url": "http://127.0.0.1:8737", "tokenFile": "token"}
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token_file = "token"
                 """);
         assertFalse(FabricConfig.peekIsStandalone(configDir));
 
@@ -68,8 +76,8 @@ class FabricConfigTest {
     }
 
     @Test
-    void backwardCompatibleV01JsonDefaultsSafely() throws Exception {
-        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+    void migratesLegacyV01JsonToCanonicalTomlWithBackup() throws Exception {
+        Files.writeString(configDir.resolve(FabricConfig.LEGACY_JSON_FILE_NAME), """
                 {
                   "api": {"url": "http://perms.internal:8737", "token": "inline-token-0123456789"},
                   "serverName": "survival",
@@ -80,8 +88,15 @@ class FabricConfigTest {
                   "debug": true
                 }
                 """);
+        assertFalse(FabricConfig.peekIsStandalone(configDir));
 
         FabricConfig config = FabricConfig.load(configDir, "env-token-0123456789");
+
+        assertTrue(Files.exists(configDir.resolve(FabricConfig.FILE_NAME)));
+        assertFalse(Files.exists(configDir.resolve(FabricConfig.LEGACY_JSON_FILE_NAME)));
+        try (var stream = Files.list(configDir)) {
+            assertTrue(stream.anyMatch(p -> p.getFileName().toString().startsWith("stonyperms.json.bak-json-")));
+        }
 
         assertFalse(config.isStandalone());
         assertEquals("env-token-0123456789", config.token());
@@ -100,27 +115,33 @@ class FabricConfigTest {
     @Test
     void parsesWriteSseAndApplyToOpsAndRejectsMissingWriteToken() throws Exception {
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "api": {"url": "http://127.0.0.1:8737", "token": "inline-token-0123456789"},
-                  "write": {"enabled": true}
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "inline-token-0123456789"
+                write_enabled = true
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
 
         Files.writeString(configDir.resolve("write-token"), "file-write-token-0123456789\n");
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "api": {
-                    "url": "http://127.0.0.1:8737",
-                    "token": "inline-token-0123456789",
-                    "writeTokenFile": "write-token"
-                  },
-                  "serverName": "clankers",
-                  "applyToOps": false,
-                  "write": {"enabled": true, "defaultActor": ""},
-                  "sse": {"enabled": false, "reconnectMinMs": 500, "reconnectMaxMs": 5000}
-                }
+                config_version = 3
+                mode = "bridge"
+                server_name = "clankers"
+                apply_to_ops = false
+                default_actor = ""
+
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "inline-token-0123456789"
+                write_enabled = true
+                write_token_file = "write-token"
+                sse_enabled = false
+                sse_reconnect_min_ms = 500
+                sse_reconnect_max_ms = 5000
                 """);
 
         FabricConfig config = FabricConfig.load(configDir, null, null);
@@ -137,18 +158,19 @@ class FabricConfigTest {
     }
 
     @Test
-    void rejectsUrlWithoutHost() throws Exception {
+    void rejectsUrlWithoutHostAndMissingTokenInBridgeMode() throws Exception {
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"api": {"url": "http:/api", "token": "inline-token-0123456789"}}
+                mode = "bridge"
+                [bridge]
+                url = "http:/api"
+                token = "inline-token-0123456789"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null));
-    }
 
-    @Test
-    void missingTokenIsRejectedInBridgeMode() throws Exception {
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "bridge"}
+                config_version = 3
+                mode = "bridge"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null));
@@ -162,18 +184,18 @@ class FabricConfigTest {
                 """);
         assertFalse(FabricConfig.peekIsStandalone(configDir));
         Files.delete(configDir.resolve(FabricConfig.LEGACY_FILE_NAME));
+
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "mode": "standalone",
-                  "standalone": {
-                    "storageDir": "local-sp-data",
-                    "primaryGroupCalculation": "all-parents-by-weight",
-                    "stack": {
-                      "prefixEnabled": true,
-                      "prefixMidSpacer": "|"
-                    }
-                  }
-                }
+                config_version = 3
+                mode = "standalone"
+
+                [standalone]
+                storage_dir = "local-sp-data"
+                primary_group_calculation = "all-parents-by-weight"
+
+                [standalone.stack]
+                prefix_enabled = true
+                prefix_mid_spacer = "|"
                 """);
         assertTrue(FabricConfig.peekIsStandalone(configDir));
         FabricConfig config = FabricConfig.load(configDir, null, null);
@@ -190,31 +212,21 @@ class FabricConfigTest {
     }
 
     @Test
-    void rejectsInvalidMode() throws Exception {
-        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"mode": "bogus"}
-                """);
-        assertThrows(FabricConfig.ConfigException.class,
-                () -> FabricConfig.load(configDir, null));
-    }
-
-    @Test
     void parsesStandaloneDatabaseConfigAndValidates() throws Exception {
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "mode": "standalone",
-                  "standalone": {
-                    "storageType": "mariadb",
-                    "database": {
-                      "host": "db.internal",
-                      "port": 3307,
-                      "database": "fabric_perms",
-                      "username": "sp",
-                      "tablePrefix": "sp_fab_",
-                      "sslMode": "trust"
-                    }
-                  }
-                }
+                config_version = 3
+                mode = "standalone"
+
+                [standalone]
+                storage_type = "mariadb"
+
+                [standalone.database]
+                host = "db.internal"
+                port = 3307
+                database = "fabric_perms"
+                username = "sp"
+                table_prefix = "sp_fab_"
+                ssl_mode = "trust"
                 """);
         FabricConfig cfg = FabricConfig.load(configDir, null, null);
         assertEquals("mariadb", cfg.standalone().storageType());
@@ -223,87 +235,99 @@ class FabricConfigTest {
         assertEquals("sp_fab_", cfg.standalone().database().tablePrefix());
 
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"mode": "standalone", "standalone": {"storageType": "sqlite", "database": {"tablePrefix": "bad-prefix!"}}}
+                mode = "standalone"
+                [standalone]
+                storage_type = "sqlite"
+                [standalone.database]
+                table_prefix = "bad-prefix!"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
     }
 
     @Test
-    void rejectsMalformedJsonWrongTypesAndSecurityScrewups() throws Exception {
-        // Broken JSON, empty file, non-object roots
-        for (String badJson : new String[]{"", "   ", "{broken", "[]", "\"hello\"", "42", "null"}) {
-            Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), badJson);
+    void rejectsMalformedTomlWrongTypesAndSecurityScrewups() throws Exception {
+        for (String badToml : new String[]{"", "   ", "mode = \"unterminated", "[broken", "mode = \"bogus\""}) {
+            Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), badToml);
             assertFalse(FabricConfig.peekIsStandalone(configDir));
             assertThrows(FabricConfig.ConfigException.class,
                     () -> FabricConfig.load(configDir, "env-token-0123456789abcdef", null),
-                    "Expected failure for JSON: " + badJson);
+                    "Expected failure for TOML: " + badToml);
         }
 
-        // Non-object sections (common admin mistake: "api": "http://..." instead of object)
+        // Wrong section / primitive types
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "bridge", "api": "http://127.0.0.1:8737"}
+                config_version = 3
+                mode = "bridge"
+                bridge = "http://127.0.0.1:8737"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, "env-token-0123456789abcdef", null));
 
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "standalone", "standalone": []}
-                """);
-        assertThrows(FabricConfig.ConfigException.class,
-                () -> FabricConfig.load(configDir, null, null));
-
-        // Wrong primitive types
-        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "bridge", "refreshSeconds": "thirty", "api": {"url": "http://127.0.0.1:8737", "token": "inline-token-0123456789abcdef"}}
+                config_version = 3
+                mode = "bridge"
+                [bridge]
+                refresh_seconds = "thirty"
+                url = "http://127.0.0.1:8737"
+                token = "inline-token-0123456789abcdef"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
 
         // Overlapping read & write tokens
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": {
-                    "url": "http://127.0.0.1:8737",
-                    "token": "same-token-0123456789abcdef",
-                    "writeToken": "same-token-0123456789abcdef"
-                  },
-                  "write": {"enabled": true}
-                }
+                config_version = 3
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "same-token-0123456789abcdef"
+                write_enabled = true
+                write_token = "same-token-0123456789abcdef"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
 
-        // Whitespace/CRLF in inline token & out-of-range URL port
+        // CRLF in inline token & out-of-range URL port
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "api": {"url": "http://127.0.0.1:8737", "token": "bad-token-012345\\r\\nInject"}}
-                """);
-        assertThrows(FabricConfig.ConfigException.class,
-                () -> FabricConfig.load(configDir, null, null));
-
-        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "api": {"url": "http://127.0.0.1:99999", "token": "inline-token-0123456789abcdef"}}
-                """);
-        assertThrows(FabricConfig.ConfigException.class,
-                () -> FabricConfig.load(configDir, null, null));
-
-        // Typo in primaryGroupCalculation, bad webBaseUrl, out-of-range DB port
-        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "standalone", "standalone": {"primaryGroupCalculation": "parents_by_weight"}}
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.1:8737"
+                token = "bad-token-012345\\r\\nInject"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
 
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "standalone", "standalone": {"webBaseUrl": "javascript:alert(1)"}}
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.1:99999"
+                token = "inline-token-0123456789abcdef"
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        // Typo in primary_group_calculation, bad web_base_url, out-of-range DB port
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                mode = "standalone"
+                [standalone]
+                primary_group_calculation = "parents_by_weight"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
 
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {"configVersion": 2, "mode": "standalone", "standalone": {"database": {"port": 70000}}}
+                mode = "standalone"
+                [standalone]
+                web_base_url = "javascript:alert(1)"
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                mode = "standalone"
+                [standalone.database]
+                port = 70000
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
@@ -314,21 +338,26 @@ class FabricConfigTest {
         Files.writeString(configDir.resolve("token"),
                 "# rotation file\n\nfirst-read-token-0123456789\nsecond-read-token-0123456789\n");
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
-                {
-                  "configVersion": 2,
-                  "mode": "bridge",
-                  "api": {
-                    "url": "https://perms.example.com:8737",
-                    "tokenFile": "token",
-                    "connectTimeoutMs": 50,
-                    "requestTimeoutMs": 100
-                  },
-                  "refreshSeconds": 0,
-                  "staleGraceSeconds": -10,
-                  "sse": {"enabled": true, "reconnectMinMs": 4000, "reconnectMaxMs": 1000},
-                  "display": {"enabled": false},
-                  "chat": {"enabled": false, "format": "[{name}] {message}"}
-                }
+                config_version = 3
+                mode = "bridge"
+
+                [bridge]
+                url = "https://perms.example.com:8737"
+                token_file = "token"
+                connect_timeout_ms = 50
+                request_timeout_ms = 100
+                refresh_seconds = 0
+                stale_grace_seconds = -10
+                sse_enabled = true
+                sse_reconnect_min_ms = 4000
+                sse_reconnect_max_ms = 1000
+
+                [display]
+                enabled = false
+
+                [chat]
+                enabled = false
+                format = "[{name}] {message}"
                 """);
 
         FabricConfig cfg = FabricConfig.load(configDir, null, null);

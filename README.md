@@ -96,7 +96,7 @@ Moving a single Paper/Fabric/NeoForge server or a full Velocity network from Luc
 
 Your staff's command muscle memory carries over directly: `/sp` (and `/stonyperms`) implements full LuckPerms-style CLI parity across Velocity, Paper/Folia, Fabric/Quilt, and NeoForge (`creategroup`, `listgroups`, `createtrack`, `user`/`group`/`track`/`log`, `settemp`, `addtemp`, `promote`/`demote`, `clone`, `clear`, `bulkupdate`, `verbose`, `tree`).
 
-> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Minecraft 26.4.1+**, **Java 25+**, **Velocity 4.4+**) rather than maintaining legacy reflection/NMS shims. No backports to Minecraft `1.8`–`1.21` are planned — if your server is staying on `1.21` or older, LuckPerms remains the right choice for that version line.
+> **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Minecraft 26.4.1+ / Java 25+** on Paper/Folia, Fabric/Quilt, and NeoForge, with **Velocity 4.4+** as a proxy hub (its Minecraft range follows Velocity). Legacy Minecraft `1.8`–`1.21` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right choice for that line.
 
 ---
 

@@ -127,7 +127,7 @@ Run Velocity as your network's standalone single source of truth — Paper / Fol
 
 Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
 
-> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Velocity ${VELOCITY_MINOR}.x+**, **Minecraft ${PAPER_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your network is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+> **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Velocity ${VELOCITY_MINOR}.x+** as a proxy hub (its Minecraft range follows Velocity) and **Minecraft ${PAPER_MC_VER}+ / Java ${JAVA_VER}+** on Java servers. Legacy Minecraft \`1.8\`–\`1.21\` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
 ---
 
@@ -231,7 +231,7 @@ ${PAPER_PRERELEASE_NOTE}
 
 Export from LuckPerms (\`/lp export lp-migration\`), drop \`lp-migration.json.gz\` into \`plugins/StonyPerms/exports/\`, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
 
-> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Paper / Folia ${PAPER_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+> **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Paper / Folia ${PAPER_MC_VER}+ / Java ${JAVA_VER}+**. Legacy Minecraft \`1.8\`–\`1.21\` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
 ---
 
@@ -356,7 +356,7 @@ cat > "$STAGE/fabric.md" <<EOF
 
 Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
 
-> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**Fabric / Quilt ${FABRIC_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+> **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Fabric / Quilt ${FABRIC_MC_VER}+ / Java ${JAVA_VER}+**. Legacy Minecraft \`1.8\`–\`1.21\` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
 ---
 
@@ -477,7 +477,7 @@ ${NEOFORGE_PRERELEASE_NOTE}
 
 Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz\` into StonyPerms' \`exports/\` folder, and run \`/sp import luckperms lp-migration.json.gz --replace\`. Groups, weights, prefixes/suffixes, contexts, regex \`r=\` nodes, temporary expiries, tracks, and users import natively, and \`/sp\` maintains full LuckPerms CLI command parity.
 
-> **Supported Versions Policy:** StonyPerms intentionally targets the modern unobfuscated Minecraft era (**NeoForge ${NEOFORGE_MC_VER}+**, **Java ${JAVA_VER}+**). No backports to Minecraft \`1.8\`–\`1.21\` are planned — if your server is staying on \`1.21\` or older, LuckPerms remains the right tool for that line.
+> **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **NeoForge ${NEOFORGE_MC_VER}+ / Java ${JAVA_VER}+**. Legacy Minecraft \`1.8\`–\`1.21\` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
 ---
 

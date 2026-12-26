@@ -455,6 +455,11 @@ public interface StonyPermsBackend extends SnapshotSource, AutoCloseable {
     EditorApplyResult applyEditorEdits(String code, String actor)
             throws IOException, InterruptedException;
 
+    default EditorApplyResult applyEditorEditFile(String filename, String actor)
+            throws IOException, InterruptedException {
+        throw new UnsupportedOperationException("applyedits file requires standalone mode");
+    }
+
     TreeSessionResult createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions)
             throws IOException, InterruptedException;

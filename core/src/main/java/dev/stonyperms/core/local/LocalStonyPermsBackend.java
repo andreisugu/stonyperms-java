@@ -735,6 +735,11 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
     }
 
     @Override
+    public EditorApplyResult applyEditorEditFile(String filename, String actor) throws IOException {
+        return manager.applyEditorFile(filename, actor);
+    }
+
+    @Override
     public TreeSessionResult createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions) throws IOException {
         return manager.createTreeSession(root, actor, commandAlias, extraPermissions, null, null);

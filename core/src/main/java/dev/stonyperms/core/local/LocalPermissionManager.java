@@ -2317,6 +2317,31 @@ public final class LocalPermissionManager implements AutoCloseable {
         return code;
     }
 
+    public EditorApplyResult applyEditorFile(String rawName, String actor) throws IOException {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)
+                || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                || name.indexOf('\0') >= 0 || hasControlChars(name)) {
+            throw new ApiException(400, "invalid_code", "invalid .spedit file name");
+        }
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".spedit")) {
+            name = name + ".spedit";
+        }
+        Path path = config.storageDir().resolve("imports").resolve(name);
+        if (!Files.isRegularFile(path)) {
+            throw new ApiException(400, "invalid_code", "could not read " + name);
+        }
+        long maxFileBytes = 2L * PortableWebCodec.MAX_PORTABLE_CODE_BYTES;
+        if (Files.size(path) > maxFileBytes) {
+            throw new ApiException(400, "payload_too_large", name + " is too large");
+        }
+        String code = Files.readString(path, StandardCharsets.UTF_8).trim();
+        if (code.isEmpty()) {
+            throw new ApiException(400, "invalid_apply_code", "the .spedit file is empty");
+        }
+        return applyEditorCode(code, actor);
+    }
+
     public EditorApplyResult applyEditorCode(String rawCode, String actor) throws IOException {
         String code = rawCode == null ? "" : rawCode.trim();
         if (code.startsWith(PortableWebCodec.PORTABLE_PREFIX) || code.startsWith(PortableWebCodec.DELTA_PREFIX)) {

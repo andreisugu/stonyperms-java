@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -2238,12 +2239,19 @@ public final class CommandHandler {
 
     private void handleApplyEdits(Object sender, String label, List<String> args) {
         if (args.size() < 2) {
-            platform.sendMessage(sender, "Usage: /" + label + " applyedits <code>");
+            platform.sendMessage(sender, "Usage: /" + label + " applyedits <code|file <name>>");
             return;
         }
-        String code = args.get(1);
+        boolean fromFile = "file".equalsIgnoreCase(args.get(1));
+        if (fromFile && args.size() < 3) {
+            platform.sendMessage(sender, "Usage: /" + label + " applyedits file <name>");
+            return;
+        }
         String actor = platform.actorName(sender);
-        api.applyEditorEdits(code, actor).whenComplete((EditorApplyResult res, Throwable err) -> {
+        CompletionStage<EditorApplyResult> pending = fromFile
+                ? api.applyEditorEditFile(args.get(2), actor)
+                : api.applyEditorEdits(args.get(1), actor);
+        pending.whenComplete((EditorApplyResult res, Throwable err) -> {
             if (err != null) {
                 platform.sendMessage(sender, "Failed to apply edits: " + formatError(err));
                 return;
@@ -2405,7 +2413,7 @@ public final class CommandHandler {
 
     private void sendUsage(Object sender, String label) {
         platform.sendMessage(sender,
-                "Usage: /" + label + " <help|info|status|refresh|check|search|reload|sync|networksync|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|bulkupdate|user|group|track|log|editor|applyedits|tree|verbose|export|import>");
+                "Usage: /" + label + " <help|info|status|refresh|check|search|reload|sync|networksync|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|bulkupdate|user|group|track|log|editor|applyedits <code|file <name>>|tree|verbose|export|import>");
     }
 
     private static boolean isModifierToken(String tok) {

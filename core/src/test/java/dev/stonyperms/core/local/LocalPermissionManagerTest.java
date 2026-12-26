@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -116,6 +117,29 @@ class LocalPermissionManagerTest {
         assertEquals("payload_too_large", tooLarge.errorCode());
         String oversizedRaw = PortableWebCodec.PORTABLE_PREFIX + "a".repeat(PortableWebCodec.MAX_PORTABLE_CODE_BYTES + 10);
         assertThrows(ApiException.class, () -> PortableWebCodec.decodeEditorPayload(oversizedRaw));
+    }
+
+    @Test
+    void applyEditorFileReadsSpeditFromStorageImports(@TempDir Path tempDir) throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            Files.createDirectories(tempDir.resolve("imports"));
+            PortableWebCodec.EditorSavePayload payload = new PortableWebCodec.EditorSavePayload();
+            JsonLocalStorage.StoredGroup group = new JsonLocalStorage.StoredGroup();
+            group.name = "vip";
+            group.weight = 55;
+            payload.groups = List.of(group);
+            payload.tracks = List.of();
+            payload.users = List.of();
+            Files.writeString(tempDir.resolve("imports").resolve("changes.spedit"),
+                    PortableWebCodec.encodeObject(payload));
+
+            var result = mgr.applyEditorFile("changes", "Console");
+            assertTrue(result.applied());
+            assertEquals(55, mgr.fetchGroup("vip").weight());
+
+            assertThrows(ApiException.class, () -> mgr.applyEditorFile("../escape", "Console"));
+            assertThrows(ApiException.class, () -> mgr.applyEditorFile("missing", "Console"));
+        }
     }
 
     @Test

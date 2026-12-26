@@ -122,7 +122,7 @@ points the executor at itself in `onEnable`:
 commands:
   stonyperms:
     description: StonyPerms Java administration
-    usage: /stonyperms <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits|tree|verbose>
+    usage: /stonyperms <status|info|refresh|check|search|reload|user|group|track|log|editor|applyedits <code|file <name>>|tree|verbose>
 permissions:
   stonyperms.admin:
     default: op

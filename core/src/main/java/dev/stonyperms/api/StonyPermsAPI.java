@@ -575,6 +575,10 @@ public interface StonyPermsAPI {
 
     CompletableFuture<EditorApplyResult> applyEditorEdits(String code, String actor);
 
+    default CompletableFuture<EditorApplyResult> applyEditorEditFile(String filename, String actor) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("applyedits file requires standalone mode"));
+    }
+
     CompletableFuture<TreeSessionResult> createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions);
 

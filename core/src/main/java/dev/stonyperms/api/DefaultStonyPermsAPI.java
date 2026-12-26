@@ -720,6 +720,18 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
     }
 
     @Override
+    public CompletableFuture<EditorApplyResult> applyEditorEditFile(String filename, String actor) {
+        if (!isWriteEnabled()) {
+            return writesDisabledFailure();
+        }
+        return supplyAsync(() -> {
+            EditorApplyResult res = client.applyEditorEditFile(filename, effectiveActor(actor));
+            globalRefreshHook.run();
+            return res;
+        });
+    }
+
+    @Override
     public CompletableFuture<TreeSessionResult> createTreeSession(
             String root, String actor, String commandAlias, List<String> extraPermissions) {
         return createTreeSession(root, actor, commandAlias, extraPermissions, null, null);

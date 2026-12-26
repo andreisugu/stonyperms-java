@@ -28,7 +28,9 @@ public record DatabaseConfig(
     public DatabaseConfig {
         file = file == null ? "" : file.trim();
         host = (host == null || host.isBlank()) ? "127.0.0.1" : host.trim();
-        port = Math.max(0, port);
+        if (port < 0 || port > 65535) {
+            throw new IllegalArgumentException("Invalid database port (must be 0..65535): " + port);
+        }
         database = (database == null || database.isBlank()) ? "stonyperms" : database.trim();
         username = (username == null || username.isBlank()) ? "stonyperms" : username.trim();
         password = password == null ? "" : password;

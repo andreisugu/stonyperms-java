@@ -189,4 +189,120 @@ class FabricConfigTest {
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));
     }
+
+    @Test
+    void rejectsMalformedJsonWrongTypesAndSecurityScrewups() throws Exception {
+        // Broken JSON, empty file, non-object roots
+        for (String badJson : new String[]{"", "   ", "{broken", "[]", "\"hello\"", "42", "null"}) {
+            Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), badJson);
+            assertFalse(FabricConfig.peekIsStandalone(configDir));
+            assertThrows(FabricConfig.ConfigException.class,
+                    () -> FabricConfig.load(configDir, "env-token-0123456789abcdef", null),
+                    "Expected failure for JSON: " + badJson);
+        }
+
+        // Non-object sections (common admin mistake: "api": "http://..." instead of object)
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "bridge", "api": "http://127.0.0.1:8737"}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, "env-token-0123456789abcdef", null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "standalone", "standalone": []}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        // Wrong primitive types
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "bridge", "refreshSeconds": "thirty", "api": {"url": "http://127.0.0.1:8737", "token": "inline-token-0123456789abcdef"}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        // Overlapping read & write tokens
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge",
+                  "api": {
+                    "url": "http://127.0.0.1:8737",
+                    "token": "same-token-0123456789abcdef",
+                    "writeToken": "same-token-0123456789abcdef"
+                  },
+                  "write": {"enabled": true}
+                }
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        // Whitespace/CRLF in inline token & out-of-range URL port
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "api": {"url": "http://127.0.0.1:8737", "token": "bad-token-012345\\r\\nInject"}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "api": {"url": "http://127.0.0.1:99999", "token": "inline-token-0123456789abcdef"}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        // Typo in primaryGroupCalculation, bad webBaseUrl, out-of-range DB port
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "standalone", "standalone": {"primaryGroupCalculation": "parents_by_weight"}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "standalone", "standalone": {"webBaseUrl": "javascript:alert(1)"}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {"configVersion": 2, "mode": "standalone", "standalone": {"database": {"port": 70000}}}
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+    }
+
+    @Test
+    void supportsRotationTokenFilesAndClampsAllRuntimeOptions() throws Exception {
+        Files.writeString(configDir.resolve("token"),
+                "# rotation file\n\nfirst-read-token-0123456789\nsecond-read-token-0123456789\n");
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge",
+                  "api": {
+                    "url": "https://perms.example.com:8737",
+                    "tokenFile": "token",
+                    "connectTimeoutMs": 50,
+                    "requestTimeoutMs": 100
+                  },
+                  "refreshSeconds": 0,
+                  "staleGraceSeconds": -10,
+                  "sse": {"enabled": true, "reconnectMinMs": 4000, "reconnectMaxMs": 1000},
+                  "display": {"enabled": false},
+                  "chat": {"enabled": false, "format": "[{name}] {message}"}
+                }
+                """);
+
+        FabricConfig cfg = FabricConfig.load(configDir, null, null);
+        assertEquals("first-read-token-0123456789", cfg.token());
+        assertEquals(5, cfg.refreshSeconds());
+        assertEquals(0, cfg.staleGraceSeconds());
+        assertEquals(250, cfg.connectTimeoutMs());
+        assertEquals(500, cfg.requestTimeoutMs());
+        assertEquals(4000L, cfg.sseReconnectMinMs());
+        assertEquals(4000L, cfg.sseReconnectMaxMs());
+        assertFalse(cfg.displayEnabled());
+        assertFalse(cfg.chatEnabled());
+        assertEquals("[{name}] {message}", cfg.chatFormat());
+        assertFalse(cfg.isRemotePlainHttp());
+    }
 }

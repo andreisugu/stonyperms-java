@@ -8,6 +8,7 @@ import dev.stonyperms.core.DisplayFormat;
 import dev.stonyperms.core.LegacyPathMigration;
 import dev.stonyperms.core.local.DatabaseConfig;
 import dev.stonyperms.core.local.StandaloneConfig;
+import dev.stonyperms.core.server.HttpServerConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -394,16 +395,20 @@ public record FabricConfig(
                         string(stackObj, "suffixMidSpacer", " "),
                         string(stackObj, "suffixEndSpacer", ""),
                         bool(stackObj, "deduplicate", true));
-                standaloneCfg = new StandaloneConfig(
-                        storageType,
-                        storagePath,
-                        dbCfg,
-                        string(standalone, "defaultGroup", "default").trim(),
-                        string(standalone, "primaryGroupCalculation", "stored").trim(),
-                        stackCfg,
-                        bool(standalone, "auditLog", true),
-                        string(standalone, "webBaseUrl", StandaloneConfig.DEFAULT_WEB_URL).trim(),
-                        Math.max(5L, longVal(standalone, "expiryCleanupSeconds", 60L)));
+                try {
+                    standaloneCfg = new StandaloneConfig(
+                            storageType,
+                            storagePath,
+                            dbCfg,
+                            string(standalone, "defaultGroup", "default").trim(),
+                            string(standalone, "primaryGroupCalculation", "stored").trim(),
+                            stackCfg,
+                            bool(standalone, "auditLog", true),
+                            string(standalone, "webBaseUrl", StandaloneConfig.DEFAULT_WEB_URL).trim(),
+                            Math.max(5L, longVal(standalone, "expiryCleanupSeconds", 60L)));
+                } catch (IllegalArgumentException error) {
+                    throw new ConfigException(error.getMessage(), error);
+                }
             } else {
                 String url = string(api, "url", "http://127.0.0.1:8737").trim();
                 try {
@@ -415,8 +420,11 @@ public record FabricConfig(
                 if (!scheme.equals("http") && !scheme.equals("https")) {
                     throw new ConfigException("api.url must use http or https");
                 }
-                if (apiUrl.getHost() == null) {
+                if (apiUrl.getHost() == null || apiUrl.getHost().isBlank()) {
                     throw new ConfigException("api.url must include a host");
+                }
+                if (apiUrl.getPort() > 65535) {
+                    throw new ConfigException("api.url port out of range: " + apiUrl.getPort());
                 }
 
                 token = resolveToken(
@@ -427,9 +435,7 @@ public record FabricConfig(
                 if (token.isEmpty()) {
                     throw new ConfigException("no API token: set STONYPERMS_TOKEN, api.token, or api.tokenFile");
                 }
-                if (token.length() < MIN_TOKEN_LENGTH) {
-                    throw new ConfigException("API token must be at least " + MIN_TOKEN_LENGTH + " characters");
-                }
+                validateTokenFormat(token, "API token");
 
                 writeEnabled = bool(write, "enabled", false);
                 writeToken = resolveToken(
@@ -442,9 +448,9 @@ public record FabricConfig(
                         throw new ConfigException(
                                 "write.enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, api.writeToken, or api.writeTokenFile");
                     }
-                    if (writeToken.length() < MIN_TOKEN_LENGTH) {
-                        throw new ConfigException(
-                                "API write token must be at least " + MIN_TOKEN_LENGTH + " characters");
+                    validateTokenFormat(writeToken, "API write token");
+                    if (HttpServerConfig.constantTimeEquals(token, writeToken)) {
+                        throw new ConfigException("API read and write tokens must be distinct");
                     }
                 }
                 sseEnabled = bool(sse, "enabled", true);
@@ -493,7 +499,7 @@ public record FabricConfig(
     private static String resolveToken(String inline, String tokenFile, Path configDir, String envToken)
             throws ConfigException {
         if (envToken != null && !envToken.isBlank()) {
-            return envToken.trim();
+            return HttpServerConfig.parseFirstTokenLine(envToken);
         }
         if (inline != null && !inline.isBlank()) {
             return inline.trim();
@@ -504,7 +510,7 @@ public record FabricConfig(
                 path = configDir.resolve(path);
             }
             try {
-                return Files.readString(path, StandardCharsets.UTF_8).trim();
+                return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new ConfigException("cannot read token file: " + path, error);
             }
@@ -512,10 +518,26 @@ public record FabricConfig(
         return "";
     }
 
+    private static void validateTokenFormat(String token, String label) throws ConfigException {
+        if (token.length() < MIN_TOKEN_LENGTH) {
+            throw new ConfigException(label + " must be at least " + MIN_TOKEN_LENGTH + " characters");
+        }
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                throw new ConfigException(label + " must not contain whitespace or control characters");
+            }
+        }
+    }
+
     private static JsonObject object(JsonObject root, String key) {
-        return root.has(key) && root.get(key).isJsonObject()
-                ? root.getAsJsonObject(key)
-                : new JsonObject();
+        if (!root.has(key) || root.get(key).isJsonNull()) {
+            return new JsonObject();
+        }
+        if (!root.get(key).isJsonObject()) {
+            throw new IllegalArgumentException("Expected JSON object for '" + key + "'");
+        }
+        return root.getAsJsonObject(key);
     }
 
     private static String string(JsonObject object, String key, String fallback) {

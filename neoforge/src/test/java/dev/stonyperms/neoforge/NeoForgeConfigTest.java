@@ -112,4 +112,81 @@ class NeoForgeConfigTest {
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
         assertTrue(cfg.isRemotePlainHttp());
     }
+
+    @Test
+    void rejectsMalformedJsonOverlappingTokensAndInvalidStandaloneOptions(@TempDir Path dir) throws Exception {
+        for (String badJson : new String[]{"", "{broken", "[]", "null"}) {
+            Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), badJson, StandardCharsets.UTF_8);
+            assertFalse(NeoForgeConfig.peekIsStandalone(dir));
+            assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, VALID_TOKEN, null));
+        }
+
+        // Non-object section
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
+                "{\"configVersion\": 2, \"api\": \"http://127.0.0.1:8737\"}", StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, VALID_TOKEN, null));
+
+        // Overlapping read & write tokens
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge",
+                  "api": { "url": "http://127.0.0.1:8737", "token": "%s", "writeToken": "%s" },
+                  "write": { "enabled": true }
+                }
+                """.formatted(VALID_TOKEN, VALID_TOKEN), StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
+
+        // Typo in primaryGroupCalculation, bad webBaseUrl, out-of-range DB port, bad API port
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
+                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"primaryGroupCalculation\": \"parents_by_weight\"}}",
+                StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
+
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
+                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"webBaseUrl\": \"javascript:alert(1)\"}}",
+                StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
+
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
+                "{\"configVersion\": 2, \"mode\": \"standalone\", \"standalone\": {\"database\": {\"port\": 99999}}}",
+                StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
+
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME),
+                "{\"configVersion\": 2, \"api\": {\"url\": \"http://127.0.0.1:99999\", \"token\": \"" + VALID_TOKEN + "\"}}",
+                StandardCharsets.UTF_8);
+        assertThrows(NeoForgeConfig.ConfigException.class, () -> NeoForgeConfig.load(dir, null, null));
+    }
+
+    @Test
+    void supportsCommentedRotationTokenFileAndClampsOptions(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("token"), "# comment\n\n" + VALID_TOKEN + "\nsecond-token-0123456789abcdef\n", StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve(NeoForgeConfig.FILE_NAME), """
+                {
+                  "configVersion": 2,
+                  "mode": "bridge",
+                  "api": { "url": "https://hub.example.com", "tokenFile": "token", "connectTimeoutMs": 10, "requestTimeoutMs": 10 },
+                  "refreshSeconds": 0,
+                  "staleGraceSeconds": -1,
+                  "sse": { "enabled": false, "reconnectMinMs": 3000, "reconnectMaxMs": 500 },
+                  "display": { "enabled": false },
+                  "chat": { "enabled": false, "format": "{name}: {message}" }
+                }
+                """, StandardCharsets.UTF_8);
+
+        NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
+        assertEquals(VALID_TOKEN, cfg.token());
+        assertEquals(5, cfg.refreshSeconds());
+        assertEquals(0, cfg.staleGraceSeconds());
+        assertEquals(250, cfg.connectTimeoutMs());
+        assertEquals(500, cfg.requestTimeoutMs());
+        assertFalse(cfg.sseEnabled());
+        assertEquals(3000L, cfg.sseReconnectMinMs());
+        assertEquals(3000L, cfg.sseReconnectMaxMs());
+        assertFalse(cfg.displayEnabled());
+        assertFalse(cfg.chatEnabled());
+        assertEquals("{name}: {message}", cfg.chatFormat());
+        assertFalse(cfg.isRemotePlainHttp());
+    }
 }

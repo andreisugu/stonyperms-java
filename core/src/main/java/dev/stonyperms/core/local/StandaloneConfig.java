@@ -1,5 +1,6 @@
 package dev.stonyperms.core.local;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
@@ -62,10 +63,13 @@ public record StandaloneConfig(
         database = database == null ? DatabaseConfig.defaults() : database;
         defaultGroup = (defaultGroup == null || defaultGroup.isBlank())
                 ? "default" : defaultGroup.trim().toLowerCase(Locale.ROOT);
-        String calc = primaryGroupCalculation == null ? "stored" : primaryGroupCalculation.trim().toLowerCase(Locale.ROOT);
+        String calc = primaryGroupCalculation == null ? "" : primaryGroupCalculation.trim().toLowerCase(Locale.ROOT);
         primaryGroupCalculation = switch (calc) {
+            case "", "stored" -> "stored";
             case "parents-by-weight", "all-parents-by-weight" -> calc;
-            default -> "stored";
+            default -> throw new IllegalArgumentException(
+                    "Invalid primaryGroupCalculation '" + primaryGroupCalculation
+                            + "' (expected stored, parents-by-weight, or all-parents-by-weight)");
         };
         stackConfig = stackConfig == null ? StackConfig.defaults() : stackConfig;
         webBaseUrl = normalizeWebUrl(webBaseUrl);
@@ -106,6 +110,23 @@ public record StandaloneConfig(
             return DEFAULT_WEB_URL;
         }
         String trimmed = raw.trim();
+        URI parsed;
+        try {
+            parsed = URI.create(trimmed);
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException("webBaseUrl must be an absolute http(s) URL: " + raw, error);
+        }
+        String scheme = parsed.getScheme();
+        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || parsed.getHost() == null || parsed.getHost().isBlank()) {
+            throw new IllegalArgumentException("webBaseUrl must be an absolute http(s) URL: " + raw);
+        }
+        if (parsed.getPort() > 65535) {
+            throw new IllegalArgumentException("webBaseUrl port out of range: " + raw);
+        }
+        if (parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
+            throw new IllegalArgumentException("webBaseUrl must not contain a query or fragment");
+        }
         while (trimmed.endsWith("/")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }

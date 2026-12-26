@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -248,13 +249,20 @@ public final class VelocityConfig {
             throw new ConfigException("Invalid [bridge].url: " + rawUrl, error);
         }
         String scheme = bridgeUri.getScheme();
-        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) || bridgeUri.getHost() == null) {
+        if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || bridgeUri.getHost() == null || bridgeUri.getHost().isBlank()) {
             throw new ConfigException("[bridge].url must be an absolute http(s) URL");
+        }
+        if (bridgeUri.getPort() > 65535) {
+            throw new ConfigException("[bridge].url port out of range: " + rawUrl);
         }
         String readToken = resolveSingleToken("STONYPERMS_TOKEN", str(br, "token", ""),
                 resolveOptionalPath(dataDir, str(br, "token_file", "token")));
         if (readToken.isEmpty()) {
             throw new ConfigException("Bridge mode requires a read token via STONYPERMS_TOKEN, bridge.token, or bridge.token_file");
+        }
+        if (readToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
+            throw new ConfigException("Bridge read token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
         }
         boolean writeEnabled = bool(br, "write_enabled", false);
         String writeToken = "";
@@ -264,6 +272,12 @@ public final class VelocityConfig {
             if (writeToken.isEmpty()) {
                 throw new ConfigException(
                         "bridge.write_enabled is true but no write token was found via STONYPERMS_WRITE_TOKEN, bridge.write_token, or bridge.write_token_file");
+            }
+            if (writeToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
+                throw new ConfigException("Bridge write token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
+            }
+            if (HttpServerConfig.constantTimeEquals(readToken, writeToken)) {
+                throw new ConfigException("Bridge read and write tokens must be distinct");
             }
         }
         int connectTimeoutMs = Math.max(250, integer(br, "connect_timeout_ms", 1500));
@@ -345,56 +359,92 @@ public final class VelocityConfig {
         }
     }
 
-    private static Path resolvePath(Path baseDir, String raw) {
-        Path p = Path.of(raw.trim());
-        return p.isAbsolute() ? p : baseDir.resolve(p).normalize();
+    private static Path resolvePath(Path baseDir, String raw) throws ConfigException {
+        try {
+            Path p = Path.of(raw.trim());
+            return p.isAbsolute() ? p : baseDir.resolve(p).normalize();
+        } catch (InvalidPathException error) {
+            throw new ConfigException("Invalid path in config.toml: " + raw, error);
+        }
     }
 
-    private static Path resolveOptionalPath(Path baseDir, String raw) {
+    private static Path resolveOptionalPath(Path baseDir, String raw) throws ConfigException {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return resolvePath(baseDir, raw);
     }
 
-    private static Toml table(Toml parent, String key) {
+    private static Toml table(Toml parent, String key) throws ConfigException {
         if (parent == null) {
             return new Toml();
         }
-        Toml child = parent.getTable(key);
-        return child == null ? new Toml() : child;
+        try {
+            Toml child = parent.getTable(key);
+            return child == null ? new Toml() : child;
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected table for [" + key + "] in config.toml", error);
+        }
     }
 
-    private static String str(Toml t, String key, String def) {
+    private static String str(Toml t, String key, String def) throws ConfigException {
         if (t == null) return def;
-        String v = t.getString(key);
-        return v == null ? def : v;
+        try {
+            String v = t.getString(key);
+            return v == null ? def : v;
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected string for '" + key + "' in config.toml", error);
+        }
     }
 
-    private static boolean bool(Toml t, String key, boolean def) {
+    private static boolean bool(Toml t, String key, boolean def) throws ConfigException {
         if (t == null) return def;
-        Boolean v = t.getBoolean(key);
-        return v == null ? def : v;
+        try {
+            Boolean v = t.getBoolean(key);
+            return v == null ? def : v;
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected boolean for '" + key + "' in config.toml", error);
+        }
     }
 
-    private static int integer(Toml t, String key, int def) {
+    private static int integer(Toml t, String key, int def) throws ConfigException {
         if (t == null) return def;
-        Long v = t.getLong(key);
-        return v == null ? def : v.intValue();
+        try {
+            Long v = t.getLong(key);
+            if (v == null) return def;
+            if (v < Integer.MIN_VALUE || v > Integer.MAX_VALUE) {
+                throw new ConfigException("Integer out of range for '" + key + "' in config.toml: " + v);
+            }
+            return v.intValue();
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected integer for '" + key + "' in config.toml", error);
+        }
     }
 
-    private static long longVal(Toml t, String key, long def) {
+    private static long longVal(Toml t, String key, long def) throws ConfigException {
         if (t == null) return def;
-        Long v = t.getLong(key);
-        return v == null ? def : v;
+        try {
+            Long v = t.getLong(key);
+            return v == null ? def : v;
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected integer for '" + key + "' in config.toml", error);
+        }
     }
 
-    private static double dbl(Toml t, String key, double def) {
+    private static double dbl(Toml t, String key, double def) throws ConfigException {
         if (t == null) return def;
-        Double v = t.getDouble(key);
-        if (v != null) return v;
-        Long lv = t.getLong(key);
-        return lv == null ? def : lv.doubleValue();
+        try {
+            Double v = t.getDouble(key);
+            if (v != null) return v;
+        } catch (ClassCastException ignored) {
+            // Fall through to integer check (TOML integers like `60` are valid numbers for float fields)
+        }
+        try {
+            Long lv = t.getLong(key);
+            return lv == null ? def : lv.doubleValue();
+        } catch (ClassCastException error) {
+            throw new ConfigException("Expected number for '" + key + "' in config.toml", error);
+        }
     }
 
     public int configVersion() {

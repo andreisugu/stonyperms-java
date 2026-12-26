@@ -197,4 +197,118 @@ class PaperConfigTest {
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(badPrefix, dataFolder, null, null));
     }
+
+    @Test
+    void supportsMultilineCommentedRotationTokenFilesAndRejectsScrewups() throws Exception {
+        // Multi-line token file with # comments and rotation token must take first active token cleanly
+        Files.writeString(dataFolder.resolve("token"),
+                "# Gate read tokens\n\nread-token-0123456789abcdef\nsecond-rotation-token-0123456789\n");
+        Files.writeString(dataFolder.resolve("write.token"),
+                "# Gate write token\nwrite-token-fedcba9876543210\n");
+        YamlConfiguration rotation = new YamlConfiguration();
+        rotation.set("api.token-file", "token");
+        rotation.set("api.write-token-file", "write.token");
+        rotation.set("write.enabled", true);
+        PaperConfig parsed = PaperConfig.from(rotation, dataFolder, null, null);
+        assertEquals("read-token-0123456789abcdef", parsed.token());
+        assertEquals("write-token-fedcba9876543210", parsed.writeToken());
+
+        // Comment-only token file must be rejected
+        Files.writeString(dataFolder.resolve("comments-only.token"), "# nothing here\n   \n");
+        YamlConfiguration commentOnly = new YamlConfiguration();
+        commentOnly.set("api.token-file", "comments-only.token");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(commentOnly, dataFolder, null, null));
+
+        // Missing token file & directory as token file
+        YamlConfiguration missingFile = new YamlConfiguration();
+        missingFile.set("api.token-file", "does-not-exist.token");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(missingFile, dataFolder, null, null));
+        Files.createDirectories(dataFolder.resolve("dir-as-token"));
+        YamlConfiguration dirToken = new YamlConfiguration();
+        dirToken.set("api.token-file", "dir-as-token");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(dirToken, dataFolder, null, null));
+
+        // Overlapping read & write tokens must be rejected
+        YamlConfiguration overlap = new YamlConfiguration();
+        overlap.set("api.token", "same-token-0123456789abcdef");
+        overlap.set("write.enabled", true);
+        overlap.set("api.write-token", "same-token-0123456789abcdef");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(overlap, dataFolder, null, null));
+
+        // Whitespace/CRLF inside inline token must be rejected
+        YamlConfiguration badTokenChars = new YamlConfiguration();
+        badTokenChars.set("api.token", "bad-token-012345\r\nX-Inject: yes");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(badTokenChars, dataFolder, null, null));
+    }
+
+    @Test
+    void validatesEveryStandaloneOptionClampsBoundsAndRejectsBadValues() throws Exception {
+        // Bad primary-group-calculation typo (underscores)
+        YamlConfiguration badCalc = new YamlConfiguration();
+        badCalc.set("mode", "standalone");
+        badCalc.set("standalone.primary-group-calculation", "parents_by_weight");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(badCalc, dataFolder, null, null));
+
+        // Bad web-base-url (javascript XSS / query / non-URL)
+        for (String badUrl : new String[]{"javascript:alert(1)", "https://example.com?leak=1", "not-a-url"}) {
+            YamlConfiguration badWeb = new YamlConfiguration();
+            badWeb.set("mode", "standalone");
+            badWeb.set("standalone.web-base-url", badUrl);
+            assertThrows(PaperConfig.PaperConfigException.class,
+                    () -> PaperConfig.from(badWeb, dataFolder, null, null));
+        }
+
+        // Database port out of range
+        for (int badPort : new int[]{-1, 70000}) {
+            YamlConfiguration badDbPort = new YamlConfiguration();
+            badDbPort.set("mode", "standalone");
+            badDbPort.set("standalone.database.port", badPort);
+            assertThrows(PaperConfig.PaperConfigException.class,
+                    () -> PaperConfig.from(badDbPort, dataFolder, null, null));
+        }
+
+        // API URL port out of range
+        YamlConfiguration badApiPort = new YamlConfiguration();
+        badApiPort.set("api.url", "http://127.0.0.1:99999");
+        badApiPort.set("api.token", "inline-token-0123456789abcdef");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(badApiPort, dataFolder, null, null));
+
+        // Clamping & boolean toggles all respected
+        YamlConfiguration toggles = new YamlConfiguration();
+        toggles.set("api.url", "https://hub.example.com:8737");
+        toggles.set("api.token", "inline-token-0123456789abcdef");
+        toggles.set("refresh-seconds", -10);
+        toggles.set("stale-grace-seconds", -5);
+        toggles.set("sse.reconnect-min-ms", 5000);
+        toggles.set("sse.reconnect-max-ms", 1000);
+        toggles.set("fail-closed", false);
+        toggles.set("use-stale-on-error", false);
+        toggles.set("apply-to-ops", false);
+        toggles.set("chat.enabled", false);
+        toggles.set("chat.format", "<{name}> {message}");
+        toggles.set("tablist.enabled", false);
+        toggles.set("debug", true);
+        toggles.set("write.default-actor", "custom-actor");
+        PaperConfig parsed = PaperConfig.from(toggles, dataFolder, null, null);
+        assertEquals(5, parsed.refreshSeconds());
+        assertEquals(0, parsed.staleGraceSeconds());
+        assertEquals(5000L, parsed.sseReconnectMinMs());
+        assertEquals(5000L, parsed.sseReconnectMaxMs());
+        assertFalse(parsed.failClosed());
+        assertFalse(parsed.useStaleOnError());
+        assertFalse(parsed.applyToOps());
+        assertFalse(parsed.chatEnabled());
+        assertEquals("<{name}> {message}", parsed.chatFormat());
+        assertFalse(parsed.tablistEnabled());
+        assertTrue(parsed.debug());
+        assertEquals("custom-actor", parsed.effectiveDefaultActor());
+        assertFalse(parsed.isRemotePlainHttp()); // https remote is NOT plain http
+    }
 }

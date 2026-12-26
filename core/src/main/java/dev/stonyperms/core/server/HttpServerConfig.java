@@ -67,6 +67,12 @@ public record HttpServerConfig(
         snapshotTtlSeconds = snapshotTtlSeconds <= 0 ? DEFAULT_SNAPSHOT_TTL_SECONDS : snapshotTtlSeconds;
         defaultGroup = (defaultGroup == null || defaultGroup.isBlank())
                 ? "default" : defaultGroup.trim().toLowerCase(Locale.ROOT);
+        if (!Double.isFinite(rateLimitPerSec)) {
+            throw new IllegalArgumentException("api: rate_limit_per_sec must be a finite number");
+        }
+        if (!Double.isFinite(writeRateLimitPerSec)) {
+            throw new IllegalArgumentException("api: write_rate_limit_per_sec must be a finite number");
+        }
         if (rateLimitPerSec == 0.0) {
             rateLimitPerSec = DEFAULT_RATE_LIMIT_RPS;
         }
@@ -210,6 +216,10 @@ public record HttpServerConfig(
                     throw new IllegalArgumentException(
                             "api: " + tier + " token must be at least " + MIN_TOKEN_LENGTH + " characters");
                 }
+                if (hasControlChars(tok)) {
+                    throw new IllegalArgumentException(
+                            "api: " + tier + " token must not contain whitespace or control characters");
+                }
                 if (seen.add(tok) && seen.size() > MAX_TOKENS_PER_TIER) {
                     throw new IllegalArgumentException(
                             "api: at most " + MAX_TOKENS_PER_TIER + " " + tier + " tokens are allowed");
@@ -221,6 +231,39 @@ public record HttpServerConfig(
                     "api: at least one " + tier + " token (>= " + MIN_TOKEN_LENGTH + " characters) is required");
         }
         return List.copyOf(seen);
+    }
+
+    private static boolean hasControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Extracts the first non-blank, non-comment token line from a token file or inline value.
+     * Supports Gate-compatible multi-line rotation files with {@code #} comments.
+     */
+    public static String parseFirstTokenLine(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        List<String> out = new ArrayList<>();
+        splitTokenLines(raw, out);
+        return out.isEmpty() ? "" : out.getFirst();
+    }
+
+    /** Constant-time equality check for secret tokens. */
+    public static boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                a.getBytes(StandardCharsets.UTF_8),
+                b.getBytes(StandardCharsets.UTF_8));
     }
 
     private static boolean tokensOverlap(List<String> a, List<String> b) {

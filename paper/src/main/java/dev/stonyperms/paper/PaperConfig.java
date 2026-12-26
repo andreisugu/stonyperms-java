@@ -3,12 +3,14 @@ package dev.stonyperms.paper;
 import dev.stonyperms.core.DisplayFormat;
 import dev.stonyperms.core.local.DatabaseConfig;
 import dev.stonyperms.core.local.StandaloneConfig;
+import dev.stonyperms.core.server.HttpServerConfig;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -156,10 +158,7 @@ public record PaperConfig(
             if (rawStorageDir.isEmpty()) {
                 rawStorageDir = "data";
             }
-            Path storagePath = Path.of(rawStorageDir);
-            if (!storagePath.isAbsolute()) {
-                storagePath = dataFolder.resolve(storagePath);
-            }
+            Path storagePath = resolvePath(dataFolder, rawStorageDir, "standalone.storage-dir");
             String storageType;
             try {
                 storageType = StandaloneConfig.normalizeStorageType(
@@ -169,17 +168,11 @@ public record PaperConfig(
             }
             String rawDbFile = safeTrim(config.getString("standalone.database.file", ""));
             if (!rawDbFile.isEmpty() && !":memory:".equals(rawDbFile) && !rawDbFile.startsWith("file:")) {
-                Path dbPath = Path.of(rawDbFile);
-                if (!dbPath.isAbsolute()) {
-                    rawDbFile = dataFolder.resolve(dbPath).toString();
-                }
+                rawDbFile = resolvePath(dataFolder, rawDbFile, "standalone.database.file").toString();
             }
             String rawPwFile = safeTrim(config.getString("standalone.database.password-file", ""));
             if (!rawPwFile.isEmpty()) {
-                Path pwPath = Path.of(rawPwFile);
-                if (!pwPath.isAbsolute()) {
-                    rawPwFile = dataFolder.resolve(pwPath).toString();
-                }
+                rawPwFile = resolvePath(dataFolder, rawPwFile, "standalone.database.password-file").toString();
             }
             DatabaseConfig dbCfg;
             try {
@@ -215,9 +208,13 @@ public record PaperConfig(
                     config.getString("standalone.stack.suffix.mid-spacer", " "),
                     config.getString("standalone.stack.suffix.end-spacer", ""),
                     config.getBoolean("standalone.stack.deduplicate", true));
-            standaloneCfg = new StandaloneConfig(
-                    storageType, storagePath, dbCfg, defaultGroup, primaryCalc, stack,
-                    auditLog, webBaseUrl, expiryCleanupSeconds);
+            try {
+                standaloneCfg = new StandaloneConfig(
+                        storageType, storagePath, dbCfg, defaultGroup, primaryCalc, stack,
+                        auditLog, webBaseUrl, expiryCleanupSeconds);
+            } catch (IllegalArgumentException error) {
+                throw new PaperConfigException(error.getMessage(), error);
+            }
         } else {
             String configuredUrl = config.getString("api.url", "http://127.0.0.1:8737");
             String url = configuredUrl == null ? "http://127.0.0.1:8737" : configuredUrl.trim();
@@ -230,8 +227,11 @@ public record PaperConfig(
             if (!scheme.equals("http") && !scheme.equals("https")) {
                 throw new PaperConfigException("api.url must use http or https");
             }
-            if (apiUrl.getHost() == null) {
+            if (apiUrl.getHost() == null || apiUrl.getHost().isBlank()) {
                 throw new PaperConfigException("api.url must include a host");
+            }
+            if (apiUrl.getPort() > 65535) {
+                throw new PaperConfigException("api.url port out of range: " + apiUrl.getPort());
             }
 
             token = resolveRequiredToken(
@@ -240,9 +240,7 @@ public record PaperConfig(
                     dataFolder,
                     envToken,
                     "STONYPERMS_TOKEN, api.token, or api.token-file");
-            if (token.length() < MIN_TOKEN_LENGTH) {
-                throw new PaperConfigException("API token must be at least " + MIN_TOKEN_LENGTH + " characters");
-            }
+            validateTokenFormat(token, "API token");
 
             writeEnabled = config.getBoolean("write.enabled", false);
             writeToken = resolveOptionalToken(
@@ -255,9 +253,9 @@ public record PaperConfig(
                     throw new PaperConfigException(
                             "write.enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, api.write-token, or api.write-token-file");
                 }
-                if (writeToken.length() < MIN_TOKEN_LENGTH) {
-                    throw new PaperConfigException(
-                            "API write token must be at least " + MIN_TOKEN_LENGTH + " characters");
+                validateTokenFormat(writeToken, "API write token");
+                if (HttpServerConfig.constantTimeEquals(token, writeToken)) {
+                    throw new PaperConfigException("API read and write tokens must be distinct");
                 }
             }
             sseEnabled = config.getBoolean("sse.enabled", true);
@@ -316,23 +314,41 @@ public record PaperConfig(
             String inline, String tokenFile, Path dataFolder, String envToken)
             throws PaperConfigException {
         if (envToken != null && !envToken.isBlank()) {
-            return envToken.trim();
+            return HttpServerConfig.parseFirstTokenLine(envToken);
         }
         if (inline != null && !inline.isBlank()) {
             return inline.trim();
         }
         if (tokenFile != null && !tokenFile.isBlank()) {
-            Path path = Path.of(tokenFile.trim());
-            if (!path.isAbsolute()) {
-                path = dataFolder.resolve(path);
-            }
+            Path path = resolvePath(dataFolder, tokenFile.trim(), "token-file");
             try {
-                return Files.readString(path, StandardCharsets.UTF_8).trim();
+                return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new PaperConfigException("cannot read token file: " + path, error);
             }
         }
         return "";
+    }
+
+    private static Path resolvePath(Path baseDir, String raw, String field) throws PaperConfigException {
+        try {
+            Path p = Path.of(raw.trim());
+            return p.isAbsolute() ? p : baseDir.resolve(p);
+        } catch (InvalidPathException error) {
+            throw new PaperConfigException("invalid path for " + field + ": " + raw, error);
+        }
+    }
+
+    private static void validateTokenFormat(String token, String label) throws PaperConfigException {
+        if (token.length() < MIN_TOKEN_LENGTH) {
+            throw new PaperConfigException(label + " must be at least " + MIN_TOKEN_LENGTH + " characters");
+        }
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                throw new PaperConfigException(label + " must not contain whitespace or control characters");
+            }
+        }
     }
 
     private static String safeTrim(String value) {

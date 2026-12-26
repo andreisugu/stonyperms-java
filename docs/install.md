@@ -109,10 +109,9 @@ Requirements on the Fabric (or Quilt) server:
 - Minecraft 26.4.1
 - Fabric Loader matching the mod's `fabricloader` dependency (or Quilt Loader with a matching `fabricloader` compatibility target)
 - Standard **Fabric API** `0.170.x+26.4.1` (used on both Fabric Loader and Quilt Loader — QSL/QFAPI were discontinued in late 2025/early 2026)
-- `fabric-permissions-api` 0.7.2+ (`fabric-permissions-api-v0`)
+- `fabric-permissions-api` `0.7.2` (`fabric-permissions-api-v0`) is **bundled inside `stonyperms-java-fabric-<version>.jar` via Jar-in-Jar** — no separate download needed
 
-1. Drop `stonyperms-java-fabric-<version>.jar`, `fabric-api-*.jar`, and
-   `fabric-permissions-api-*.jar` into `mods/`.
+1. Drop `stonyperms-java-fabric-<version>.jar` and `fabric-api-*.jar` into `mods/`.
 2. Start once to create `config/stonyperms.json`, then stop.
 3. Configure:
 
@@ -140,8 +139,7 @@ Requirements on the Fabric (or Quilt) server:
 
 ### Fabric / Quilt behavior
 
-- `fabric-permissions-api`'s `PermissionCheckEvent` is answered on demand:
-  wildcards and contexts work for any node.
+- `fabric-permissions-api`'s `PermissionCheckEvent` (v0) and `PermissionEvents.ON_REQUEST` (v1) are answered on demand: wildcards, contexts, `/` path normalization, and non-boolean `PermissionNode<T>` codec meta decoding work automatically.
 - `Options` (`prefix`, `suffix`, arbitrary meta keys) are provided.
 - Offline checks use the last snapshot fetched for that UUID.
 - The same Fabric mod jar loads natively on Quilt Loader with standard **Fabric API**; there is no separate Quilt artifact (QSL/QFAPI are discontinued). Quilt Loader consumes the standard `fabric.mod.json` metadata; `fabric-permissions-api` exclusivity is unchanged (StonyPerms must be the only non-`DEFAULT` provider). See [`limitations.md`](limitations.md) for current Quilt Loader version readiness.
@@ -161,10 +159,9 @@ Requirements on the NeoForge server:
 - NeoForge `26.4.1.x` (currently tracks NeoForge's `26.4.1` beta line)
 
 1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
-2. Start once to create `config/stonyperms.json`, then stop.
-3. To route other mods' NeoForge `PermissionAPI` checks through StonyPerms, set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.
-4. Configure `config/stonyperms.json` (same schema as Fabric above: `mode: "bridge"` with `api.url` + `tokenFile` / `STONYPERMS_TOKEN`, or `mode: "standalone"` with JSON/SQLite/MariaDB/MySQL/PostgreSQL).
-5. Restart and check `/stonyperms status` in console or as an op.
+2. Start once to create `config/stonyperms.json`. During `PermissionGatherEvent.Handler`, StonyPerms automatically activates `stonyperms:handler` whenever `config/neoforge-synced.toml` is still set to `neoforge:default_handler` (while preserving any third-party permission handler you explicitly configured — only edit `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
+3. Configure `config/stonyperms.json` (defaults to `mode: "standalone"` with local JSON/SQLite/MariaDB/MySQL/PostgreSQL, or switch to `mode: "bridge"` with `api.url` + `tokenFile` / `STONYPERMS_TOKEN`).
+4. Restart and check `/stonyperms status` in console or as an op.
 
 ## 3c. Velocity (Full Proxy Hub or Bridge)
 

@@ -1,7 +1,12 @@
 package dev.stonyperms.fabric;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.JsonOps;
 import dev.stonyperms.api.StonyPermsAPI;
 import dev.stonyperms.core.Decision;
 import dev.stonyperms.core.Snapshot;
@@ -189,33 +194,95 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 if (player != null && current.isOpBypassed(srv, player)) {
                     return null;
                 }
-                String raw = node.key().getNamespace() + "." + node.key().getPath();
-                String normalized = node.key().getNamespace() + "." + node.key().getPath().replace('_', '.');
-                current.recordObservedPermission(normalized);
-                if (!raw.equals(normalized)) {
-                    current.recordObservedPermission(raw);
-                }
-                Decision decision = player != null
-                        ? current.resolve(player, normalized)
-                        : current.resolveOffline(context.uuid(), normalized);
-                if (!decision.defined() && !raw.equals(normalized)) {
-                    decision = player != null
-                            ? current.resolve(player, raw)
-                            : current.resolveOffline(context.uuid(), raw);
-                }
-                if (!decision.defined()) {
-                    return null;
-                }
-                try {
-                    return node.cast(decision.value() == Tri.TRUE);
-                } catch (RuntimeException ignored) {
-                    return null;
-                }
+                return resolveFabricPermissionV1(current, context, player, node);
             }
         });
 
         registerCommands();
         LOGGER.info("StonyPerms Java initialized on {} (fabric-permissions-api provider)", loaderName);
+    }
+
+    /**
+     * Builds candidate StonyPerms permission/meta keys for a Fabric Permission API v1 identifier.
+     *
+     * <p>Fabric {@code Identifier} paths commonly use {@code /} (e.g. {@code mymod:command/fly}
+     * -&gt; {@code mymod.command.fly}) or {@code _}; we check slash-normalized first (matching
+     * LuckPerms #4310), then slash+underscore-normalized, then raw.
+     */
+    static List<String> fabricV1CandidateKeys(String namespace, String path) {
+        List<String> keys = new ArrayList<>(3);
+        String slashNorm = namespace + "." + path.replace('/', '.');
+        keys.add(slashNorm);
+        String fullNorm = namespace + "." + path.replace('/', '.').replace('_', '.');
+        if (!keys.contains(fullNorm)) {
+            keys.add(fullNorm);
+        }
+        String raw = namespace + "." + path;
+        if (!keys.contains(raw)) {
+            keys.add(raw);
+        }
+        return keys;
+    }
+
+    static <T> T resolveFabricPermissionV1(
+            FabricRuntime current,
+            PermissionContext context,
+            ServerPlayer player,
+            PermissionNode<T> node) {
+        List<String> candidates = fabricV1CandidateKeys(node.key().getNamespace(), node.key().getPath());
+        for (String candidate : candidates) {
+            current.recordObservedPermission(candidate);
+        }
+
+        Codec<T> codec = node.codec();
+        if (Codec.BOOL.equals(codec)) {
+            for (String candidate : candidates) {
+                Decision decision = player != null
+                        ? current.resolve(player, candidate)
+                        : current.resolveOffline(context.uuid(), candidate);
+                if (decision.defined()) {
+                    try {
+                        return node.cast(decision.value() == Tri.TRUE);
+                    } catch (RuntimeException ignored) {
+                        return null;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Non-boolean typed PermissionNode<T> (e.g. STRING, INT, custom Codec): decode from StonyPerms meta/options.
+        for (String candidate : candidates) {
+            Optional<String> opt = player != null
+                    ? current.option(player, candidate)
+                    : current.optionOffline(context.uuid(), candidate);
+            if (opt.isPresent()) {
+                T decoded = decodeFabricV1Meta(codec, opt.get());
+                if (decoded != null) {
+                    return decoded;
+                }
+            }
+        }
+        return null;
+    }
+
+    static <T> T decodeFabricV1Meta(Codec<T> codec, String rawValue) {
+        if (codec == null || rawValue == null) {
+            return null;
+        }
+        if (Codec.STRING.equals(codec)) {
+            return codec.parse(JsonOps.INSTANCE, new JsonPrimitive(rawValue)).result().orElse(null);
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(rawValue);
+            Optional<T> decoded = codec.parse(JsonOps.INSTANCE, parsed).result();
+            if (decoded.isPresent()) {
+                return decoded.get();
+            }
+        } catch (RuntimeException ignored) {
+            // Fall through to string primitive decode
+        }
+        return codec.parse(JsonOps.INSTANCE, new JsonPrimitive(rawValue)).result().orElse(null);
     }
 
     private void onServerStarted(MinecraftServer server) {

@@ -113,8 +113,8 @@ class QuiltCompatibilityTest {
         assertNotNull(jarPath, "test task must pass stonyperms.fabric.jar");
 
         Set<String> expectedNestedJars = Set.of(
-                "core-", "re2j-1.8.jar", "HikariCP-7.1.0.jar", "sqlite-jdbc-3.54.1.0.jar",
-                "mariadb-java-client-4.0.0.jar", "postgresql-42.7.14.jar");
+                "core-", "fabric-permissions-api-0.7.2.jar", "re2j-1.8.jar", "HikariCP-7.1.0.jar",
+                "sqlite-jdbc-3.54.1.0.jar", "mariadb-java-client-4.0.0.jar", "postgresql-42.7.14.jar");
 
         try (JarFile jar = new JarFile(jarPath)) {
             assertNull(jar.getEntry("quilt.mod.json"), "assembled jar must not ship quilt.mod.json");

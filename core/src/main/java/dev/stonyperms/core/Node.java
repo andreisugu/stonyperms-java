@@ -158,16 +158,18 @@ public record Node(
             int dash = inner.indexOf('-');
             if (dash > 0) {
                 try {
-                    int a = Integer.parseInt(inner.substring(0, dash).trim());
-                    int b = Integer.parseInt(inner.substring(dash + 1).trim());
+                    long a = Long.parseLong(inner.substring(0, dash).trim());
+                    long b = Long.parseLong(inner.substring(dash + 1).trim());
                     if (a >= 0 && b >= 0) {
-                        int step = b >= a ? 1 : -1;
+                        long step = b >= a ? 1L : -1L;
                         List<String> nums = new ArrayList<>();
-                        for (int v = a; ; v += step) {
-                            nums.add(Integer.toString(v));
+                        long v = a;
+                        while (true) {
+                            nums.add(Long.toString(v));
                             if (v == b || nums.size() >= MAX_SHORTHAND_EXPANSIONS) {
                                 break;
                             }
+                            v += step;
                         }
                         return nums;
                     }

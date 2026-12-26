@@ -30,7 +30,9 @@ import net.minecraft.server.players.NameAndId;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.config.NeoForgeSyncedConfig;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -38,6 +40,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.server.permission.PermissionAPI;
 import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
+import net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler;
 import net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
@@ -129,6 +132,33 @@ public final class StonyPermsNeoForgeMod {
 
     private void onGatherPermissionHandlers(PermissionGatherEvent.Handler event) {
         event.addPermissionHandler(StonyPermsPermissionHandler.IDENTIFIER, StonyPermsPermissionHandler::new);
+        if (autoActivatePermissionHandler(NeoForgeSyncedConfig.INSTANCE.permissionHandler)) {
+            LOGGER.info(
+                    "Auto-activated NeoForge permission handler '{}' (replaced default '{}')",
+                    StonyPermsPermissionHandler.IDENTIFIER,
+                    DefaultPermissionHandler.IDENTIFIER);
+        }
+    }
+
+    /**
+     * Switches NeoForge's {@code permissionHandler} config value from the built-in default
+     * ({@code neoforge:default_handler}) to {@code stonyperms:handler} automatically, while
+     * leaving any explicitly configured third-party permission handler untouched.
+     */
+    static boolean autoActivatePermissionHandler(ModConfigSpec.ConfigValue<String> permissionHandler) {
+        if (permissionHandler == null) {
+            return false;
+        }
+        try {
+            String current = permissionHandler.get();
+            if (DefaultPermissionHandler.IDENTIFIER.toString().equals(current)) {
+                permissionHandler.set(StonyPermsPermissionHandler.IDENTIFIER.toString());
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+            // Config spec may not be loaded in non-standard lifecycles; onServerStarted warns if inactive.
+        }
+        return false;
     }
 
     private void onGatherPermissionNodes(PermissionGatherEvent.Nodes event) {

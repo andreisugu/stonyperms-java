@@ -25,7 +25,7 @@
 
 ## Key Features
 
-- **Native NeoForge `IPermissionHandler` (`stonyperms:handler`):** Registers via `PermissionGatherEvent.Handler` and answers online (`ServerPlayer`) and offline (`UUID`) `PermissionNode` checks (`BOOLEAN`, `STRING`, `INTEGER`, `COMPONENT`) with dynamic context forwarding and clean fallback to each node's default resolver on `UNDEFINED`.
+- **Native NeoForge `IPermissionHandler` (`stonyperms:handler`, Auto-Activated):** Registers via `PermissionGatherEvent.Handler`, automatically activates over `neoforge:default_handler` (while preserving any third-party handler explicitly set in `config/neoforge-synced.toml`), and answers online (`ServerPlayer`) and offline (`UUID`) `PermissionNode` checks (`BOOLEAN`, `STRING`, `INTEGER`, `COMPONENT`) with dynamic context forwarding and clean fallback to each node's default resolver on `UNDEFINED`.
 - **Full Evaluation Spec:** Exact nodes, wildcards (`*`, `mod.*`), explicit denials, shorthand expansion, RE2 regex (`r=...`), expiry, inheritance weights, tracks, and `server` / `world` / `dimension-type` / `gamemode` contexts.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (`meta.nickname` / `meta.nick`).
@@ -38,8 +38,7 @@
 
 1. Download `stonyperms-java-neoforge-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
 2. Drop the jar into your NeoForge server's `mods/` folder (requires **Minecraft 26.4.1**, **NeoForge 26.4.1.5-beta**, and **Java 25+**).
-3. Set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` so other mods' `PermissionAPI` checks route through StonyPerms.
-4. Start once to generate `config/stonyperms.json`.
+3. Start the server — StonyPerms generates `config/stonyperms.json` and automatically activates `stonyperms:handler` over `neoforge:default_handler` (only set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml` if overriding another permission mod).
 
 ### Standalone Example (`config/stonyperms.json`)
 

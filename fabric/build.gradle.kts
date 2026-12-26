@@ -16,6 +16,7 @@ dependencies {
     implementation("net.fabricmc:fabric-loader:$loaderVersion")
     implementation("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
     implementation("me.lucko:fabric-permissions-api:0.7.2")
+    include("me.lucko:fabric-permissions-api:0.7.2")
 
     implementation(project(":core"))
     include(project(":core"))

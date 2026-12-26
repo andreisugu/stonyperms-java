@@ -57,19 +57,15 @@ Download the jar for your server from [GitHub Releases](https://github.com/andre
 - **Optional extras:** Drop in **Vault** or **PlaceholderAPI** if other plugins need them — StonyPerms hooks into both automatically.
 
 ### Fabric & Quilt `26.4.1`
-1. **Extra dependencies required:** Put **Fabric API** and **[`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api)** into `mods/` alongside `stonyperms-java-fabric-<version>.jar`.
-   - **Using Quilt Loader?** Use the exact same Fabric jar + standard **Fabric API** + `fabric-permissions-api`. Do **not** install discontinued QFAPI/QSL.
+1. **Extra dependency:** Put **Fabric API** into `mods/` alongside `stonyperms-java-fabric-<version>.jar` (`fabric-permissions-api` is already bundled inside the jar!).
+   - **Using Quilt Loader?** Use the exact same Fabric jar + standard **Fabric API**. Do **not** install discontinued QFAPI/QSL.
 2. Start your server — works right out of the box in `standalone` mode (`config/stonyperms.json`). Run `/stonyperms status` (reports `loader=Fabric` or `loader=Quilt`) or `/sp info`.
 - **Connecting to Gate or Velocity?** In `config/stonyperms.json`, set `"mode": "bridge"`, `api.url`, and `serverName`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
 
 ### NeoForge `26.4.1`
-1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
-2. **Required extra step:** Open `config/neoforge-synced.toml` and set:
-   ```toml
-   permissionHandler = "stonyperms:handler"
-   ```
-   *(Without this line, NeoForge keeps using its built-in permission handler and mods won't ask StonyPerms.)*
-3. Start your server — works right out of the box in `standalone` mode (`config/stonyperms.json`). Run `/stonyperms status` and confirm there is no `permissionHandler` warning in the startup log.
+1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/` and start your server.
+   *(StonyPerms automatically activates `stonyperms:handler` when NeoForge is still using its built-in default handler. If you previously installed another permission mod, set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.)*
+2. Works right out of the box in `standalone` mode (`config/stonyperms.json`). Run `/stonyperms status` or `/sp info`.
 - **Connecting to Gate or Velocity?** In `config/stonyperms.json`, set `"mode": "bridge"`, `api.url`, and `serverName`, put your hub's read token in `config/token` (or env var `STONYPERMS_TOKEN`), and restart.
 
 > Looking for **Minekube Gate** or **PumpkinMC**? See [`stonyperms-gate` Quick Start](https://github.com/andreisugu/stonyperms-gate#-quick-start) or [`stonyperms-pumpkin` Quick Start](https://github.com/andreisugu/stonyperms-pumpkin#-quick-start).
@@ -202,8 +198,8 @@ Gate + stonyperms-gate (single source of truth)
 Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-java-paper-<version>.jar`, `stonyperms-java-fabric-<version>.jar`, `stonyperms-java-neoforge-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases):
 - **Velocity:** Drop `stonyperms-java-velocity-<version>.jar` into `plugins/` on Velocity `4.4.x`.
 - **Paper / Folia:** Drop `stonyperms-java-paper-<version>.jar` into `plugins/` on Paper or Folia (`folia-supported: true`, region-safe `EntityScheduler` / `GlobalRegionScheduler` / `AsyncScheduler`).
-- **Fabric / Quilt:** Drop `stonyperms-java-fabric-<version>.jar` into `mods/` alongside Fabric Loader (or Quilt Loader) + Fabric API + `fabric-permissions-api`.
-- **NeoForge:** Drop `stonyperms-java-neoforge-<version>.jar` into `mods/` on NeoForge `26.4.1` and set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.
+- **Fabric / Quilt:** Drop `stonyperms-java-fabric-<version>.jar` into `mods/` alongside Fabric Loader (or Quilt Loader) + Fabric API (`fabric-permissions-api` is bundled via Jar-in-Jar).
+- **NeoForge:** Drop `stonyperms-java-neoforge-<version>.jar` into `mods/` on NeoForge `26.4.1` (auto-activates `stonyperms:handler` over NeoForge's default handler).
 
 ### Connecting to Gate (`mode: "bridge"`)
 1. On the Gate host, enable the read API (and optionally the write tier with a **distinct** token file):

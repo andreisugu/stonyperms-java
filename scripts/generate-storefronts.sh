@@ -337,7 +337,7 @@ cat > "$STAGE/fabric.md" <<EOF
 - **Java:** \`${JAVA_VER}+\`
 - **Fabric Loader or Quilt Loader:** \`${FABRIC_LOADER_VER}+\` on Fabric, or Quilt Loader with matching Fabric compatibility
 - **Fabric API:** \`${FABRIC_API_VER}\` (or matching \`${FABRIC_MC_VER}\` release) — used on both Fabric and Quilt Loader (QSL/QFAPI are discontinued)
-- **fabric-permissions-api:** \`${FABRIC_PERMS_VER}+\` (\`fabric-permissions-api-v0\`)
+- **fabric-permissions-api:** \`${FABRIC_PERMS_VER}\` (\`fabric-permissions-api-v0\`) — **bundled inside the jar via Jar-in-Jar** (no separate download required)
 
 ---
 
@@ -353,11 +353,11 @@ cat > "$STAGE/fabric.md" <<EOF
 ## Key Features
 
 - **Fabric & Quilt Compatible:** Ships as a standard server-side Fabric mod that also loads natively on **Quilt Loader** via \`fabric.mod.json\` with standard **Fabric API** and \`fabric-permissions-api\` — the same \`stonyperms-java-fabric-<version>.jar\` works on both loaders with no separate Quilt build or discontinued QFAPI required.
-- **On-Demand \`fabric-permissions-api\` Provider:** Answers online, offline, and Permission API v1 identifier checks with full exact, wildcard (\`*\`, \`mod.*\`), shorthand, RE2 regex (\`r=...\`), expiry, and context (\`server\`, \`world\`) evaluation.
+- **On-Demand \`fabric-permissions-api\` Provider (v0 + v1):** Answers online, offline, and Permission API v1 identifier checks (including \`/\` path normalization and non-boolean typed \`Codec\` meta decoding) with full exact, wildcard (\`*\`, \`mod.*\`), shorthand, RE2 regex (\`r=...\`), expiry, and context (\`server\`, \`world\`) evaluation.
 - **Options / Meta Provider:** Serves \`prefix\`, \`suffix\`, and arbitrary metadata keys directly through \`fabric-permissions-api\` \`Options\`.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
 - **Chat & Display Name Formatting:** Built-in prefix/suffix chat and display formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
-- **Self-Contained Jar-in-Jar:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers cleanly via Fabric Jar-in-Jar — no extra library mods required.
+- **Self-Contained Jar-in-Jar:** Bundles \`fabric-permissions-api\` (\`${FABRIC_PERMS_VER}\`), \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers cleanly via Fabric Jar-in-Jar — only **Fabric API** is needed alongside StonyPerms.
 - **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/) from \`/stonyperms editor\` (or \`/sp editor\`), and hook into \`StonyPermsFabricMod.api()\` + \`StonyPermsEvents.USER_UPDATED\` / \`CHANGE_RECEIVED\`.
 
 ---
@@ -365,7 +365,7 @@ cat > "$STAGE/fabric.md" <<EOF
 ## Installation & Quick Start
 
 1. Download \`stonyperms-java-fabric-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
-2. Place \`stonyperms-java-fabric-<version>.jar\`, **Fabric API**, and **fabric-permissions-api** into your server's \`mods/\` directory.
+2. Place \`stonyperms-java-fabric-<version>.jar\` and **Fabric API** into your server's \`mods/\` directory (\`fabric-permissions-api\` \`${FABRIC_PERMS_VER}\` is bundled automatically via Jar-in-Jar).
 3. Start once to generate \`config/stonyperms.json\`.
 
 ### Standalone Example (\`config/stonyperms.json\`)
@@ -403,7 +403,7 @@ cat > "$STAGE/fabric.md" <<EOF
 
 - **Fabric & Quilt:** One Fabric mod jar runs on **Fabric** (Fabric Loader + Fabric API) and natively on **Quilt Loader** (with standard **Fabric API** and \`fabric-permissions-api\`). No separate Quilt build or discontinued QSL/QFAPI is needed; Quilt's Fabric compatibility layer loads the standard \`fabric.mod.json\` metadata, JiJ libraries, and entrypoints.
 - **Recommended Modrinth / CurseForge platform tags:** \`Fabric\`, \`Quilt\`, \`Server\`, \`Permissions\`, \`fabric-permissions-api\` (loaders: Fabric, Quilt; environment: server-only).
-- **Quilt setup:** Install Quilt Loader for \`${FABRIC_MC_VER}\` (with \`fabricloader\` compatibility satisfying Fabric API), standard **Fabric API** \`${FABRIC_API_VER}\`, \`fabric-permissions-api\` \`${FABRIC_PERMS_VER}+\`, and \`stonyperms-java-fabric-<version>.jar\` in \`mods/\`.
+- **Quilt setup:** Install Quilt Loader for \`${FABRIC_MC_VER}\` (with \`fabricloader\` compatibility satisfying Fabric API), standard **Fabric API** \`${FABRIC_API_VER}\`, and \`stonyperms-java-fabric-<version>.jar\` (which bundles \`fabric-permissions-api\` \`${FABRIC_PERMS_VER}\`) in \`mods/\`.
 
 ---
 
@@ -459,7 +459,7 @@ ${NEOFORGE_PRERELEASE_NOTE}
 
 ## Key Features
 
-- **Native NeoForge \`IPermissionHandler\` (\`stonyperms:handler\`):** Registers via \`PermissionGatherEvent.Handler\` and answers online (\`ServerPlayer\`) and offline (\`UUID\`) \`PermissionNode\` checks (\`BOOLEAN\`, \`STRING\`, \`INTEGER\`, \`COMPONENT\`) with dynamic context forwarding and clean fallback to each node's default resolver on \`UNDEFINED\`.
+- **Native NeoForge \`IPermissionHandler\` (\`stonyperms:handler\`, Auto-Activated):** Registers via \`PermissionGatherEvent.Handler\`, automatically activates over \`neoforge:default_handler\` (while preserving any third-party handler explicitly set in \`config/neoforge-synced.toml\`), and answers online (\`ServerPlayer\`) and offline (\`UUID\`) \`PermissionNode\` checks (\`BOOLEAN\`, \`STRING\`, \`INTEGER\`, \`COMPONENT\`) with dynamic context forwarding and clean fallback to each node's default resolver on \`UNDEFINED\`.
 - **Full Evaluation Spec:** Exact nodes, wildcards (\`*\`, \`mod.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), expiry, inheritance weights, tracks, and \`server\` / \`world\` / \`dimension-type\` / \`gamemode\` contexts.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
@@ -472,8 +472,7 @@ ${NEOFORGE_PRERELEASE_NOTE}
 
 1. Download \`stonyperms-java-neoforge-<version>.jar\` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
 2. Drop the jar into your NeoForge server's \`mods/\` folder (requires **Minecraft ${NEOFORGE_MC_VER}**, **NeoForge ${NEOFORGE_VER}**, and **Java ${JAVA_VER}+**).
-3. Set \`permissionHandler = "stonyperms:handler"\` in \`config/neoforge-synced.toml\` so other mods' \`PermissionAPI\` checks route through StonyPerms.
-4. Start once to generate \`config/stonyperms.json\`.
+3. Start the server — StonyPerms generates \`config/stonyperms.json\` and automatically activates \`stonyperms:handler\` over \`neoforge:default_handler\` (only set \`permissionHandler = "stonyperms:handler"\` in \`config/neoforge-synced.toml\` if overriding another permission mod).
 
 ### Standalone Example (\`config/stonyperms.json\`)
 

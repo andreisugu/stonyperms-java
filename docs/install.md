@@ -107,13 +107,12 @@ not use per-server contexts, it can be empty.
 Requirements on the Fabric (or Quilt) server:
 
 - Minecraft 26.4.1
-- Fabric Loader matching the mod's `fabricloader` dependency (or Quilt Loader with the matching Fabric compatibility line)
-- Fabric API 0.170.x+26.4.1 — or **Quilted Fabric API (QFAPI)** matching 26.4.1 on Quilt Loader
+- Fabric Loader matching the mod's `fabricloader` dependency (or Quilt Loader with a matching `fabricloader` compatibility target)
+- Standard **Fabric API** `0.170.x+26.4.1` (used on both Fabric Loader and Quilt Loader — QSL/QFAPI were discontinued in late 2025/early 2026)
 - `fabric-permissions-api` 0.7.2+ (`fabric-permissions-api-v0`)
 
-1. Drop `stonyperms-java-fabric-0.1.0-SNAPSHOT.jar`,
-   `fabric-api-*.jar` (or `quilted-fabric-api-*.jar` on Quilt Loader), and
-   `fabric-permissions-api-*.jar` into `mods/`. Do not install Fabric API and QFAPI together.
+1. Drop `stonyperms-java-fabric-<version>.jar`, `fabric-api-*.jar`, and
+   `fabric-permissions-api-*.jar` into `mods/`.
 2. Start once to create `config/stonyperms.json`, then stop.
 3. Configure:
 
@@ -145,7 +144,7 @@ Requirements on the Fabric (or Quilt) server:
   wildcards and contexts work for any node.
 - `Options` (`prefix`, `suffix`, arbitrary meta keys) are provided.
 - Offline checks use the last snapshot fetched for that UUID.
-- The same Fabric mod jar loads on Quilt Loader with QFAPI; there is no separate Quilt artifact. Quilt Loader consumes the standard `fabric.mod.json` metadata; `fabric-permissions-api` exclusivity is unchanged (StonyPerms must be the only non-`DEFAULT` provider).
+- The same Fabric mod jar loads natively on Quilt Loader with standard **Fabric API**; there is no separate Quilt artifact (QSL/QFAPI are discontinued). Quilt Loader consumes the standard `fabric.mod.json` metadata; `fabric-permissions-api` exclusivity is unchanged (StonyPerms must be the only non-`DEFAULT` provider). See [`limitations.md`](limitations.md) for current Quilt Loader version readiness.
 - Mods that never call `fabric-permissions-api` are not covered. That includes
   vanilla `/gamemode`-style permission-level checks in 26.4. A future mixin
   can map `ServerPlayer.permissions()`/command levels to StonyPerms nodes; it

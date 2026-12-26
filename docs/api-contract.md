@@ -1,6 +1,6 @@
-# API contract used by the bridge (v0.2 / Schema v1)
+# API contract used by the bridge (Schema v1)
 
-The authoritative specification lives in [`stonyperms-gate/docs/http-api.md`](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-java` (`0.4.0`) relies on.
+The authoritative specification lives in [`stonyperms-gate/docs/http-api.md`](https://github.com/andreisugu/stonyperms-gate/blob/main/docs/http-api.md). This page documents the subset and exact semantics `stonyperms-java` (Velocity, Paper/Folia, Fabric/Quilt, and NeoForge) relies on when talking to a Gate or Velocity hub.
 
 ## Base URL, Authentication & Scope Tiers
 
@@ -10,7 +10,7 @@ The authoritative specification lives in [`stonyperms-gate/docs/http-api.md`](ht
 - **Two token tiers:**
   - **Read token** (`STONYPERMS_TOKEN`, `api.token`, or `api.token-file` / `tokenFile`): required on startup (`>= 16` chars). Used for SSE, player/group/user/track reads, and `/v1/check`.
   - **Write token** (`STONYPERMS_WRITE_TOKEN`, `api.write-token` / `writeToken`, or `api.write-token-file` / `writeTokenFile`): required only when `write.enabled = true` (`false` by default). Used exclusively for mutations, `GET /v1/logs`, and `POST /v1/reload`.
-- Both Paper and Fabric resolve token files as a **single trimmed string** (`Files.readString(path).trim()`). Do not copy a multi-line proxy rotation file verbatim to a bridge backend.
+- All bridge adapters (`Paper`, `Folia`, `Fabric`, `Quilt`, `NeoForge`, and `Velocity` bridge) parse token files line-by-line via `HttpServerConfig.parseFirstTokenLine`, skipping blank lines and `#` comments and using the first active token line (rejecting tokens < 16 chars, tokens with control/whitespace characters, or overlapping read/write tokens).
 
 ## Read & Event Endpoints Used
 

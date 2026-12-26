@@ -1,49 +1,45 @@
-# Architecture (v0.2)
+# Architecture
 
 ## Goal
 
-Make StonyPerms on Gate the single source of truth for Paper and Fabric server-side permissions while supporting near-real-time invalidation (`GET /v1/events`), plugin/mod developer integrations (`StonyPermsAPI`, PlaceholderAPI, Vault), and opt-in cross-server administration from trusted backends without moving StonyPerms' storage or duplicating its evaluation engine.
+Provide one authoritative StonyPerms permissions engine and HTTP/SSE hub across **Minekube Gate** and **Velocity**, paired with unified **Paper / Folia**, **Fabric / Quilt**, and **NeoForge** adapters (plus **PumpkinMC** via `stonyperms-pumpkin`). Every Java module can run either in **bridge mode** against a Gate or Velocity hub (near-real-time `GET /v1/events` SSE invalidation, `ETag` polling, opt-in write delegation) or in **standalone mode** using the spec-conformant local engine backed by atomic JSON, SQLite, MySQL/MariaDB, or PostgreSQL.
 
-## Design choice (Proxy-Owned Engine + Scoped HTTP/SSE API)
+## Design choice (Proxy-Owned Hub + Scoped HTTP/SSE API + Optional Standalone Engine)
 
-StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inheritance, weights, wildcards, contexts, expiry, affixes, metadata, and the audit log. Backends talk to Gate's `api.Server` over HTTP/SSE rather than reading storage files or sharing SQLite/Postgres:
+In a proxy network, StonyPerms on Gate or Velocity retains exclusive ownership of storage (JSON, SQLite, MySQL/MariaDB, or PostgreSQL), inheritance, weights, wildcards, contexts, expiry, affixes, metadata, and the audit log. Backends talk to the hub's HTTP/SSE API rather than sharing raw files or DB credentials:
 
-- **One evaluation implementation:** `stonyperms-gate` resolves effective snapshots (`EffectiveUser`) and single checks (`EvaluateUser`); the core Java `PermissionResolver` mirrors that precedence order cleanly.
-- **No shared database coupling:** Backends on remote hosts communicate strictly over tailnet/WireGuard or TLS without filesystem locks or DB credentials.
+- **One canonical spec:** `stonyperms-gate`, `stonyperms-java:core`, and `stonyperms-pumpkin` all conform to `spec/SPEC.md` and pass the shared `spec/conformance/` test suite.
+- **No shared database coupling in bridge mode:** Backends on remote hosts communicate strictly over tailnet/WireGuard or TLS without filesystem locks or DB credentials.
 - **Near-real-time invalidation + self-healing polling:** SSE (`GET /v1/events`) triggers immediate targeted refreshes while `ETag` / `If-None-Match` periodic refreshes recover automatically from transient stream drops.
-- **Opt-in, fail-closed write delegation:** Cross-server mutations go through Gate's HTTP write routes with separate write-tier authentication, `X-StonyPerms-Actor` attribution, and `Idempotency-Key` support, so Gate's in-memory manager and audit log remain the sole writer.
+- **Opt-in, fail-closed write delegation:** Cross-server mutations go through the hub's HTTP write routes with separate write-tier authentication, `X-StonyPerms-Actor` attribution, and `Idempotency-Key` support, so the hub's in-memory manager and audit log remain the sole writer.
 
 ## Components
 
 ```text
-┌──────────────────────────────────────────────────────────┐
-│ Gate + stonyperms-gate                                   │
-│  Manager ── Engine ── EventBus (ChangeEvent)             │
-│      │                                                   │
-│  api.Server (net/http, Read Tier + Opt-In Write Tier)    │
-└──────┬───────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Proxy Hub: Gate (stonyperms-gate) OR Velocity (stonyperms-java:velocity)│
+│  Manager ── Engine ── EventBus (ChangeEvent) ── JSON/SQLite/MySQL/PG    │
+│      │                                                                  │
+│  HTTP/SSE Server (Read Tier + Opt-In Write Tier + StonyPermsWeb UI)     │
+└──────┬──────────────────────────────────────────────────────────────────┘
        │  Read:  GET /v1/events (SSE), GET /v1/players/{uuid}, POST /v1/players/batch,
        │         POST /v1/check, GET /v1/users*, /v1/groups*, /v1/tracks*, /v1/health
        │  Write: POST/PUT/PATCH/DELETE /v1/users*|/v1/groups*|/v1/tracks*|/v1/reload,
-       │         GET /v1/logs  (Bearer write token, X-StonyPerms-Actor, Idempotency-Key)
+       │         POST /v1/{editor,tree,verbose}/sessions, GET /v1/logs
        ▼
-┌──────────────────────────────────────────────────────────┐
-│ stonyperms-java/core                                   │
-│  StonyPermsClient           (read + write + idempotency) │
-│  StonyPermsEventStream      (GET /v1/events + backoff)   │
-│  SnapshotCache              (TTL + stale + rev guard)    │
-│  PermissionResolver         (exact Engine ordering port) │
-│  PermissionService              (fail-closed / stale policy) │
-│  DefaultStonyPermsAPI + CommandHandler       │
-└──────┬───────────────────────────────────────┬───────────┘
-       │                                       │
-       ▼                                       ▼
- Paper plugin (paper)                     Fabric mod (fabric)
-  ├─ Attachment materializer               ├─ fabric-permissions-api listeners
-  ├─ PlaceholderAPI (%stonyperms_*%)       ├─ FabricRuntime (SSE + refresh)
-  ├─ Vault Permission & Chat (softdepend)  ├─ StonyPermsEvents (USER_UPDATED /
-  ├─ Bukkit ServicesManager API + Event    │    CHANGE_RECEIVED)
-  └─ /stonyperms command                   └─ /stonyperms command
+┌─────────────────────────────────────────────────────────────────────────┐
+│ stonyperms-java:core                                                    │
+│  StonyPermsClient / StonyPermsEventStream / SnapshotCache               │
+│  PermissionResolver / LocalPermissionEngine / SqlLocalStorage           │
+│  StonyPermsHttpServer (embedded hub + StonyPermsWeb for Velocity)       │
+│  DefaultStonyPermsAPI / CommandHandler / DisplayFormat (legacy + hex)   │
+└───┬───────────────────────┬───────────────────────┬─────────────────────┘
+    ▼                       ▼                       ▼
+ Paper / Folia (paper)   Fabric / Quilt (fabric) NeoForge (neoforge)
+  ├─ Batched Attachment   ├─ fabric-permissions   ├─ IPermissionHandler
+  ├─ Folia schedulers     │   + Perm API v1       │   (stonyperms:handler)
+  ├─ Vault + PAPI         ├─ Scoreboard/Chat      ├─ Scoreboard/Chat
+  └─ /stonyperms + /sp    └─ /stonyperms + /sp    └─ /stonyperms + /sp
 ```
 
 ### Proxy Side (`stonyperms-gate`)
@@ -60,7 +56,7 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
   2. Inherited groups in snapshot array order (descending weight).
   3. Within each source, exact keys beat wildcards, and the longest matching wildcard wins.
 - `PermissionService` & `DefaultStonyPermsAPI`: Fail-closed / stale-grace policy, synchronous cache accessors (`getCachedSnapshot`, `checkCached`, `getPrimaryGroup`, `getGroups`, `inGroup`, `getPrefix`, `getSuffix`, `getMeta`, `getAllMeta`), async authoritative reads (`fetchSnapshot`, `fetchSnapshotsBatch`, `listUsers`, `resolveUser`, `fetchUserRecord`, `fetchAllGroups`, `fetchGroup`, `fetchGroupMembers`, `fetchTracks`, `fetchTrack`, `checkAuthoritative`, `fetchHealth`), reactive listeners (`onUserUpdated`, `onChangeEvent`), and write methods that fail closed before HTTP when `!isWriteEnabled()`.
-- `CommandHandler`: Shared `/stonyperms` command parser and tab completer across Paper and Fabric, including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on Gate.
+- `CommandHandler`: Shared `/stonyperms` (and standalone `/sp`) command parser and tab completer across Velocity, Paper/Folia, Fabric/Quilt, and NeoForge, including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on the hub.
 
 ### Paper Adapter (`paper`)
 
@@ -76,12 +72,17 @@ StonyPerms on Gate retains exclusive ownership of storage (`atomic JSON`), inher
 - In `standalone` mode with `[http_api].enabled = true`, hosts `dev.stonyperms.core.server.StonyPermsHttpServer` (JDK virtual-thread HTTP/HTTPS server, `SseHub` for `GET /v1/events`, `WriteHandlers` for `/v1/*`, `IdempotencyCache`, `IpRateLimiter`, `PemTlsLoader`, and embedded StonyPermsWeb assets) so Paper, Fabric, and Pumpkin backends can bridge directly to Velocity without Gate.
 - Bundled Web UI assets under `velocity/src/main/resources/stonyperms-web/` are synced from `stonyperms-gate/web/` using `./scripts/sync-web-assets.sh` and verified by `SHA256SUMS` in both `ci.yml` and `release.yml`, as well as by `VelocityPluginTest` against `StonyPermsHttpServer.requiredWebAssetPaths()`.
 
-### Fabric Adapter (`fabric`)
+### Fabric / Quilt Adapter (`fabric`)
 
-- Registers `fabric-permissions-api` listeners: `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`.
+- Registers `fabric-permissions-api` listeners (`PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, `OfflineOptionRequestEvent`) plus MC `26.4` `fabric-permission-api-v1` `PermissionPredicates.custom`.
+- Runs natively on **Quilt Loader** via `fabric.mod.json` alongside standard **Fabric API** (`loader=Quilt` reported at runtime; zero `net.fabricmc.*.impl` imports).
 - `applyToOps` (`true` default): when `false`, `FabricRuntime.isOpBypassed` returns `true` for server ops so `fabric-permissions-api` defers (`TriState.DEFAULT`) rather than applying StonyPerms grants/denials. Independently, `/stonyperms` retains console and `playerList.isOp(...)` break-glass authorization.
 - Hooks SSE events (`user_updated` / `user_deleted` -> targeted player refresh if online; `group_updated` / `group_deleted` / `reload` / `expiry_cleanup` -> `refreshAll`), `JOIN`, and periodic polling (`refreshSeconds`).
 - Exposes `StonyPermsFabricMod.api()` and fires `StonyPermsEvents.USER_UPDATED` (on the server thread when available) and `StonyPermsEvents.CHANGE_RECEIVED`.
+
+### NeoForge Adapter (`neoforge`)
+
+- Implements NeoForge's `IPermissionHandler` (`stonyperms:handler`, activated via `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`), supporting online/offline checks, `&#RRGGBB` hex + legacy chat/scoreboard display formatting, live Brigadier command-tree resync, and `StonyPermsNeoForgeMod.api()`.
 
 ## Refresh, Invalidation & Failure Modes
 

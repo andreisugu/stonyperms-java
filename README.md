@@ -159,10 +159,10 @@ Gate + stonyperms-gate (single source of truth)
 
 ### Releases & Downloads
 Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-java-paper-<version>.jar`, `stonyperms-java-fabric-<version>.jar`, `stonyperms-java-neoforge-<version>.jar`) and `SHA256SUMS` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases):
-- **Velocity:** Drop `stonyperms-java-velocity-0.5.0.jar` into `plugins/` on Velocity `4.4.x`.
-- **Paper / Folia:** Drop `stonyperms-java-paper-0.5.0.jar` into `plugins/` on Paper or Folia (`folia-supported: true`, region-safe `EntityScheduler` / `GlobalRegionScheduler` / `AsyncScheduler`).
-- **Fabric / Quilt:** Drop `stonyperms-java-fabric-0.5.0.jar` into `mods/` alongside Fabric Loader (or Quilt Loader) + Fabric API + `fabric-permissions-api`.
-- **NeoForge:** Drop `stonyperms-java-neoforge-0.5.0.jar` into `mods/` on NeoForge `26.4.1` and set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.
+- **Velocity:** Drop `stonyperms-java-velocity-<version>.jar` into `plugins/` on Velocity `4.4.x`.
+- **Paper / Folia:** Drop `stonyperms-java-paper-<version>.jar` into `plugins/` on Paper or Folia (`folia-supported: true`, region-safe `EntityScheduler` / `GlobalRegionScheduler` / `AsyncScheduler`).
+- **Fabric / Quilt:** Drop `stonyperms-java-fabric-<version>.jar` into `mods/` alongside Fabric Loader (or Quilt Loader) + Fabric API + `fabric-permissions-api`.
+- **NeoForge:** Drop `stonyperms-java-neoforge-<version>.jar` into `mods/` on NeoForge `26.4.1` and set `permissionHandler = "stonyperms:handler"` in `config/neoforge-synced.toml`.
 
 ### Connecting to Gate (`mode: "bridge"`)
 1. On the Gate host, enable the read API (and optionally the write tier with a **distinct** token file):

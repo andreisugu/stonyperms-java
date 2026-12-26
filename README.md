@@ -18,11 +18,12 @@
 </p>
 
 <p>
+  <a href="#-quick-start">Quick Start</a> •
   <a href="#-stonyperms-family">Family</a> •
   <a href="#-two-operating-modes">Modes</a> •
   <a href="#-highlights">Highlights</a> •
   <a href="#-storage-backends-standalone-mode">Storage Backends</a> •
-  <a href="#-bridge-mode--quick-start">Quick Start</a> •
+  <a href="#-bridge-mode-setup">Bridge Setup</a> •
   <a href="#-chat-tablist--placeholderapi">Chat & Placeholders</a> •
   <a href="#-commands--permissions">Commands</a> •
   <a href="#-failure-behavior--limitations">Limitations</a> •
@@ -32,6 +33,55 @@
 </p>
 
 </div>
+
+---
+
+## 🚀 Quick Start
+
+Download the jar for your server from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (requires **Java 25**), then follow the checklist for your platform.
+
+> **Single server vs. Proxy network:**
+> - **Single server (no proxy):** use **`standalone`** mode — permissions stay on that server (JSON by default, or SQLite/MySQL/PostgreSQL).
+> - **Behind Gate or Velocity:** use **`bridge`** mode — your proxy owns the permissions and syncs them live to every backend.
+> *(Velocity defaults to `standalone`; Paper, Fabric, and NeoForge default to `bridge`.)*
+
+### Velocity `4.4.x` (Proxy Hub)
+1. Drop `stonyperms-java-velocity-<version>.jar` into `plugins/` and start Velocity.
+2. It defaults to `standalone` mode (`plugins/stonyperms/config.toml`), so it works right out of the box.
+3. Run `/sp info` to verify, or `/sp editor` to open the browser editor.
+- **Extra step if connecting backend servers:** Create a token (`openssl rand -hex 32 > plugins/stonyperms/api.token && chmod 600 plugins/stonyperms/api.token`), set `[http_api] enabled = true` in `plugins/stonyperms/config.toml`, and restart.
+
+### Paper & Folia `26.4.1`
+1. Drop `stonyperms-java-paper-<version>.jar` into `plugins/` and start once to create `plugins/StonyPerms/config.yml`.
+   *(The same jar works on both Paper and Folia — Folia support activates automatically, no extra steps needed.)*
+2. **Pick your mode** in `plugins/StonyPerms/config.yml`, then restart:
+   - **Single server:** change `mode: "standalone"`.
+   - **Proxy network:** leave `mode: "bridge"`, set `api.url` and `server-name`, and put your Gate/Velocity read token in `plugins/StonyPerms/token` (or env var `STONYPERMS_TOKEN`).
+3. **Check it works:** run `/stonyperms status` (or `/sp info` in standalone).
+- **Optional extras:** drop in **Vault** or **PlaceholderAPI** if other plugins need them — StonyPerms hooks into both automatically.
+
+### Fabric & Quilt `26.4.1`
+1. **Extra dependencies required:** put **Fabric API** and **[`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api)** into `mods/` alongside `stonyperms-java-fabric-<version>.jar`.
+   - **Using Quilt Loader?** Use the exact same Fabric jar + standard **Fabric API** + `fabric-permissions-api`. Do **not** install discontinued QFAPI/QSL.
+2. Start once to create `config/stonyperms.json`.
+3. **Pick your mode** in `config/stonyperms.json`, then restart:
+   - **Single server:** change `"mode": "standalone"`.
+   - **Proxy network:** leave `"mode": "bridge"`, set `api.url` and `serverName`, and put your Gate/Velocity read token in `config/token` (or env var `STONYPERMS_TOKEN`).
+4. **Check it works:** run `/stonyperms status` (reports `loader=Fabric` or `loader=Quilt`).
+
+### NeoForge `26.4.1`
+1. Drop `stonyperms-java-neoforge-<version>.jar` into `mods/`.
+2. **Required extra step:** open `config/neoforge-synced.toml` and set:
+   ```toml
+   permissionHandler = "stonyperms:handler"
+   ```
+   *(Without this line, NeoForge keeps using its built-in permission handler and mods won't ask StonyPerms.)*
+3. Start once to create `config/stonyperms.json`, then **pick your mode** and restart:
+   - **Single server:** change `"mode": "standalone"`.
+   - **Proxy network:** leave `"mode": "bridge"`, set `api.url` and `serverName`, and put your Gate/Velocity read token in `config/token` (or env var `STONYPERMS_TOKEN`).
+4. **Check it works:** run `/stonyperms status` and confirm there is no `permissionHandler` warning in the startup log.
+
+> Looking for **Minekube Gate** or **PumpkinMC**? See [`stonyperms-gate` Quick Start](https://github.com/andreisugu/stonyperms-gate#-quick-start) or [`stonyperms-pumpkin` Quick Start](https://github.com/andreisugu/stonyperms-pumpkin#-quick-start).
 
 ---
 
@@ -89,7 +139,7 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 
 ## 🗄️ Storage Backends (Standalone Mode)
 
-Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled** relational SQL databases using the exact same schema v1 (`spec/SPEC.md` §10) as [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate):
+Standalone mode supports flat-file **`json`** (default) plus **HikariCP-pooled** relational SQL databases using the exact same schema v1 (`spec/SPEC.md` §9) as [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate):
 
 | Storage Type | Driver Bundled | Key Behavior |
 | :--- | :--- | :--- |
@@ -147,7 +197,7 @@ standalone:
 
 ---
 
-## 🌉 Bridge Mode & Quick Start
+## 🌉 Bridge Mode Setup
 
 ```text
 Gate + stonyperms-gate (single source of truth)

@@ -4,20 +4,25 @@
 #
 # Drives a real offscreen Minecraft 26.4.1 client (`horizon-client --offscreen` + `horizon-ctl`)
 # with zero manual interaction against live local servers:
-#   - Velocity 4.4.x (modern forwarding) -> Paper 26.4.1:
+#   - Velocity 4.4.x (modern forwarding) -> Paper 26.4.1 (+ second Paper backend `survival`):
 #       * real proxy->backend modern forwarding
 #       * unprivileged permission denial -> live mid-session rank grant (no relog)
 #       * 24-bit RGB hex + Unicode prefix (`&#FF55AA★ [VIP] `) + special chars (`100% $10`)
 #       * live Brigadier command-tree resync + clickable editor link + tablist screenshot
-#       * live temporary group expiry mid-session (6s TTL) without relogging
+#       * real Chromium StonyPermsWeb live-save E2E -> Velocity SQLite -> SSE -> Paper -> Horizon
+#       * live temporary permission expiry mid-session (5s TTL) without relogging
 #       * live dimension/world context switch (`world_nether`)
+#       * live Velocity `/server survival` switch (`server=survival-horizon` prefix swap)
 #   - Fabric 26.4.1 (Bridge -> Velocity):
 #       * scoreboard team tablist + hex chat + live CLI + visual screenshots
+#   - NeoForge 26.4.1 (Bridge -> Velocity):
+#       * `stonyperms:handler` + hex chat + scoreboard team tablist + visual screenshots
+#   - Folia (auto-activates when Folia matches MC 26.4.1)
 #   - PumpkinMC 0.3.1+26.4.1-26.70 (Bridge -> Velocity, when ../stonyperms-pumpkin is present):
-#       * real MC 26.4.1 player joining Pumpkin, formatted chat (`&` -> `§`), screenshot
+#       * real MC 26.4.1 player joining Pumpkin, formatted chat (`TextComponent`), screenshot
 #
 # Usage:
-#   scripts/horizon-verify.sh [--screenshots DIR] [--keep-workdir] [all|paper|fabric|pumpkin...]
+#   scripts/horizon-verify.sh [--screenshots DIR] [--keep-workdir] [all|paper|switch|web|fabric|neoforge|folia|pumpkin...]
 #
 # Exit status: 0 all selected real-client checks passed; 1 failure; 2 bad usage.
 
@@ -25,22 +30,25 @@ set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SIBLINGS=$(dirname "$REPO_ROOT")
+GATE_REPO="$SIBLINGS/stonyperms-gate"
 PUMPKIN_REPO="$SIBLINGS/stonyperms-pumpkin"
 CACHE_DIR="${STONYPERMS_SMOKE_CACHE:-$HOME/.cache/stonyperms-live-smoke}"
 BOOT_TIMEOUT="${STONYPERMS_SMOKE_TIMEOUT:-180}"
 SCREENSHOT_DIR=""
+BUILD_FIRST=false
 KEEP_WORKDIR=false
 TARGETS=()
 
 usage() {
     cat <<'USAGE'
-usage: scripts/horizon-verify.sh [--screenshots DIR] [--keep-workdir] [all|paper|fabric|pumpkin...]
+usage: scripts/horizon-verify.sh [--build] [--screenshots DIR] [--keep-workdir] [all|paper|switch|web|fabric|neoforge|folia|pumpkin...]
 
 Runs Tier 4 real-client offscreen visual & behavioral verification using Horizon (MC 26.4.1).
 
+  --build            rebuild :velocity, :paper, :fabric, and :neoforge jars before running
   --screenshots DIR  directory to save PNG screenshots (default: /tmp/stonyperms-horizon-screenshots)
   --keep-workdir     keep temporary server/client runtime directory after exit
-  all                paper (via Velocity modern forwarding) + fabric + pumpkin (default)
+  all                paper + switch + web + fabric + neoforge + folia + pumpkin (default)
   -h, --help         show this message
 USAGE
 }
@@ -51,6 +59,10 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
+        --build)
+            BUILD_FIRST=true
+            shift
+            ;;
         --screenshots)
             [[ $# -ge 2 ]] || { echo "horizon-verify: --screenshots requires a path" >&2; exit 2; }
             SCREENSHOT_DIR="$2"
@@ -60,7 +72,7 @@ while [[ $# -gt 0 ]]; do
             KEEP_WORKDIR=true
             shift
             ;;
-        all | paper | fabric | pumpkin)
+        all | paper | switch | web | fabric | neoforge | folia | pumpkin)
             TARGETS+=("$1")
             shift
             ;;
@@ -76,17 +88,32 @@ if [[ ${#TARGETS[@]} -eq 0 ]]; then
 fi
 
 RUN_PAPER=false
+RUN_SWITCH=false
+RUN_WEB=false
 RUN_FABRIC=false
+RUN_NEOFORGE=false
+RUN_FOLIA=false
 RUN_PUMPKIN=false
 for t in "${TARGETS[@]}"; do
     case "$t" in
         all)
             RUN_PAPER=true
+            RUN_SWITCH=true
+            RUN_WEB=true
             RUN_FABRIC=true
+            RUN_NEOFORGE=true
+            RUN_FOLIA=true
             RUN_PUMPKIN=true
             ;;
         paper) RUN_PAPER=true ;;
+        switch)
+            RUN_PAPER=true
+            RUN_SWITCH=true
+            ;;
+        web) RUN_WEB=true ;;
         fabric) RUN_FABRIC=true ;;
+        neoforge) RUN_NEOFORGE=true ;;
+        folia) RUN_FOLIA=true ;;
         pumpkin) RUN_PUMPKIN=true ;;
     esac
 done
@@ -127,6 +154,7 @@ FABRIC_MC_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "minecraftVersi
 FABRIC_LOADER_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "loaderVersion")
 FABRIC_API_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "fabricApiVersion")
 FABRIC_PERMS_VER=$(extract_dep_ver "$REPO_ROOT/fabric/build.gradle.kts" "me\.lucko:fabric-permissions-api")
+NEOFORGE_VER=$(extract_val "$REPO_ROOT/neoforge/build.gradle.kts" "neoForgeVersion")
 CURRENT_VER=$("$REPO_ROOT/scripts/git-version.sh")
 
 find_module_jar() {
@@ -139,12 +167,17 @@ find_module_jar() {
     find "$REPO_ROOT/$mod/build/libs" -maxdepth 1 -type f -name "stonyperms-java-${mod}-*.jar" ! -name "*-sources.jar" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2- || true
 }
 
-for mod in velocity paper fabric; do
-    if [[ -z "$(find_module_jar "$mod")" ]]; then
-        log "Building missing :$mod jar..."
-        (cd "$REPO_ROOT" && ./gradlew ":$mod:assemble" --no-daemon)
-    fi
-done
+if [[ "$BUILD_FIRST" == true ]]; then
+    log "Building HEAD :velocity, :paper, :fabric, and :neoforge jars..."
+    (cd "$REPO_ROOT" && ./gradlew :velocity:assemble :paper:assemble :fabric:assemble :neoforge:assemble --no-daemon)
+else
+    for mod in velocity paper fabric neoforge; do
+        if [[ -z "$(find_module_jar "$mod")" ]]; then
+            log "Building missing :$mod jar..."
+            (cd "$REPO_ROOT" && ./gradlew ":$mod:assemble" --no-daemon)
+        fi
+    done
+fi
 
 free_port() {
     python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
@@ -345,6 +378,7 @@ HUB_WRITE_TOKEN="horizon-write-token-fedcba9876543210fedcba9876543210"
 VEL_BIND_PORT=$(free_port)
 VEL_API_PORT=$(free_port)
 PAPER_PORT=$(free_port)
+SURVIVAL_PORT=$(free_port)
 HUB_URL="http://127.0.0.1:${VEL_API_PORT}"
 
 # -----------------------------------------------------------------------------
@@ -373,6 +407,7 @@ forwarding-secret-file = "forwarding.secret"
 
 [servers]
 paper = "127.0.0.1:${PAPER_PORT}"
+survival = "127.0.0.1:${SURVIVAL_PORT}"
 try = ["paper"]
 
 [forced-hosts]
@@ -420,6 +455,37 @@ api_post "/v1/groups" '{"name":"flash","weight":200,"displayName":"Flash"}'
 api_post "/v1/groups/flash/prefixes" '{"priority":200,"value":"&#22CC88[FLASH] "}'
 api_post "/v1/users" "{\"uuid\":\"${PLAYER_UUID}\",\"username\":\"${PLAYER_NAME}\",\"primaryGroup\":\"default\"}"
 log "Velocity ready (HTTP API ${HUB_URL}, Proxy 127.0.0.1:${VEL_BIND_PORT})"
+
+# -----------------------------------------------------------------------------
+# 1b. Standalone StonyPermsWeb Live-Save E2E (when `web` requested without `paper`)
+# -----------------------------------------------------------------------------
+run_live_web_e2e() {
+    [[ -f "$GATE_REPO/scripts/web-smoke.mjs" ]] || {
+        log "SKIP: ../stonyperms-gate/scripts/web-smoke.mjs not found"
+        return 0
+    }
+    log "=== StonyPermsWeb Live-Save E2E against REAL Velocity Hub (${HUB_URL}) ==="
+    local sess_json sess_tok vip_body
+    sess_json=$(curl -fsS -X POST \
+        -H "Authorization: Bearer ${HUB_WRITE_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -d '{"actor":"horizon-web-e2e","cmdLabel":"sp","filter":"all"}' \
+        "${HUB_URL}/v1/editor/sessions")
+    sess_tok=$(python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])' <<<"$sess_json")
+    [[ -n "$sess_tok" ]] || fail "Velocity did not return editor session token: $sess_json"
+    node "$GATE_REPO/scripts/web-smoke.mjs" \
+        --url "$HUB_URL" \
+        --session "$sess_tok" \
+        --add-perm "smoke.web.live.e2e" \
+        --screenshots "$SCREENSHOT_DIR"
+    vip_body=$(curl -fsS -H "Authorization: Bearer ${HUB_READ_TOKEN}" "${HUB_URL}/v1/groups/vip")
+    grep -Fq '"smoke.web.live.e2e"' <<<"$vip_body" || fail "Browser live-save did not persist smoke.web.live.e2e into Velocity SQLite: $vip_body"
+    log "PASS: Real Chromium click -> Add -> Save persisted smoke.web.live.e2e into Velocity SQLite!"
+}
+
+if [[ "$RUN_WEB" == true && "$RUN_PAPER" == false ]]; then
+    run_live_web_e2e
+fi
 
 # -----------------------------------------------------------------------------
 # 2. Paper 26.4.1 behind Velocity Modern Forwarding + Horizon Offscreen Visual
@@ -510,6 +576,16 @@ EOF
     "$HORIZON_CTL" --socket "$SOCK_PAPER" key tab up >/dev/null
     log "Captured paper-tablist.png"
 
+    # 2d-web. Real Chromium Live-Save E2E -> Velocity SQLite -> SSE -> Paper -> Horizon!
+    if [[ "$RUN_WEB" == true && -f "$GATE_REPO/scripts/web-smoke.mjs" ]]; then
+        run_live_web_e2e
+        sleep 2
+        "$HORIZON_CTL" --socket "$SOCK_PAPER" command "stonyperms:stonyperms check ${PLAYER_NAME} smoke.web.live.e2e" >/dev/null
+        hctl_wait_msg "$SOCK_PAPER" "smoke.web.live.e2e" 15 "paper-web-live-e2e-check"
+        hctl_wait_msg "$SOCK_PAPER" "true" 15 "paper-web-live-e2e-true"
+        log "PASS: Unbroken chain verified: Browser UI -> Velocity SQLite -> SSE -> Paper -> Horizon!"
+    fi
+
     # 2e. Live temporary permission expiry mid-session (5s TTL, PaperReapply exact-second expiry!)
     api_post "/v1/users/${PLAYER_UUID}/permissions" '{"key":"smoke.temp.flash","value":true,"durationSeconds":5}'
     api_post "/v1/users/${PLAYER_UUID}/prefixes" '{"priority":200,"value":"&#22CC88[FLASH] "}'
@@ -539,7 +615,64 @@ EOF
     "$HORIZON_CTL" --socket "$SOCK_PAPER" screenshot "$SCREENSHOT_DIR/paper-nether-context.png" >/dev/null
     log "PASS: Live Nether dimension context switch (saved paper-nether-context.png)"
 
+    # 2g. Live Velocity `/server survival` switch (`server=survival-horizon` context swap!)
+    if [[ "$RUN_SWITCH" == true ]]; then
+        log "=== 2g. Starting second Paper backend (survival:${SURVIVAL_PORT}) for live Velocity /server switch ==="
+        api_post "/v1/groups/vip/prefixes" '{"priority":180,"value":"&#22CCFF[SURVIVAL] ","contexts":{"server":"survival-horizon"}}'
+
+        SURV_DIR="$WORKDIR/paper-survival"
+        mkdir -p "$SURV_DIR/plugins/StonyPerms" "$SURV_DIR/config"
+        cp "$(find_module_jar paper)" "$SURV_DIR/plugins/"
+        write_mc_props "$SURV_DIR" "$SURVIVAL_PORT"
+        cat >"$SURV_DIR/config/paper-global.yml" <<EOF
+_version: 29
+proxies:
+  velocity:
+    enabled: true
+    online-mode: false
+    secret: "${FORWARDING_SECRET}"
+EOF
+        printf '%s\n' "$HUB_READ_TOKEN" >"$SURV_DIR/plugins/StonyPerms/token"
+        printf '%s\n' "$HUB_WRITE_TOKEN" >"$SURV_DIR/plugins/StonyPerms/write.token"
+        chmod 600 "$SURV_DIR/plugins/StonyPerms/token" "$SURV_DIR/plugins/StonyPerms/write.token"
+        cat >"$SURV_DIR/plugins/StonyPerms/config.yml" <<EOF
+config-version: 2
+mode: "bridge"
+server-name: "survival-horizon"
+api:
+  url: "${HUB_URL}"
+  token-file: "token"
+  write-token-file: "write.token"
+write:
+  enabled: true
+sse:
+  enabled: true
+EOF
+        SURV_FIFO="$SURV_DIR/stdin.fifo"
+        mkfifo "$SURV_FIFO"
+        exec 7<>"$SURV_FIFO"
+        (cd "$SURV_DIR" && exec java -Xms256M -Xmx1G -jar "$PAPER_JAR" --nogui <&7 >"$SURV_DIR/server.log" 2>&1) &
+        SURV_PID=$!
+        ACTIVE_PIDS+=("$SURV_PID")
+        wait_for_log "$SURV_DIR/server.log" 'Done \(' "$BOOT_TIMEOUT" "$SURV_PID" "Paper-Survival"
+        sleep 2
+        printf 'stonyperms status\n' >&7
+        wait_for_log "$SURV_DIR/server.log" 'sse: connected' 30 "$SURV_PID" "Paper-Survival SSE"
+
+        "$HORIZON_CTL" --socket "$SOCK_PAPER" command "server survival" >/dev/null
+        wait_for_log "$SURV_DIR/server.log" "${PLAYER_NAME} joined the game" 30 "$SURV_PID" "Horizon transferred to survival"
+        sleep 3
+        "$HORIZON_CTL" --socket "$SOCK_PAPER" chat "Hello after server switch!" >/dev/null
+        hctl_wait_msg "$SOCK_PAPER" "[SURVIVAL] ${PLAYER_NAME}: Hello after server switch!" 15 "paper-server-switch-chat"
+        "$HORIZON_CTL" --socket "$SOCK_PAPER" wait 5 >/dev/null
+        "$HORIZON_CTL" --socket "$SOCK_PAPER" screenshot "$SCREENSHOT_DIR/paper-server-switch.png" >/dev/null
+        log "PASS: Live Velocity /server survival hop switched context prefix to [SURVIVAL] (saved paper-server-switch.png)"
+    fi
+
     hctl_quit "$SOCK_PAPER"
+    if [[ -n "${SURV_PID:-}" ]]; then
+        stop_server "$SURV_PID" "$SURV_FIFO" 7 "stop"
+    fi
     stop_server "$PAPER_PID" "$PAPER_FIFO" 4 "stop"
     log "PASS: Paper + Velocity Modern Forwarding Horizon verification complete!"
 fi
@@ -612,6 +745,160 @@ EOF
 
     hctl_quit "$SOCK_FABRIC"
     stop_server "$FABRIC_PID" "$FABRIC_FIFO" 5 "stop"
+fi
+
+# -----------------------------------------------------------------------------
+# 3b. NeoForge 26.4.1 + Horizon Offscreen Visual (`stonyperms:handler` + Hex)
+# -----------------------------------------------------------------------------
+if [[ "$RUN_NEOFORGE" == true ]]; then
+    log "=== 3b. NeoForge ${NEOFORGE_VER} + Horizon Offscreen Visual ==="
+    api_post "/v1/users/${PLAYER_UUID}/parents" '{"group":"vip","setPrimary":true}' || true
+    api_put "/v1/users/${PLAYER_UUID}/primary-group" '{"group":"vip"}' || true
+
+    NEO_INSTALLER="$CACHE_DIR/neoforge-${NEOFORGE_VER}-installer.jar"
+    NEO_BASE="$CACHE_DIR/neoforge-server-${NEOFORGE_VER}"
+    download_cached "https://maven.neoforged.net/releases/net/neoforged/neoforge/${NEOFORGE_VER}/neoforge-${NEOFORGE_VER}-installer.jar" "$NEO_INSTALLER"
+    if [[ ! -x "$NEO_BASE/run.sh" ]]; then
+        log "Installing NeoForge ${NEOFORGE_VER} headless server into cache..."
+        mkdir -p "$NEO_BASE"
+        (cd "$NEO_BASE" && java -jar "$NEO_INSTALLER" --installServer >"$NEO_BASE/install.log" 2>&1) || {
+            tail -n 60 "$NEO_BASE/install.log" >&2 || true
+            fail "NeoForge --installServer failed"
+        }
+        chmod +x "$NEO_BASE/run.sh"
+    fi
+
+    NEO_DIR="$WORKDIR/neoforge"
+    mkdir -p "$NEO_DIR/mods" "$NEO_DIR/config"
+    ln -s "$NEO_BASE/libraries" "$NEO_DIR/libraries"
+    cp "$NEO_BASE/run.sh" "$NEO_DIR/run.sh"
+    printf '%s\n' "-Xms256M" "-Xmx1G" >"$NEO_DIR/user_jvm_args.txt"
+    cp "$(find_module_jar neoforge)" "$NEO_DIR/mods/"
+    NEO_PORT=$(free_port)
+    write_mc_props "$NEO_DIR" "$NEO_PORT"
+    cat >"$NEO_DIR/config/neoforge-synced.toml" <<'EOF'
+permissionHandler = "stonyperms:handler"
+EOF
+    printf '%s\n' "$HUB_READ_TOKEN" >"$NEO_DIR/config/token"
+    printf '%s\n' "$HUB_WRITE_TOKEN" >"$NEO_DIR/config/write.token"
+    chmod 600 "$NEO_DIR/config/token" "$NEO_DIR/config/write.token"
+    cat >"$NEO_DIR/config/stonyperms.json" <<EOF
+{
+  "configVersion": 2,
+  "mode": "bridge",
+  "serverName": "neoforge-horizon",
+  "api": {
+    "url": "${HUB_URL}",
+    "tokenFile": "token",
+    "writeTokenFile": "write.token"
+  },
+  "write": { "enabled": true },
+  "sse": { "enabled": true }
+}
+EOF
+
+    NEO_FIFO="$NEO_DIR/stdin.fifo"
+    mkfifo "$NEO_FIFO"
+    exec 8<>"$NEO_FIFO"
+    (cd "$NEO_DIR" && exec ./run.sh nogui <&8 >"$NEO_DIR/server.log" 2>&1) &
+    NEO_PID=$!
+    ACTIVE_PIDS+=("$NEO_PID")
+    wait_for_log "$NEO_DIR/server.log" 'Done \(' "$BOOT_TIMEOUT" "$NEO_PID" "NeoForge"
+    wait_for_log "$NEO_DIR/server.log" 'Successfully initialized permission handler stonyperms:handler' 20 "$NEO_PID" "NeoForge handler"
+    sleep 2
+    printf 'stonyperms status\n' >&8
+    wait_for_log "$NEO_DIR/server.log" 'sse=connected.*lastError=none|lastError=none.*sse=connected' 30 "$NEO_PID" "NeoForge SSE"
+
+    SOCK_NEO="$WORKDIR/horizon-neoforge.sock"
+    hctl_launch_to_server "$SOCK_NEO" "127.0.0.1:${NEO_PORT}" "$PLAYER_NAME" "neoforge"
+    "$HORIZON_CTL" --socket "$SOCK_NEO" chat "Hello NeoForge hex!" >/dev/null
+    hctl_wait_msg "$SOCK_NEO" "★ [VIP] ${PLAYER_NAME}: Hello NeoForge hex!" 15 "neoforge-hex-chat"
+    "$HORIZON_CTL" --socket "$SOCK_NEO" command "stonyperms status" >/dev/null
+    hctl_wait_msg "$SOCK_NEO" "sse=connected" 15 "neoforge-cmd"
+    "$HORIZON_CTL" --socket "$SOCK_NEO" wait 5 >/dev/null
+    "$HORIZON_CTL" --socket "$SOCK_NEO" screenshot "$SCREENSHOT_DIR/neoforge-chat-hex.png" >/dev/null
+    "$HORIZON_CTL" --socket "$SOCK_NEO" key tab down >/dev/null
+    "$HORIZON_CTL" --socket "$SOCK_NEO" wait 6 >/dev/null
+    "$HORIZON_CTL" --socket "$SOCK_NEO" screenshot "$SCREENSHOT_DIR/neoforge-tablist.png" >/dev/null
+    "$HORIZON_CTL" --socket "$SOCK_NEO" key tab up >/dev/null
+    log "PASS: NeoForge hex chat + scoreboard team tablist (saved neoforge-chat-hex.png, neoforge-tablist.png)"
+
+    hctl_quit "$SOCK_NEO"
+    stop_server "$NEO_PID" "$NEO_FIFO" 8 "stop"
+fi
+
+# -----------------------------------------------------------------------------
+# 3c. Folia + Horizon Offscreen Visual (auto-activates when Folia == PAPER_MC_VER)
+# -----------------------------------------------------------------------------
+if [[ "$RUN_FOLIA" == true ]]; then
+    FOLIA_PROJ_JSON=$(curl -fsSL -H 'User-Agent: stonyperms-horizon-verify/1.0' \
+        'https://fill.papermc.io/v3/projects/folia')
+    FOLIA_MC_VER=$(python3 - "$PAPER_MC_VER" "$FOLIA_PROJ_JSON" <<'PY'
+import json, re, sys
+target = tuple(int(x) for x in re.findall(r"\d+", sys.argv[1]))
+if len(target) == 2:
+    target = (*target, 0)
+data = json.loads(sys.argv[2])
+vers = [v for grp in data.get("versions", {}).values() for v in grp if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", v)]
+def k(v):
+    p = tuple(int(x) for x in v.split("."))
+    return (*p, 0) if len(p) == 2 else p
+eligible = sorted([v for v in vers if k(v) <= target], key=k, reverse=True)
+print(eligible[0] if eligible else "")
+PY
+    )
+    if [[ "$FOLIA_MC_VER" != "$PAPER_MC_VER" ]]; then
+        log "SKIP: Folia latest is ${FOLIA_MC_VER:-none} (Horizon client is MC ${PAPER_MC_VER}; auto-activates once Folia ships ${PAPER_MC_VER})"
+    else
+        log "=== 3c. Folia ${FOLIA_MC_VER} + Horizon Offscreen Visual ==="
+        api_post "/v1/users/${PLAYER_UUID}/parents" '{"group":"vip","setPrimary":true}' || true
+        api_put "/v1/users/${PLAYER_UUID}/primary-group" '{"group":"vip"}' || true
+        FOLIA_JAR="$CACHE_DIR/folia-${FOLIA_MC_VER}.jar"
+        fetch_fill_jar folia "$FOLIA_MC_VER" "$FOLIA_JAR"
+
+        FOLIA_DIR="$WORKDIR/folia"
+        mkdir -p "$FOLIA_DIR/plugins/StonyPerms"
+        cp "$(find_module_jar paper)" "$FOLIA_DIR/plugins/"
+        FOLIA_PORT=$(free_port)
+        write_mc_props "$FOLIA_DIR" "$FOLIA_PORT"
+        printf '%s\n' "$HUB_READ_TOKEN" >"$FOLIA_DIR/plugins/StonyPerms/token"
+        printf '%s\n' "$HUB_WRITE_TOKEN" >"$FOLIA_DIR/plugins/StonyPerms/write.token"
+        chmod 600 "$FOLIA_DIR/plugins/StonyPerms/token" "$FOLIA_DIR/plugins/StonyPerms/write.token"
+        cat >"$FOLIA_DIR/plugins/StonyPerms/config.yml" <<EOF
+config-version: 2
+mode: "bridge"
+server-name: "folia-horizon"
+api:
+  url: "${HUB_URL}"
+  token-file: "token"
+  write-token-file: "write.token"
+write:
+  enabled: true
+sse:
+  enabled: true
+EOF
+        FOLIA_FIFO="$FOLIA_DIR/stdin.fifo"
+        mkfifo "$FOLIA_FIFO"
+        exec 9<>"$FOLIA_FIFO"
+        (cd "$FOLIA_DIR" && exec java -Xms256M -Xmx1G -jar "$FOLIA_JAR" --nogui <&9 >"$FOLIA_DIR/server.log" 2>&1) &
+        FOLIA_PID=$!
+        ACTIVE_PIDS+=("$FOLIA_PID")
+        wait_for_log "$FOLIA_DIR/server.log" 'Done \(' "$BOOT_TIMEOUT" "$FOLIA_PID" "Folia"
+        sleep 2
+        printf 'stonyperms status\n' >&9
+        wait_for_log "$FOLIA_DIR/server.log" 'sse: connected' 30 "$FOLIA_PID" "Folia SSE"
+
+        SOCK_FOLIA="$WORKDIR/horizon-folia.sock"
+        hctl_launch_to_server "$SOCK_FOLIA" "127.0.0.1:${FOLIA_PORT}" "$PLAYER_NAME" "folia"
+        "$HORIZON_CTL" --socket "$SOCK_FOLIA" chat "Hello Folia hex!" >/dev/null
+        hctl_wait_msg "$SOCK_FOLIA" "★ [VIP] ${PLAYER_NAME}: Hello Folia hex!" 15 "folia-hex-chat"
+        "$HORIZON_CTL" --socket "$SOCK_FOLIA" wait 5 >/dev/null
+        "$HORIZON_CTL" --socket "$SOCK_FOLIA" screenshot "$SCREENSHOT_DIR/folia-chat-hex.png" >/dev/null
+        log "PASS: Folia hex chat verified (saved folia-chat-hex.png)"
+
+        hctl_quit "$SOCK_FOLIA"
+        stop_server "$FOLIA_PID" "$FOLIA_FIFO" 9 "stop"
+    fi
 fi
 
 # -----------------------------------------------------------------------------

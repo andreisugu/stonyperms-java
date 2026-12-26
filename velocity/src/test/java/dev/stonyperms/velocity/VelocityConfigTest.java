@@ -39,6 +39,7 @@ class VelocityConfigTest {
         assertEquals("json", cfg.standalone().storageType());
         assertEquals("default", cfg.standalone().defaultGroup());
         assertEquals("stored", cfg.standalone().primaryGroupCalculation());
+        assertTrue(cfg.standaloneWriteEnabled());
     }
 
     @Test
@@ -68,6 +69,7 @@ class VelocityConfigTest {
                 storage_dir = "custom-data"
                 default_group = "Member"
                 primary_group_calculation = "all-parents-by-weight"
+                write_enabled = false
                 audit_log = false
                 web_base_url = "https://perms.example.com/"
                 expiry_cleanup_seconds = 120
@@ -128,6 +130,7 @@ class VelocityConfigTest {
         assertEquals(dataDir.resolve("custom-data"), cfg.standalone().storageDir());
         assertEquals("member", cfg.standalone().defaultGroup());
         assertEquals("all-parents-by-weight", cfg.standalone().primaryGroupCalculation());
+        assertFalse(cfg.standaloneWriteEnabled());
         assertFalse(cfg.standalone().auditLogEnabled());
         assertEquals("https://perms.example.com", cfg.standalone().webBaseUrl());
         assertEquals(120L, cfg.standalone().expiryCleanupSeconds());

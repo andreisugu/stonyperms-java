@@ -38,6 +38,8 @@ storage_dir = "data"
 default_group = "default"
 # Primary group calculation: "stored", "parents-by-weight", or "all-parents-by-weight".
 primary_group_calculation = "stored"
+# Set write_enabled = false to make standalone mode read-only.
+write_enabled = true
 audit_log = true
 # Fallback web UI origin when [http_api].enabled = false.
 web_base_url = "https://stonyperms.192015145.xyz"

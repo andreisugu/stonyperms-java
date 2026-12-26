@@ -46,6 +46,7 @@ public final class VelocityConfig {
     private final boolean debug;
 
     private final StandaloneConfig standalone;
+    private final boolean standaloneWriteEnabled;
     private final boolean httpApiEnabled;
     private final HttpServerConfig httpServerConfig;
 
@@ -71,6 +72,7 @@ public final class VelocityConfig {
             String defaultActor,
             boolean debug,
             StandaloneConfig standalone,
+            boolean standaloneWriteEnabled,
             boolean httpApiEnabled,
             HttpServerConfig httpServerConfig,
             URI bridgeUrl,
@@ -93,6 +95,7 @@ public final class VelocityConfig {
         this.defaultActor = defaultActor;
         this.debug = debug;
         this.standalone = standalone;
+        this.standaloneWriteEnabled = standaloneWriteEnabled;
         this.httpApiEnabled = httpApiEnabled;
         this.httpServerConfig = httpServerConfig;
         this.bridgeUrl = bridgeUrl;
@@ -207,6 +210,8 @@ public final class VelocityConfig {
                     str(stack, "suffix_end_spacer", ""),
                     bool(stack, "deduplicate", true));
 
+            boolean standaloneWriteEnabled = bool(st, "write_enabled", true);
+
             StandaloneConfig standaloneConfig;
             try {
                 standaloneConfig = new StandaloneConfig(
@@ -242,6 +247,7 @@ public final class VelocityConfig {
                     defaultActor,
                     debug,
                     standaloneConfig,
+                    standaloneWriteEnabled,
                     httpEnabled,
                     httpCfg,
                     null,
@@ -314,6 +320,7 @@ public final class VelocityConfig {
                 defaultActor,
                 debug,
                 null,
+                false,
                 false,
                 null,
                 bridgeUri,
@@ -509,6 +516,10 @@ public final class VelocityConfig {
 
     public StandaloneConfig standalone() {
         return standalone;
+    }
+
+    public boolean standaloneWriteEnabled() {
+        return standaloneWriteEnabled;
     }
 
     public boolean httpApiEnabled() {

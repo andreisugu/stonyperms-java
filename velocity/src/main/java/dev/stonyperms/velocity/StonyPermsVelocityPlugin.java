@@ -329,7 +329,7 @@ public final class StonyPermsVelocityPlugin {
         this.httpServer = newHttp;
         this.lastError = "";
 
-        boolean writeEnabled = newConfig.isStandalone() || newConfig.bridgeWriteEnabled();
+        boolean writeEnabled = newConfig.isStandalone() ? newConfig.standaloneWriteEnabled() : newConfig.bridgeWriteEnabled();
         DefaultStonyPermsAPI newApi = new DefaultStonyPermsAPI(
                 newService,
                 newBackend,

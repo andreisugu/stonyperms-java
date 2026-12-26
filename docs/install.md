@@ -171,7 +171,7 @@ Requirements on the NeoForge server:
 
 Drop `stonyperms-java-velocity-<version>.jar` into Velocity's `plugins/` folder (Velocity `4.4.x`, Java 25+) and start once to generate `plugins/stonyperms/config.toml`.
 
-- Defaults to `mode = "standalone"` with local JSON/SQLite/MySQL/MariaDB/PostgreSQL storage, live `server=<backend>` contexts, and `/stonyperms` + `/sp`.
+- Defaults to `mode = "standalone"` with local JSON/SQLite/MySQL/MariaDB/PostgreSQL storage, live `server=<backend>` contexts, and `/stonyperms` + `/sp`. Set `[standalone] write_enabled = false` for a read-only standalone hub.
 - Enable `[http_api]` (`enabled = true`, configure `token` / `token_file`, optionally `write_enabled = true` + distinct `write_token`) to expose the full Gate-compatible HTTP/SSE API (`GET /v1/events`, `/v1/*`) and embedded StonyPermsWeb UI with live-save — Paper / Folia, Fabric / Quilt, and Pumpkin backends point directly at Velocity's `http_api.listen` URL without needing Gate.
 - Set `mode = "bridge"` and configure `[bridge]` if you instead want Velocity to connect as a client to an upstream Gate or Velocity hub.
 

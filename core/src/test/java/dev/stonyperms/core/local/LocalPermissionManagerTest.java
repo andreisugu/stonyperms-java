@@ -147,7 +147,10 @@ class LocalPermissionManagerTest {
     @Test
     void backendPermissionServiceVerboseCaptureAndCommandsRoundTrip(@TempDir Path tempDir) throws Exception {
         List<ChangeEvent> events = new CopyOnWriteArrayList<>();
-        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(StandaloneConfig.defaults(tempDir), events::add)) {
+        StandaloneConfig offlineCfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 60L, "");
+        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(offlineCfg, events::add)) {
             java.util.concurrent.Executor exec = Runnable::run;
             SnapshotCache cache = new SnapshotCache(60_000L);
             PermissionService service = new PermissionService(backend, cache, new PermissionResolver(), true, true);

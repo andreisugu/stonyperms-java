@@ -642,8 +642,11 @@ class CommandHandlerTest {
     @Test
     void standaloneReadOnlyAllowsLogTreeVerboseWhileBlockingMutations() throws Exception {
         Path tempDir = Files.createTempDirectory("sp-cmd-ro");
-        try (var local = dev.stonyperms.core.local.LocalStonyPermsBackend.create(
-                dev.stonyperms.core.local.StandaloneConfig.defaults(tempDir), null)) {
+        var offlineCfg = new dev.stonyperms.core.local.StandaloneConfig(
+                "json", tempDir, dev.stonyperms.core.local.DatabaseConfig.defaults(), "default", "stored",
+                dev.stonyperms.core.local.StandaloneConfig.StackConfig.defaults(), true,
+                dev.stonyperms.core.local.StandaloneConfig.DEFAULT_WEB_URL, 60L, "");
+        try (var local = dev.stonyperms.core.local.LocalStonyPermsBackend.create(offlineCfg, null)) {
             executor = Executors.newSingleThreadExecutor();
             DefaultStonyPermsAPI roApi = new DefaultStonyPermsAPI(
                     new PermissionService(local, new SnapshotCache(60_000), new PermissionResolver(), true, true),

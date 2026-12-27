@@ -650,20 +650,20 @@ EOF
     [[ -n "$(curl -fsS "${HUB_URL}/app.js")" ]] || fail "Velocity /app.js empty"
     [[ -n "$(curl -fsS "${HUB_URL}/wiki-data.js")" ]] || fail "Velocity /wiki-data.js empty"
 
-    log "Velocity: exercising /sp CLI (groups, wildcards, negation, contexts, prefix, meta, tracks)..."
-    printf 'sp status\n' >&3
+    log "Velocity: exercising /spv CLI (groups, wildcards, negation, contexts, prefix, meta, tracks)..."
+    printf 'spv status\n' >&3
     wait_for_log "$VEL_DIR/server.log" 'storage=sqlite:' 20 "$VEL_PID" "Velocity"
 
     {
-        printf 'sp group vip create 50\n'
-        printf 'sp group vip permission set smoke.vip.* true\n'
-        printf 'sp group vip permission set smoke.vip.denied false\n'
-        printf 'sp group vip permission set smoke.paper.only true server=paper-smoke\n'
-        printf 'sp group vip permission set stonyperms.admin true\n'
-        printf 'sp group vip permission set stonyperms.write true\n'
-        printf 'sp group vip prefix set 50 &6[VIP]_\n'
-        printf 'sp group vip meta set rank gold\n'
-        printf 'sp track donors create default vip\n'
+        printf 'spv group vip create 50\n'
+        printf 'spv group vip permission set smoke.vip.* true\n'
+        printf 'spv group vip permission set smoke.vip.denied false\n'
+        printf 'spv group vip permission set smoke.paper.only true server=paper-smoke\n'
+        printf 'spv group vip permission set stonyperms.admin true\n'
+        printf 'spv group vip permission set stonyperms.write true\n'
+        printf 'spv group vip prefix set 50 &6[VIP]_\n'
+        printf 'spv group vip meta set rank gold\n'
+        printf 'spv track donors create default vip\n'
     } >&3
     wait_for_api_contains "${HUB_URL}/v1/tracks" "$HUB_READ_TOKEN" '"donors"' 15 "Velocity /v1/tracks"
 
@@ -700,7 +700,7 @@ EOF
         "${HUB_URL}/v1/users"
 
     log "Velocity: promoting SmokePlayer on track 'donors' and verifying evaluation + ETag 304..."
-    printf 'sp user SmokePlayer promote donors\n' >&3
+    printf 'spv user SmokePlayer promote donors\n' >&3
     wait_for_api_contains "${HUB_URL}/v1/users/${SMOKE_USER_UUID}" "$HUB_READ_TOKEN" '"vip"' 15 "Velocity promote"
 
     check_true=$(curl -fsS -X POST -H "Authorization: Bearer ${HUB_READ_TOKEN}" -H "Content-Type: application/json" \

@@ -17,7 +17,7 @@ Run Velocity as your network's standalone single source of truth — Paper / Fol
 
 ## Migrating from LuckPerms
 
-Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains full LuckPerms CLI command parity.
+Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/spv import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/spv` (`/stonypermsvelocity`) maintains full LuckPerms CLI command parity while leaving `/sp` and `/stonyperms` free for backend game servers.
 
 > **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Velocity 4.4.x+** as a proxy hub (its Minecraft range follows Velocity) and **Minecraft 26.4.1+ / Java 25+** on Java servers. Legacy Minecraft `1.8`–`1.21` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
@@ -27,11 +27,11 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 
 - **Native Velocity Permissions (`PermissionsSetupEvent`):** On-demand `PermissionProvider` with exact nodes, wildcards (`*`, `prefix.*`), explicit denials, shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), RE2 regular expressions (`r=...`), and live `server=<backend>` contexts.
 - **Full Gate-Compatible HTTP + Live SSE Hub (`[http_api]`):** Opt-in embedded HTTP/HTTPS server exposing `/v1/*` snapshots, `GET /v1/events` SSE live invalidation, dual-tier read/write bearer tokens with rotation, per-IP rate limits, `ETag` caching, and idempotent audited writes.
-- **Bundled StonyPermsWeb UI with Live Save & Zero-Knowledge E2E Paste:** Serves the full Web Permissions Editor (`/sp editor`), Verbose Viewer (`/sp verbose paste`), and Permission Tree (`/sp tree`) directly from Velocity with one-click **Live Save** — or **SP1E zero-knowledge AES-256-GCM encrypted links** (short `p1_` apply codes, key kept in the browser `#fragment`, self-hostable or opt-out) with automatic offline `sp1_`/`sp2_` fallback when the HTTP server is disabled. Try the [live demo](https://stonyperms.192015145.xyz/).
+- **Bundled StonyPermsWeb UI with Live Save & Zero-Knowledge E2E Paste:** Serves the full Web Permissions Editor (`/spv editor`), Verbose Viewer (`/spv verbose paste`), and Permission Tree (`/spv tree`) directly from Velocity with one-click **Live Save** — or **SP1E zero-knowledge AES-256-GCM encrypted links** (short `p1_` apply codes, key kept in the browser `#fragment`, self-hostable or opt-out) with automatic offline `sp1_`/`sp2_` fallback when the HTTP server is disabled. Try the [live demo](https://stonyperms.192015145.xyz/).
 - **Multi-Backend Storage (JSON + HikariCP `7.1.0` SQL):**
   - **JSON** *(default)* — crash-safe atomic flat files interchangeable with StonyPerms Gate and Pumpkin.
   - **SQLite** (`3.54.1.0`), **MariaDB / MySQL** (`4.0.0`), and **PostgreSQL** (`42.7.14`) implementing canonical schema v1.
-- **Complete Admin CLI:** Registers `/sp` and `/stonyperms` with full `user`, `group`, `track`, `check`, `search`, `bulkupdate`, `export`/`import`, `networksync`, `verbose`, `editor`, `tree`, and `log` trees.
+- **Complete Admin CLI:** Registers `/spv` and `/stonypermsvelocity` (leaving `/sp` and `/stonyperms` free for backend game servers) with full `user`, `group`, `track`, `check`, `search`, `bulkupdate`, `export`/`import`, `networksync`, `verbose`, `editor`, `tree`, and `log` trees.
 
 ---
 
@@ -63,16 +63,16 @@ Create a read token (`openssl rand -hex 32 > plugins/stonyperms/api.token`) and 
 
 ## Common Commands
 
-Aliases on Velocity: `/spv`, `/stonypermsvelocity`, `/sp`, `/perm`, `/perms` (`/stonyperms` is left free to pass through to backend game servers).
+Aliases on Velocity: `/spv`, `/stonypermsvelocity` (`/sp` and `/stonyperms` are intentionally left free so they always pass through to backend game servers — matching LuckPerms' proxy alias separation).
 
 | Command | Action |
 | :--- | :--- |
-| `/sp editor` | Open the embedded StonyPermsWeb editor with Live Save |
-| `/sp user <player> parent add <group>` | Add a player to a group |
-| `/sp user <player> parent addtemp <group> 7d` | Grant a temporary rank |
-| `/sp group <group> permission set <node> true server=survival` | Set a backend-scoped permission |
-| `/sp group <group> meta setprefix 50 "&c[Admin] "` | Set a weighted prefix |
-| `/sp networksync` | Reload storage and broadcast SSE updates to all connected backends |
+| `/spv editor` | Open the embedded StonyPermsWeb editor with Live Save |
+| `/spv user <player> parent add <group>` | Add a player to a group |
+| `/spv user <player> parent addtemp <group> 7d` | Grant a temporary rank |
+| `/spv group <group> permission set <node> true server=survival` | Set a backend-scoped permission |
+| `/spv group <group> meta setprefix 50 "&c[Admin] "` | Set a weighted prefix |
+| `/spv networksync` | Reload storage and broadcast SSE updates to all connected backends |
 
 ---
 

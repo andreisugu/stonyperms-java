@@ -56,7 +56,7 @@ In a proxy network, StonyPerms on Gate or Velocity retains exclusive ownership o
   2. Inherited groups in snapshot array order (descending weight).
   3. Within each source, exact keys beat wildcards, and the longest matching wildcard wins.
 - `PermissionService` & `DefaultStonyPermsAPI`: Fail-closed / stale-grace policy, synchronous cache accessors (`getCachedSnapshot`, `checkCached`, `getPrimaryGroup`, `getGroups`, `inGroup`, `getPrefix`, `getSuffix`, `getMeta`, `getAllMeta`), async authoritative reads (`fetchSnapshot`, `fetchSnapshotsBatch`, `listUsers`, `resolveUser`, `fetchUserRecord`, `fetchAllGroups`, `fetchGroup`, `fetchGroupMembers`, `fetchTracks`, `fetchTrack`, `checkAuthoritative`, `fetchHealth`), reactive listeners (`onUserUpdated`, `onChangeEvent`), and write methods that fail closed before HTTP when `!isWriteEnabled()`.
-- `CommandHandler`: Shared `/stonyperms` (and standalone `/sp`) command parser and tab completer across Velocity, Paper/Folia, Fabric/Quilt, and NeoForge, including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on the hub.
+- `CommandHandler`: Shared CLI parser and tab completer across Velocity (`/spv` & `/stonypermsvelocity`), Paper/Folia, Fabric/Quilt, and NeoForge (`/stonyperms` & `/sp`), including duration parsing (`DurationParser`: `s`/`m`/`h`/`d`/`w`/`mo`/`y`/`permanent`, capped at 10 years), trailing `key=value` contexts (`ContextParser`), quoted argument normalization, and `withOnlineAutoEnsure` for online targets not yet persisted on the hub.
 
 ### Paper Adapter (`paper`)
 

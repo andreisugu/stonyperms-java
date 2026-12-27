@@ -379,12 +379,10 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
     private static void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            // Game servers register both /stonyperms and /sp in standalone and bridge modes;
+            // Gate uses /spg and Velocity uses /spv so proxy commands never shadow backends.
             dispatcher.register(buildCommandTree("stonyperms"));
-            // /sp stays standalone-only: Gate owns /sp on the proxy, and claiming it in bridge
-            // mode is what makes the two fight over the same command name.
-            if (FabricConfig.peekIsStandalone(FabricLoader.getInstance().getConfigDir())) {
-                dispatcher.register(buildCommandTree("sp"));
-            }
+            dispatcher.register(buildCommandTree("sp"));
         });
     }
 

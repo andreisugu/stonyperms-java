@@ -109,7 +109,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
     private DefaultStonyPermsAPI api;
     private StonyPermsEventStream eventStream;
     private CommandHandler commandHandler;
-    private Command standaloneCommand;
     private PaperPermissionUniverse universe;
     private Runnable placeholderCleanup = () -> {};
     private Runnable vaultCleanup = () -> {};
@@ -174,7 +173,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         activeApi = null;
         stopScheduler();
         stopEventStream();
-        unregisterStandaloneCommand();
         runCleanups();
         getServer().getServicesManager().unregisterAll(this);
         for (ScheduledTask task : reapplyTasks.values()) {
@@ -313,7 +311,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
         stopScheduler();
         stopEventStream();
-        unregisterStandaloneCommand();
         runCleanups();
         getServer().getServicesManager().unregisterAll(this);
         for (ScheduledTask task : reapplyTasks.values()) {
@@ -368,7 +365,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         if (newConfig.isStandalone()) {
-            registerStandaloneCommand();
             for (Player player : Bukkit.getOnlinePlayers()) {
                 runForPlayer(player, () -> {
                     if (isEnabled() && player.isOnline()) {
@@ -395,45 +391,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
         startScheduler();
         return true;
-    }
-
-    private void registerStandaloneCommand() {
-        unregisterStandaloneCommand();
-        // Standalone-only short code. plugin.yml owns /stonyperms in both modes, so this command
-        // deliberately carries no alias: aliasing it would shadow the plugin command and drop it
-        // from the command map on the next reload back to bridge mode.
-        Command cmd = new Command(
-                "sp",
-                "StonyPerms standalone permission administration",
-                "/sp <help|info|status|sync|networksync|reload|reloadconfig|check|search|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|user|group|track|log|editor|applyedits|tree|verbose|bulkupdate|export|import>",
-                List.of()) {
-            @Override
-            public boolean execute(CommandSender sender, String commandLabel, String[] args) {
-                return StonyPermsPlugin.this.onCommand(sender, this, commandLabel, args);
-            }
-
-            @Override
-            public List<String> tabComplete(CommandSender sender, String alias, String[] args) {
-                return StonyPermsPlugin.this.onTabComplete(sender, this, alias, args);
-            }
-        };
-        if (Bukkit.getCommandMap().register("stonyperms", cmd)) {
-            standaloneCommand = cmd;
-        }
-    }
-
-    private void unregisterStandaloneCommand() {
-        Command cmd = standaloneCommand;
-        standaloneCommand = null;
-        if (cmd == null) {
-            return;
-        }
-        try {
-            var commandMap = Bukkit.getCommandMap();
-            cmd.unregister(commandMap);
-            commandMap.getKnownCommands().entrySet().removeIf(entry -> entry.getValue() == cmd);
-        } catch (RuntimeException ignored) {
-        }
     }
 
     private void runCleanups() {

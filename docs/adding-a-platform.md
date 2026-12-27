@@ -155,9 +155,11 @@ are `core`'s. The nodes are `stonyperms.admin` for anything that reads or reload
 
 Two things are worth copying from the examples rather than inventing:
 
-- **An alias is a compatibility claim.** Fabric registers `/sp` only in standalone mode,
-  because Gate owns `/sp` on the proxy and two plugins answering one name is a fight the player
-  loses. If your platform can sit behind a proxy, decide the same way.
+- **An alias is a compatibility claim.** Game-server adapters (Paper, Fabric, NeoForge,
+  Pumpkin) register `/stonyperms` and `/sp` in both standalone and bridge modes, while proxies
+  register only proxy-specific commands (`/spg` / `/stonypermsgate` on Gate, `/spv` /
+  `/stonypermsvelocity` on Velocity), matching LuckPerms so proxy and backend commands never
+  collide. If your platform is a proxy, never claim `/sp` or `/stonyperms`.
 - **A platform's permission check is not the only gate.** `core` re-checks
   `hasWritePermission` on the mutating routes and refuses them outright when `write.enabled` is
   false, so a platform that is too generous in its own tree still cannot mutate through the

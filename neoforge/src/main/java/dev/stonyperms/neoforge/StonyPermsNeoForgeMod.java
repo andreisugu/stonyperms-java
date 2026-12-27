@@ -366,11 +366,10 @@ public final class StonyPermsNeoForgeMod {
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
+        // Game servers register both /stonyperms and /sp in standalone and bridge modes;
+        // Gate uses /spg and Velocity uses /spv so proxy commands never shadow backends.
         event.getDispatcher().register(buildCommandTree("stonyperms"));
-        // /sp stays standalone-only: Gate and Velocity own /sp on the proxy.
-        if (NeoForgeConfig.peekIsStandalone(FMLPaths.CONFIGDIR.get())) {
-            event.getDispatcher().register(buildCommandTree("sp"));
-        }
+        event.getDispatcher().register(buildCommandTree("sp"));
     }
 
     private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ADMIN =

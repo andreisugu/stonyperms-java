@@ -56,7 +56,7 @@ Download the jar for your server from [GitHub Releases](https://github.com/andre
 
 ### Velocity `4.4.x` (Proxy Hub)
 1. Drop `stonyperms-java-velocity-<version>.jar` into `plugins/` and start Velocity.
-2. Works right out of the box (`plugins/stonyperms/config.toml`). Run `/sp info` to verify, or `/sp editor` to open the browser editor.
+2. Works right out of the box (`plugins/stonyperms/config.toml`). Run `/spv info` to verify, or `/spv editor` to open the browser editor *(Velocity registers `/spv` and `/stonypermsvelocity` so `/sp` and `/stonyperms` always pass through to backend game servers)*.
 - **Extra step if connecting backend servers:** Create a token (`openssl rand -hex 32 > plugins/stonyperms/api.token && chmod 600 plugins/stonyperms/api.token`), set `[http_api] enabled = true` in `plugins/stonyperms/config.toml`, and restart.
 
 ### Paper & Folia `26.4.1`
@@ -94,7 +94,7 @@ Moving a single Paper/Fabric/NeoForge server or a full Velocity network from Luc
 /sp import luckperms lp-migration.json.gz --replace
 ```
 
-Your staff's command muscle memory carries over directly: `/sp` (and `/stonyperms`) implements full LuckPerms-style CLI parity across Velocity, Paper/Folia, Fabric/Quilt, and NeoForge (`creategroup`, `listgroups`, `createtrack`, `user`/`group`/`track`/`log`, `settemp`, `addtemp`, `promote`/`demote`, `clone`, `clear`, `bulkupdate`, `verbose`, `tree`).
+Your staff's command muscle memory carries over directly: `/sp` and `/stonyperms` on game servers (and `/spv` / `/stonypermsvelocity` on Velocity, `/spg` / `/stonypermsgate` on Gate) implement full LuckPerms-style CLI and alias parity (`creategroup`, `listgroups`, `createtrack`, `user`/`group`/`track`/`log`, `settemp`, `addtemp`, `promote`/`demote`, `clone`, `clear`, `bulkupdate`, `verbose`, `tree`).
 
 > **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Minecraft 26.4.1+ / Java 25+** on Paper/Folia, Fabric/Quilt, and NeoForge, with **Velocity 4.4+** as a proxy hub (its Minecraft range follows Velocity). Legacy Minecraft `1.8`–`1.21` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right choice for that line.
 
@@ -125,14 +125,14 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 | **Source of truth** | Local backend (`json`, `sqlite`, `mariadb`/`mysql`, or `postgresql`) | Gate or Velocity proxy hub (`stonyperms-gate` / `:velocity`) |
 | **Network dependency** | Zero Gate / HTTP requirement | Scoped Bearer HTTP + live `GET /v1/events` SSE |
 | **Evaluation parity** | Identical Java `LocalPermissionEngine` verified against `spec/` (`SHA256SUMS` in CI) | Proxy evaluates; bridge caches & materializes snapshots |
-| **Commands exposed** | `/stonyperms` and `/sp` | `/stonyperms` *(never claims `/sp` so Gate keeps `/sp`)* |
+| **Commands exposed** | `/stonyperms` and `/sp` (game servers); `/spv` and `/stonypermsvelocity` (Velocity) | `/stonyperms` and `/sp` *(Gate uses `/spg`, Velocity uses `/spv` — zero proxy collision)* |
 | **Write control** | Enabled by default unless `write.enabled: false` | Opt-in (`write.enabled: true` + distinct write token) |
 
 ---
 
 ## ✨ Highlights
 
-- **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/stonyperms` and `/sp`, runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper/Folia, Fabric/Quilt, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
+- **Velocity (`velocity`):** Full Gate-equivalent proxy hub for Velocity `4.4.x`. Installs an on-demand `PermissionProvider` (`PermissionsSetupEvent`) with full wildcard support and live `server=<backend>` contexts, registers `/spv` and `/stonypermsvelocity` (leaving `/sp` and `/stonyperms` free for backend game servers), runs standalone with JSON/SQLite/MySQL/MariaDB/PostgreSQL, and optionally hosts the full Gate-compatible HTTP/SSE API (`/v1/*`, `/v1/events`) + embedded [StonyPermsWeb](https://stonyperms.192015145.xyz/) UI with live-save so Paper/Folia, Fabric/Quilt, and Pumpkin backends can bridge directly to Velocity without Gate (or bridge Velocity to an upstream Gate/Velocity hub).
 - **Paper / Folia (`paper`):** Materializes resolved nodes into per-player Bukkit `PermissionAttachment`s, registers optional `Vault` (`Permission` / `Chat`) and `PlaceholderAPI` (`%stonyperms_*%`) providers via `softdepend: [Vault, PlaceholderAPI]` (zero shading), formats chat/tablist display names with network nickname support, exposes `StonyPermsAPI` on Bukkit `ServicesManager`, and fires `StonyPermsUserUpdateEvent`. Ships with `folia-supported: true`: on Folia, region-sensitive work runs through `EntityScheduler`, `GlobalRegionScheduler`, and `AsyncScheduler` instead of the legacy global tick loop. Shadowed Paper releases exclude `org/slf4j/**` and merge `META-INF/services/java.sql.Driver` for all SQL backends.
 - **Fabric / Quilt (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`. The same standard Fabric mod jar runs natively on **Quilt Loader** with standard **Fabric API** + `fabric-permissions-api` — no separate Quilt artifact or discontinued QFAPI required.
 - **NeoForge (`neoforge`):** Registers a native NeoForge `IPermissionHandler` (`stonyperms:handler`) via `PermissionGatherEvent.Handler` supporting `BOOLEAN`, `STRING`, `INTEGER`, and `COMPONENT` `PermissionNode`s + dynamic contexts, resends Brigadier command trees on snapshot arrival, formats chat/tablist prefixes, bundles runtime libraries cleanly via `jarJar`, and exposes `StonyPermsNeoForgeMod.api()` + `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
@@ -265,10 +265,10 @@ Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-jav
 | Module | Artifact | Purpose |
 | :--- | :--- | :--- |
 | `core` | library / nested Fabric-Quilt jar | Engine, JSON + SQL storage, HTTP client, SSE subscriber, cache, `StonyPermsAPI`, CLI engine |
-| `paper` | `stonyperms-java-paper-*.jar` | Paper / Folia plugin (`folia-supported: true`), region-safe schedulers, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` (+ standalone `/sp`) |
-| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric / Quilt mod (`fabric-permissions-api`; loads natively on Quilt Loader with Fabric API), chat/display formatting, Fabric events, `/stonyperms` (+ standalone `/sp`) |
-| `neoforge` | `stonyperms-java-neoforge-*.jar` | NeoForge mod (`IPermissionHandler` `stonyperms:handler`), chat/display formatting, `NeoForgeEvents`, `/stonyperms` (+ standalone `/sp`) |
-| `velocity` | `stonyperms-java-velocity-*.jar` | Velocity 4.4 proxy hub & bridge, Gate-compatible HTTP/SSE server, embedded StonyPermsWeb UI, `/stonyperms` & `/sp` |
+| `paper` | `stonyperms-java-paper-*.jar` | Paper / Folia plugin (`folia-supported: true`), region-safe schedulers, attachment materializer, Vault, PlaceholderAPI, chat/tablist, `/stonyperms` & `/sp` |
+| `fabric` | `stonyperms-java-fabric-*.jar` | Fabric / Quilt mod (`fabric-permissions-api`; loads natively on Quilt Loader with Fabric API), chat/display formatting, Fabric events, `/stonyperms` & `/sp` |
+| `neoforge` | `stonyperms-java-neoforge-*.jar` | NeoForge mod (`IPermissionHandler` `stonyperms:handler`), chat/display formatting, `NeoForgeEvents`, `/stonyperms` & `/sp` |
+| `velocity` | `stonyperms-java-velocity-*.jar` | Velocity 4.4 proxy hub & bridge, Gate-compatible HTTP/SSE server, embedded StonyPermsWeb UI, `/spv` & `/stonypermsvelocity` |
 
 ---
 
@@ -299,7 +299,7 @@ Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-jav
 - **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code|file <name>>` (accepts `sp_`, `sp1_`, `sp2_`, and `p1_` apply codes), `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`. In standalone mode, `.spedit` files are read from `imports/<name>.spedit` under the standalone storage directory.
 - **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/stonyperms` and `/sp` without requiring proxy-style bridge nodes.
 
-> Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper / Folia collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat (scheduled on the player's region thread on Folia).
+> Running `/sp editor` (or `/stonyperms editor`) on Paper / Folia collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat (scheduled on the player's region thread on Folia).
 
 ---
 

@@ -2364,7 +2364,7 @@ public final class CommandHandler {
             return false;
         }
         if (!api.isWriteEnabled()) {
-            platform.sendMessage(sender, "StonyPerms writes are disabled on this server (write.enabled=false).");
+            platform.sendMessage(sender, writeDisabledMessage());
             return false;
         }
         return true;
@@ -2376,10 +2376,18 @@ public final class CommandHandler {
             return false;
         }
         if (!api.isStandalone() && !api.isWriteEnabled()) {
-            platform.sendMessage(sender, "StonyPerms writes are disabled on this server (write.enabled=false).");
+            platform.sendMessage(sender, writeDisabledMessage());
             return false;
         }
         return true;
+    }
+
+    private String writeDisabledMessage() {
+        if (!api.isStandalone()) {
+            return "StonyPerms writes are disabled on this server (write.enabled=false). "
+                    + "Run /spg (Gate) or /spv (Velocity) on your proxy, or enable write_enabled.";
+        }
+        return "StonyPerms writes are disabled on this server (write.enabled=false).";
     }
 
     private void handleEditor(Object sender, String label, String targetType, String target, String filter) {

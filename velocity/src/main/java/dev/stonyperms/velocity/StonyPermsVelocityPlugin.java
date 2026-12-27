@@ -75,11 +75,12 @@ import java.util.function.Predicate;
 public final class StonyPermsVelocityPlugin {
 
     /**
-     * Primary command and aliases registered on Velocity. {@code /stonyperms} is intentionally
-     * not claimed on the proxy so it always passes through to backend game servers.
+     * Primary command and alias registered on Velocity. Velocity intentionally claims only
+     * {@code /spv} and {@code /stonypermsvelocity} (matching LuckPerms' proxy alias separation)
+     * so {@code /sp} and {@code /stonyperms} always pass through to backend game servers.
      */
     static final String VELOCITY_PRIMARY_COMMAND = "spv";
-    static final String[] VELOCITY_COMMAND_ALIASES = {"stonypermsvelocity", "sp", "perm", "perms"};
+    static final String[] VELOCITY_COMMAND_ALIASES = {"stonypermsvelocity"};
 
     private static final List<String> CONFLICTING_PLUGIN_IDS = List.of(
             "luckperms", "bungeeperms", "ultrapermissions", "powerfulperms");

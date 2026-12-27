@@ -149,13 +149,13 @@ class JavaUpstreamWatchTests(unittest.TestCase):
         jar = make_quilt_jar("0.20.1")
         self.assertEqual(MOD.parse_quilt_provides_fabricloader(jar), "0.20.1")
 
-        # Today: 0.31.0-beta.9 ignored, 0.30.2 == verified, 26.4.1 not in stable games -> 0 findings
+        # Today: 0.31.0-beta.9 ignored, 0.30.2 == verified, 26.4.1 in meta but provides 0.19.5 < 0.20.0 -> 0 findings
         fs_today, _ = MOD.evaluate_quilt(
             "26.4.1",
             "0.20.1",
             "0.30.2",
             [{"version": "0.31.0-beta.9"}, {"version": "0.30.2"}],
-            [{"version": "26.4-pre-1", "stable": False}, {"version": "26.3", "stable": True}],
+            [{"version": "26.4.1", "stable": True}, {"version": "26.3", "stable": True}],
             lambda _: "0.19.5",
         )
         self.assertEqual(fs_today, [])

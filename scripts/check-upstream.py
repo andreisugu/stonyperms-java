@@ -575,15 +575,16 @@ def evaluate_quilt(
         )
         findings.append(Finding(dedup_key, title, body, ("upstream-release", "upstream:quilt")))
 
-    if mc_supported_in_meta:
+    if mc_supported_in_meta and fl_compat:
         dedup_key = f"quilt-game:{pinned_mc}"
         title = f"Upstream Quilt Meta now lists Minecraft {pinned_mc} as stable"
         body = (
-            f"**Quilt Meta** (`meta.quiltmc.org/v3/versions/game`) now lists Minecraft **`{pinned_mc}`** as a stable game version.\n\n"
-            f"- **Latest stable Quilt Loader:** `{latest_loader or 'unknown'}` (provides `fabricloader {provides_fl or 'unknown'}`)\n\n"
+            f"**Quilt Meta** (`meta.quiltmc.org/v3/versions/game`) now lists Minecraft **`{pinned_mc}`** as a stable game version "
+            f"and Quilt Loader `{latest_loader or 'unknown'}` provides `fabricloader {provides_fl or 'unknown'}` "
+            f"(satisfying `>={fl_minor_floor[0]}.{fl_minor_floor[1]}.0`).\n\n"
             f"### Update checklist\n"
-            f"1. Run a live Quilt Loader `{latest_loader or 'latest'}` + standard `fabric-api` smoke test on Minecraft `{pinned_mc}`.\n"
-            f"2. Update `docs/limitations.md` and storefronts if Quilt `{pinned_mc}` support is verified.\n\n"
+            f"1. Run `./scripts/live-smoke.sh --build --chaos velocity quilt` on Minecraft `{pinned_mc}`.\n"
+            f"2. Update `docs/limitations.md`, `scripts/generate-storefronts.sh`, and `web/` once Quilt `{pinned_mc}` support is verified.\n\n"
             f"{marker_comment(dedup_key)}\n"
         )
         findings.append(Finding(dedup_key, title, body, ("upstream-release", "upstream:quilt")))

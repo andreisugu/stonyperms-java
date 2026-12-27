@@ -514,8 +514,7 @@ public final class StonyPermsNeoForgeMod {
             return 0;
         }
         String[] args = combineRootAndTail(root, rawTail, false);
-        CommandHandler handler = new CommandHandler(
-                current.api(), new NeoForgeCommandPlatform(context.getSource().getServer(), current));
+        CommandHandler handler = current.commandHandler(context.getSource().getServer());
         handler.execute(context.getSource(), cmdLabel, args);
         return 1;
     }
@@ -528,8 +527,7 @@ public final class StonyPermsNeoForgeMod {
             }
             String remaining = builder.getRemaining();
             String[] args = combineRootAndTail(root, remaining, true);
-            CommandHandler handler = new CommandHandler(
-                    current.api(), new NeoForgeCommandPlatform(server, current));
+            CommandHandler handler = current.commandHandler(server);
             List<String> suggestions = handler.tabComplete(context.getSource(), args);
 
             int lastSpace = remaining.lastIndexOf(' ');
@@ -590,6 +588,31 @@ public final class StonyPermsNeoForgeMod {
         }
     }
 
+    static boolean hasAdminPermission(ServerPlayer player) {
+        return hasAdminPermission(currentServer(), player);
+    }
+
+    static boolean hasAdminPermission(MinecraftServer srv, ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        NeoForgeRuntime current = runtime;
+        if (current != null) {
+            if (isGranted(current.resolve(player, "stonyperms.admin"))
+                    || isGranted(current.resolve(player, "stonyperms.*"))) {
+                return true;
+            }
+        }
+        try {
+            return Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_ADMIN));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     static boolean hasWritePermission(PermissionSetSupplier target) {
         if (target == null) {
             return false;
@@ -599,6 +622,33 @@ public final class StonyPermsNeoForgeMod {
             return true;
         }
         MinecraftServer srv = target instanceof CommandSourceStack stack ? stack.getServer() : currentServer();
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        NeoForgeRuntime current = runtime;
+        if (current != null) {
+            if (isGranted(current.resolve(player, "stonyperms.write"))
+                    || isGranted(current.resolve(player, "stonyperms.admin"))
+                    || isGranted(current.resolve(player, "stonyperms.*"))) {
+                return true;
+            }
+        }
+        try {
+            return Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_WRITE))
+                    || Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_ADMIN));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    static boolean hasWritePermission(ServerPlayer player) {
+        return hasWritePermission(currentServer(), player);
+    }
+
+    static boolean hasWritePermission(MinecraftServer srv, ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
         if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             return true;
         }
@@ -681,7 +731,7 @@ public final class StonyPermsNeoForgeMod {
         return current;
     }
 
-    private record NeoForgeCommandPlatform(MinecraftServer server, NeoForgeRuntime runtime)
+    static record NeoForgeCommandPlatform(MinecraftServer server, NeoForgeRuntime runtime)
             implements CommandPlatform {
 
         @Override
@@ -690,6 +740,9 @@ public final class StonyPermsNeoForgeMod {
                 return StonyPermsNeoForgeMod.hasAdminPermission(supplier);
             }
             if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return StonyPermsNeoForgeMod.hasAdminPermission(server, player);
+                }
                 return ctx.entity() == null;
             }
             return false;
@@ -701,6 +754,9 @@ public final class StonyPermsNeoForgeMod {
                 return StonyPermsNeoForgeMod.hasWritePermission(supplier);
             }
             if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return StonyPermsNeoForgeMod.hasWritePermission(server, player);
+                }
                 return ctx.entity() == null;
             }
             return false;

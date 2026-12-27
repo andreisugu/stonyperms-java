@@ -134,7 +134,7 @@ public record PaperConfig(
     static PaperConfig from(
             FileConfiguration config, Path dataFolder, String envToken, String envWriteToken)
             throws PaperConfigException {
-        String rawMode = safeTrim(config.getString("mode", "bridge")).toLowerCase(Locale.ROOT);
+        String rawMode = safeTrim(config.getString("mode", "standalone")).toLowerCase(Locale.ROOT);
         Mode mode;
         if (rawMode.isEmpty() || rawMode.equals("bridge")) {
             mode = Mode.BRIDGE;
@@ -197,7 +197,7 @@ public record PaperConfig(
             String primaryCalc = safeTrim(config.getString("standalone.primary-group-calculation", "stored"));
             boolean auditLog = config.getBoolean("standalone.audit-log", true);
             String webBaseUrl = safeTrim(config.getString("standalone.web-base-url", StandaloneConfig.DEFAULT_WEB_URL));
-            long expiryCleanupSeconds = Math.max(5L, config.getLong("standalone.expiry-cleanup-seconds", 60L));
+            long expiryCleanupSeconds = Math.max(0L, config.getLong("standalone.expiry-cleanup-seconds", 60L));
             StandaloneConfig.StackConfig stack = new StandaloneConfig.StackConfig(
                     firstBool(config, false, "standalone.stack.prefix-enabled", "standalone.stack.prefix.enabled"),
                     firstString(config, "", "standalone.stack.prefix-start-spacer", "standalone.stack.prefix.start-spacer"),
@@ -375,16 +375,19 @@ public record PaperConfig(
         if (envToken != null && !envToken.isBlank()) {
             return HttpServerConfig.parseFirstTokenLine(envToken);
         }
-        if (inline != null && !inline.isBlank()) {
-            return inline.trim();
-        }
         if (tokenFile != null && !tokenFile.isBlank()) {
             Path path = resolvePath(dataFolder, tokenFile.trim(), "token-file");
+            if (!Files.isRegularFile(path)) {
+                throw new PaperConfigException("token file not found or unreadable: " + path);
+            }
             try {
                 return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new PaperConfigException("cannot read token file: " + path, error);
             }
+        }
+        if (inline != null && !inline.isBlank()) {
+            return inline.trim();
         }
         return "";
     }

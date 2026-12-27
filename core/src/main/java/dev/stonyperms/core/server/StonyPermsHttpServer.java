@@ -140,38 +140,53 @@ public final class StonyPermsHttpServer implements AutoCloseable {
         if (closed.get() || !running.compareAndSet(false, true)) {
             return;
         }
-        HttpServerConfig.HostPort hp = config.listenHostPort();
-        InetSocketAddress addr = hp.host().isEmpty()
-                ? new InetSocketAddress(hp.port())
-                : new InetSocketAddress(hp.host(), hp.port());
+        HttpServer server = null;
+        ExecutorService exec = null;
+        try {
+            HttpServerConfig.HostPort hp = config.listenHostPort();
+            InetSocketAddress addr = hp.host().isEmpty()
+                    ? new InetSocketAddress(hp.port())
+                    : new InetSocketAddress(hp.host(), hp.port());
 
-        HttpServer server;
-        if (config.tlsEnabled()) {
-            SSLContext ssl = PemTlsLoader.load(config.tlsCertFile(), config.tlsKeyFile());
-            HttpsServer https = HttpsServer.create(addr, 128);
-            https.setHttpsConfigurator(new HttpsConfigurator(ssl) {
-                @Override
-                public void configure(HttpsParameters params) {
-                    SSLParameters sslParams = getSSLContext().getDefaultSSLParameters();
-                    sslParams.setProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
-                    params.setSSLParameters(sslParams);
+            if (config.tlsEnabled()) {
+                SSLContext ssl = PemTlsLoader.load(config.tlsCertFile(), config.tlsKeyFile());
+                HttpsServer https = HttpsServer.create(addr, 128);
+                https.setHttpsConfigurator(new HttpsConfigurator(ssl) {
+                    @Override
+                    public void configure(HttpsParameters params) {
+                        SSLParameters sslParams = getSSLContext().getDefaultSSLParameters();
+                        sslParams.setProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
+                        params.setSSLParameters(sslParams);
+                    }
+                });
+                server = https;
+            } else {
+                server = HttpServer.create(addr, 128);
+            }
+
+            exec = Executors.newVirtualThreadPerTaskExecutor();
+            server.setExecutor(exec);
+            server.createContext("/", this::handleExchange);
+            server.start();
+
+            this.httpServer = server;
+            this.executor = exec;
+            this.boundPort = server.getAddress().getPort();
+            this.manager.addEventListener(managerEventListener);
+            this.manager.setWebRuntimeConfig(publicBaseUrl(), true, config.pluginVersion());
+        } catch (IOException | RuntimeException error) {
+            if (server != null) {
+                try {
+                    server.stop(0);
+                } catch (RuntimeException ignored) {
                 }
-            });
-            server = https;
-        } else {
-            server = HttpServer.create(addr, 128);
+            }
+            if (exec != null) {
+                exec.shutdownNow();
+            }
+            running.set(false);
+            throw error;
         }
-
-        ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
-        server.setExecutor(exec);
-        server.createContext("/", this::handleExchange);
-        server.start();
-
-        this.httpServer = server;
-        this.executor = exec;
-        this.boundPort = server.getAddress().getPort();
-        this.manager.addEventListener(managerEventListener);
-        this.manager.setWebRuntimeConfig(publicBaseUrl(), true, config.pluginVersion());
     }
 
     @Override
@@ -908,18 +923,22 @@ public final class StonyPermsHttpServer implements AutoCloseable {
             ids.add(parseNonNilUuid(el.getAsString()));
         }
 
-        Map<String, Snapshot> players = new LinkedHashMap<>(ids.size());
-        long rev = manager.revision();
-        for (UUID id : ids) {
-            Snapshot s = withConfiguredTtl(manager.effectiveSnapshot(id, contexts));
-            rev = s.revision();
-            players.put(id.toString(), s);
+        record BatchResult(long revision, Map<String, Snapshot> players) {
         }
+        BatchResult batch = manager.underReadLock(() -> {
+            long rev = manager.revision();
+            Map<String, Snapshot> players = new LinkedHashMap<>(ids.size());
+            for (UUID id : ids) {
+                players.put(id.toString(), withConfiguredTtl(manager.effectiveSnapshot(id, contexts)));
+            }
+            return new BatchResult(rev, players);
+        });
+        long rev = batch.revision();
         exchange.getResponseHeaders().set("X-StonyPerms-Revision", Long.toString(rev));
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("schemaVersion", SCHEMA_VERSION);
         resp.put("revision", rev);
-        resp.put("players", players);
+        resp.put("players", batch.players());
         sendJson(exchange, 200, resp);
     }
 
@@ -968,15 +987,20 @@ public final class StonyPermsHttpServer implements AutoCloseable {
         if (username.isEmpty()) {
             throw new ApiException(400, "invalid_username", "username cannot be empty");
         }
-        UserRecord user = manager.resolveUserByName(username)
-                .orElseThrow(() -> new ApiException(404, "user_not_found", "user does not exist"));
         Map<String, String> q = parseQueryParams(exchange);
         if ("true".equalsIgnoreCase(q.getOrDefault("effective", "").trim())) {
             q.remove("effective");
+            UserRecord user = manager.resolveUserByName(username)
+                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user does not exist"));
             writePlayerSnapshot(exchange, user.uuid(), parseContextsFromQuery(q));
             return;
         }
-        sendJson(exchange, 200, userRecordMap(manager.revision(), user));
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            UserRecord user = manager.resolveUserByName(username)
+                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user does not exist"));
+            return userRecordMap(manager.revision(), user);
+        });
+        sendJson(exchange, 200, resp);
     }
 
     private void handleUser(HttpExchange exchange, String rawId) throws IOException {
@@ -984,47 +1008,64 @@ public final class StonyPermsHttpServer implements AutoCloseable {
         if (id.isEmpty()) {
             throw new ApiException(400, "invalid_user", "user identifier cannot be empty");
         }
-        sendJson(exchange, 200, userRecordMap(manager.revision(), manager.fetchUser(id)));
+        Map<String, Object> resp = manager.underReadLock(() ->
+                userRecordMap(manager.revision(), manager.fetchUser(id)));
+        sendJson(exchange, 200, resp);
     }
 
     private void handleGroups(HttpExchange exchange) throws IOException {
-        List<JsonLocalStorage.StoredGroup> groups = manager.fetchGroups().stream()
-                .map(JsonLocalStorage::toStoredGroup)
-                .toList();
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("revision", manager.revision());
-        resp.put("groups", groups);
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            List<JsonLocalStorage.StoredGroup> groups = manager.fetchGroups().stream()
+                    .map(JsonLocalStorage::toStoredGroup)
+                    .toList();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("revision", manager.revision());
+            out.put("groups", groups);
+            return out;
+        });
         sendJson(exchange, 200, resp);
     }
 
     private void handleGroup(HttpExchange exchange, String rawName) throws IOException {
-        GroupRecord g = manager.fetchGroup(rawName);
-        sendJson(exchange, 200, groupRecordMap(manager.revision(), g));
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            GroupRecord g = manager.fetchGroup(rawName);
+            return groupRecordMap(manager.revision(), g);
+        });
+        sendJson(exchange, 200, resp);
     }
 
     private void handleGroupMembers(HttpExchange exchange, String rawName) throws IOException {
         String name = rawName == null ? "" : rawName.trim().toLowerCase(Locale.ROOT);
-        List<GroupMember> members = manager.fetchGroupMembers(name);
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("revision", manager.revision());
-        resp.put("group", name);
-        resp.put("members", members);
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            List<GroupMember> members = manager.fetchGroupMembers(name);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("revision", manager.revision());
+            out.put("group", name);
+            out.put("members", members);
+            return out;
+        });
         sendJson(exchange, 200, resp);
     }
 
     private void handleTracks(HttpExchange exchange) throws IOException {
-        List<JsonLocalStorage.StoredTrack> tracks = manager.fetchTracks().stream()
-                .map(JsonLocalStorage::toStoredTrack)
-                .toList();
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("revision", manager.revision());
-        resp.put("tracks", tracks);
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            List<JsonLocalStorage.StoredTrack> tracks = manager.fetchTracks().stream()
+                    .map(JsonLocalStorage::toStoredTrack)
+                    .toList();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("revision", manager.revision());
+            out.put("tracks", tracks);
+            return out;
+        });
         sendJson(exchange, 200, resp);
     }
 
     private void handleTrack(HttpExchange exchange, String rawName) throws IOException {
-        TrackRecord tr = manager.fetchTrack(rawName);
-        sendJson(exchange, 200, trackRecordMap(manager.revision(), tr));
+        Map<String, Object> resp = manager.underReadLock(() -> {
+            TrackRecord tr = manager.fetchTrack(rawName);
+            return trackRecordMap(manager.revision(), tr);
+        });
+        sendJson(exchange, 200, resp);
     }
 
     private void handleSearch(HttpExchange exchange) throws IOException {

@@ -67,6 +67,9 @@ tasks.shadowJar {
     }
     mergeServiceFiles()
     exclude("org/slf4j/**")
+    exclude("fabric.mod.json")
+    relocate("com.google.re2j", "dev.stonyperms.shaded.re2j")
+    relocate("com.zaxxer.hikari", "dev.stonyperms.shaded.hikari")
 }
 
 tasks.build {

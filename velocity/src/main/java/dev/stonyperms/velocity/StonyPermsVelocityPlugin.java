@@ -33,6 +33,7 @@ import dev.stonyperms.core.server.WebAssetProvider;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -213,6 +214,11 @@ public final class StonyPermsVelocityPlugin {
             }
             svc.refresh(id, contexts);
             lastError = "";
+            SnapshotCache.Lookup lookup = svc.lookup(id, contexts);
+            DefaultStonyPermsAPI currentApi = this.api;
+            if (lookup.present() && currentApi != null) {
+                currentApi.notifyUserUpdated(id, lookup.snapshot());
+            }
         } catch (Exception error) {
             recordFailure(error);
         }
@@ -305,22 +311,46 @@ public final class StonyPermsVelocityPlugin {
                     capture.recordResolvedCheck(uuid, perm, dec.value().name().toLowerCase(Locale.ROOT), dec.source()));
         }
 
-        // Stop old runtime components before binding new HTTP port
-        stopRefreshTask();
-        stopHttpServer();
-        stopEventStream();
-        closeBackend();
+        // Start the replacement backend/HTTP hub before tearing down the live runtime so
+        // a bind or TLS failure never leaves the proxy pointing at a closed backend.
+        StonyPermsHttpServer oldHttp = this.httpServer;
+        VelocityConfig oldConfig = this.config;
+        LocalStonyPermsBackend oldLocal = this.localBackend;
 
         if (newHttp != null) {
             try {
                 newHttp.start();
             } catch (IOException error) {
-                logger.error("Failed to start StonyPerms HTTP/SSE/Web server on {}: {}",
-                        newConfig.httpServerConfig().listen(), error.getMessage(), error);
-                newBackend.close();
-                return false;
+                boolean samePortConflict = isBindConflict(error)
+                        && oldHttp != null && oldConfig != null && oldConfig.httpApiEnabled()
+                        && sameListenConfig(oldConfig.httpServerConfig(), newConfig.httpServerConfig());
+                if (samePortConflict) {
+                    stopHttpServer();
+                    try {
+                        newHttp.start();
+                    } catch (IOException retryError) {
+                        logger.error("Failed to start StonyPerms HTTP/SSE/Web server on {}: {}",
+                                newConfig.httpServerConfig().listen(), retryError.getMessage(), retryError);
+                        restoreOldHttpServer(oldConfig, oldLocal);
+                        newHttp.close();
+                        newBackend.close();
+                        return false;
+                    }
+                } else {
+                    logger.error("Failed to start StonyPerms HTTP/SSE/Web server on {}: {}",
+                            newConfig.httpServerConfig().listen(), error.getMessage(), error);
+                    newHttp.close();
+                    newBackend.close();
+                    return false;
+                }
             }
         }
+
+        // Cut over: stop old runtime components after the replacement is live.
+        stopRefreshTask();
+        stopHttpServer();
+        stopEventStream();
+        closeBackend();
 
         this.config = newConfig;
         this.backend = newBackend;
@@ -446,6 +476,11 @@ public final class StonyPermsVelocityPlugin {
             try {
                 svc.refresh(id, contexts);
                 lastError = "";
+                SnapshotCache.Lookup lookup = svc.lookup(id, contexts);
+                DefaultStonyPermsAPI currentApi = this.api;
+                if (lookup.present() && currentApi != null) {
+                    currentApi.notifyUserUpdated(id, lookup.snapshot());
+                }
             } catch (Exception error) {
                 recordFailure(error);
             }
@@ -457,12 +492,36 @@ public final class StonyPermsVelocityPlugin {
         if (event == null || svc == null) {
             return;
         }
+        DefaultStonyPermsAPI currentApi = this.api;
+        if (currentApi != null) {
+            currentApi.notifyChangeEvent(event);
+        }
         if ("user_updated".equals(event.type()) || "user_deleted".equals(event.type())) {
             if (!event.uuid().isEmpty()) {
                 try {
                     UUID id = UUID.fromString(event.uuid());
                     svc.cache().invalidate(id);
-                    refreshPlayerByUuid(id);
+                    boolean online = proxy != null && proxy.getPlayer(id).isPresent();
+                    if (online) {
+                        refreshPlayerByUuid(id);
+                    } else if (localBackend != null && io != null) {
+                        io.submit(() -> {
+                            try {
+                                PermissionService current = this.service;
+                                if (current == null) {
+                                    return;
+                                }
+                                current.refresh(id, Map.of());
+                                SnapshotCache.Lookup lookup = current.lookup(id, Map.of());
+                                DefaultStonyPermsAPI listenerApi = this.api;
+                                if (lookup.present() && listenerApi != null) {
+                                    listenerApi.notifyUserUpdated(id, lookup.snapshot());
+                                }
+                            } catch (Exception error) {
+                                recordFailure(error);
+                            }
+                        });
+                    }
                     return;
                 } catch (IllegalArgumentException ignored) {
                 }
@@ -537,6 +596,49 @@ public final class StonyPermsVelocityPlugin {
         VelocityConfig cfg = this.config;
         if ((cfg != null && cfg.debug()) || (now - prev >= 30_000L && lastFailureLogAt.compareAndSet(prev, now))) {
             logger.warn("StonyPerms Velocity sync error: {}", lastError);
+        }
+    }
+
+    private static boolean sameListenConfig(
+            dev.stonyperms.core.server.HttpServerConfig a,
+            dev.stonyperms.core.server.HttpServerConfig b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.listen().equalsIgnoreCase(b.listen())
+                && a.tlsEnabled() == b.tlsEnabled();
+    }
+
+    private static boolean isBindConflict(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof BindException) {
+                return true;
+            }
+            String message = current.getMessage();
+            if (message != null && message.toLowerCase(Locale.ROOT).contains("address already in use")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private void restoreOldHttpServer(VelocityConfig oldConfig, LocalStonyPermsBackend oldLocal) {
+        if (oldConfig == null || oldLocal == null || !oldConfig.httpApiEnabled()
+                || oldConfig.httpServerConfig() == null) {
+            return;
+        }
+        try {
+            WebAssetProvider assets = WebAssetProvider.fromClassLoader(
+                    StonyPermsVelocityPlugin.class.getClassLoader(), "stonyperms-web");
+            StonyPermsHttpServer restored = new StonyPermsHttpServer(
+                    oldLocal.manager(), oldConfig.httpServerConfig(), assets);
+            restored.start();
+            this.httpServer = restored;
+            logger.warn("Restored previous StonyPerms HTTP hub on {}", restored.publicBaseUrl());
+        } catch (Exception restoreError) {
+            logger.error("Failed to restore previous StonyPerms HTTP hub: {}", restoreError.getMessage(), restoreError);
         }
     }
 

@@ -266,6 +266,57 @@ public final class LocalPermissionEngine {
                 return new EngineCheckResult(val, src, grpBest.node);
             }
         }
+        return syntheticGroupCheck(user, groups, resolved, normPerm, contexts, nowEpochSeconds);
+    }
+
+    /**
+     * LuckPerms-standard synthetic group nodes evaluated only when no explicit node matched.
+     * Supports {@code group.<name>}, {@code stonyperms.group.<name>}, and
+     * {@code stonyperms.primarygroup.<name>}.
+     */
+    private EngineCheckResult syntheticGroupCheck(
+            UserRecord user,
+            Map<String, GroupRecord> groups,
+            List<GroupRecord> resolvedGroups,
+            String normPerm,
+            Map<String, String> contexts,
+            long nowEpochSeconds) {
+        String target;
+        boolean primaryOnly;
+        if (normPerm.startsWith("stonyperms.primarygroup.")) {
+            target = normPerm.substring("stonyperms.primarygroup.".length()).trim();
+            primaryOnly = true;
+        } else if (normPerm.startsWith("bettertab.role.")) {
+            target = normPerm.substring("bettertab.role.".length()).trim();
+            primaryOnly = true;
+        } else if (normPerm.startsWith("stonyperms.group.")) {
+            target = normPerm.substring("stonyperms.group.".length()).trim();
+            primaryOnly = false;
+        } else if (normPerm.startsWith("group.")) {
+            target = normPerm.substring("group.".length()).trim();
+            primaryOnly = false;
+        } else {
+            return new EngineCheckResult(Tri.UNDEFINED, "default (undefined)", null);
+        }
+        if (target.isEmpty()) {
+            return new EngineCheckResult(Tri.UNDEFINED, "default (undefined)", null);
+        }
+        String primary = resolvePrimaryGroupAt(
+                user, groups, contexts, user.primaryGroup(), nowEpochSeconds);
+        if (primary != null && primary.equalsIgnoreCase(target)) {
+            return new EngineCheckResult(
+                    Tri.TRUE,
+                    (primaryOnly ? "synthetic:primarygroup:" : "synthetic:group:") + target,
+                    null);
+        }
+        if (primaryOnly) {
+            return new EngineCheckResult(Tri.UNDEFINED, "default (undefined)", null);
+        }
+        for (GroupRecord g : resolvedGroups) {
+            if (g.name().equalsIgnoreCase(target)) {
+                return new EngineCheckResult(Tri.TRUE, "synthetic:group:" + target, null);
+            }
+        }
         return new EngineCheckResult(Tri.UNDEFINED, "default (undefined)", null);
     }
 

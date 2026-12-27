@@ -114,7 +114,7 @@ public final class SqlLocalStorage implements LocalStorage {
         } else {
             hc.setMaximumPoolSize(1);
             hc.setMinimumIdle(1);
-            hc.setConnectionInitSql("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+            hc.setConnectionInitSql("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;");
         }
 
         try {
@@ -160,12 +160,11 @@ public final class SqlLocalStorage implements LocalStorage {
                 int port = cfg.port() > 0 ? cfg.port() : 3306;
                 String ssl = mapMariaSslMode(cfg.sslMode());
                 int timeoutMs = cfg.connectTimeoutSeconds() * 1000;
-                String jdbcUrl = "jdbc:mariadb://" + cfg.host() + ":" + port + "/"
+                String jdbcUrl = "jdbc:mariadb://" + jdbcHost(cfg.host()) + ":" + port + "/"
                         + urlEncode(cfg.database())
                         + "?useUnicode=true&characterEncoding=utf8mb4"
                         + "&connectTimeout=" + timeoutMs
-                        + "&sslMode=" + urlEncode(ssl)
-                        + "&allowPublicKeyRetrieval=true";
+                        + "&sslMode=" + urlEncode(ssl);
                 String safe = dialect.id() + "://" + cfg.username() + "@" + cfg.host() + ":" + port
                         + "/" + cfg.database() + "?prefix=" + prefix;
                 yield new TargetSpec(dialect, jdbcUrl, "org.mariadb.jdbc.Driver", safe);
@@ -173,7 +172,7 @@ public final class SqlLocalStorage implements LocalStorage {
             case POSTGRESQL -> {
                 int port = cfg.port() > 0 ? cfg.port() : 5432;
                 String ssl = mapPostgresSslMode(cfg.sslMode());
-                String jdbcUrl = "jdbc:postgresql://" + cfg.host() + ":" + port + "/"
+                String jdbcUrl = "jdbc:postgresql://" + jdbcHost(cfg.host()) + ":" + port + "/"
                         + urlEncode(cfg.database())
                         + "?sslmode=" + urlEncode(ssl)
                         + "&connectTimeout=" + cfg.connectTimeoutSeconds();
@@ -185,26 +184,38 @@ public final class SqlLocalStorage implements LocalStorage {
     }
 
     public static String mapMariaSslMode(String raw) {
-        String clean = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        String clean = raw == null || raw.isBlank() ? "prefer" : raw.trim().toLowerCase(Locale.ROOT);
         return switch (clean) {
             case "disable", "false", "none" -> "disable";
-            case "trust", "skip-verify", "require", "true" -> "trust";
-            case "verify-ca" -> "verify-ca";
+            case "prefer", "preferred", "trust", "skip-verify" -> "trust";
+            case "require", "true", "verify-ca" -> "verify-ca";
             case "verify-full" -> "verify-full";
-            default -> "allow";
+            default -> throw new IllegalArgumentException(
+                    "Unsupported database ssl_mode '" + raw
+                            + "' (expected disable, prefer, trust, skip-verify, require, verify-ca, or verify-full)");
         };
     }
 
     public static String mapPostgresSslMode(String raw) {
-        String clean = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        String clean = raw == null || raw.isBlank() ? "prefer" : raw.trim().toLowerCase(Locale.ROOT);
         return switch (clean) {
             case "disable", "false", "none" -> "disable";
+            case "prefer", "preferred" -> "prefer";
             case "allow" -> "allow";
-            case "require", "true", "skip-verify" -> "require";
-            case "verify-ca" -> "verify-ca";
+            case "trust", "skip-verify" -> "require";
+            case "require", "true", "verify-ca" -> "verify-ca";
             case "verify-full" -> "verify-full";
-            default -> "prefer";
+            default -> throw new IllegalArgumentException(
+                    "Unsupported database ssl_mode '" + raw
+                            + "' (expected disable, prefer, allow, trust, skip-verify, require, verify-ca, or verify-full)");
         };
+    }
+
+    private static String jdbcHost(String host) {
+        if (host.contains(":") && !host.startsWith("[")) {
+            return "[" + host + "]";
+        }
+        return host;
     }
 
     private static String urlEncode(String s) {

@@ -173,6 +173,10 @@ public record HttpServerConfig(
                 "api: refusing non-loopback listen address \"" + listen + "\" without allow_remote");
     }
 
+    /**
+     * Resolves tokens in canonical precedence order: environment variable, then token file,
+     * then inline value. An explicitly configured token file must exist and be readable.
+     */
     public static List<String> loadTokens(String envVar, String inlineValue, Path tokenFile) throws IOException {
         List<String> out = new ArrayList<>();
         if (envVar != null && !envVar.isBlank()) {
@@ -182,12 +186,16 @@ public record HttpServerConfig(
                 return out;
             }
         }
+        if (tokenFile != null) {
+            if (!Files.isRegularFile(tokenFile)) {
+                throw new IOException("token file not found or unreadable: " + tokenFile);
+            }
+            splitTokenLines(Files.readString(tokenFile, StandardCharsets.UTF_8), out);
+            return out;
+        }
         if (inlineValue != null && !inlineValue.isBlank()) {
             splitTokenLines(inlineValue, out);
             return out;
-        }
-        if (tokenFile != null && Files.isRegularFile(tokenFile)) {
-            splitTokenLines(Files.readString(tokenFile, StandardCharsets.UTF_8), out);
         }
         return out;
     }

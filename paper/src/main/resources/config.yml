@@ -72,13 +72,13 @@ standalone:
 bridge:
   # Hub API URL (Gate or Velocity). Prefer loopback or a private network + HTTPS.
   url: "http://127.0.0.1:8737"
-  # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token, bridge.token-file.
+  # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token-file, bridge.token.
   # Do not commit a real token.
   token: ""
   token-file: "token"
   # Write-tier mutations (fail-closed by default in bridge mode; requires a distinct write token).
   write-enabled: false
-  # Write token resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write-token, bridge.write-token-file.
+  # Write token resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write-token-file, bridge.write-token.
   write-token: ""
   write-token-file: ""
   connect-timeout-ms: 1500

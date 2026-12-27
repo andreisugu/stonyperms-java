@@ -1,5 +1,7 @@
 package dev.stonyperms.core.server;
 
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -89,7 +91,7 @@ final class IdempotencyCache {
         if (rawQuery == null || rawQuery.isEmpty()) {
             return "";
         }
-        TreeMap<String, String> sorted = new TreeMap<>();
+        TreeMap<String, List<String>> sorted = new TreeMap<>();
         for (String pair : rawQuery.split("&")) {
             if (pair.isEmpty()) {
                 continue;
@@ -97,16 +99,33 @@ final class IdempotencyCache {
             int eq = pair.indexOf('=');
             String k = eq < 0 ? pair : pair.substring(0, eq);
             String v = eq < 0 ? "" : pair.substring(eq + 1);
-            sorted.put(k, v);
+            String decodedKey = decodeQueryPart(k);
+            String decodedValue = decodeQueryPart(v);
+            sorted.computeIfAbsent(decodedKey, ignored -> new java.util.ArrayList<>()).add(decodedValue);
         }
         StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : sorted.entrySet()) {
-            if (sb.length() > 0) {
-                sb.append('&');
+        for (Map.Entry<String, List<String>> e : sorted.entrySet()) {
+            String encodedKey = encodeQueryPart(e.getKey());
+            for (String value : e.getValue()) {
+                if (sb.length() > 0) {
+                    sb.append('&');
+                }
+                sb.append(encodedKey).append('=').append(encodeQueryPart(value));
             }
-            sb.append(e.getKey()).append('=').append(e.getValue());
         }
         return sb.toString();
+    }
+
+    private static String decodeQueryPart(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException error) {
+            return raw;
+        }
+    }
+
+    private static String encodeQueryPart(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     synchronized AcquireResult acquire(String cacheKey, byte[] bodyHash) {

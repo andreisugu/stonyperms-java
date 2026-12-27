@@ -2,6 +2,7 @@ package dev.stonyperms.paper;
 
 import dev.stonyperms.api.StonyPermsAPI;
 import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.MetaEntry;
 import dev.stonyperms.core.PriorityMeta;
 import net.milkbowl.vault.chat.Chat;
 import org.bukkit.OfflinePlayer;
@@ -317,8 +318,36 @@ public final class StonyPermsVaultChat extends Chat {
         if (rec.isEmpty()) {
             return defaultValue;
         }
-        String val = rec.get().meta().get(node);
+        Map<String, String> ctx = worldContexts.apply(world);
+        String val = resolveMetaValue(rec.get(), node, ctx);
         return val == null || val.isEmpty() ? defaultValue : val;
+    }
+
+    private static String resolveMetaValue(GroupRecord group, String key, Map<String, String> query) {
+        long now = Instant.now().getEpochSecond();
+        MetaEntry best = null;
+        for (MetaEntry entry : group.metaEntries()) {
+            if (!entry.key().equalsIgnoreCase(key)
+                    || entry.isExpired(now)
+                    || !matchesContext(entry.contexts(), query)) {
+                continue;
+            }
+            if (best == null
+                    || entry.priority() > best.priority()
+                    || (entry.priority() == best.priority()
+                            && entry.contexts().size() > best.contexts().size())) {
+                best = entry;
+            }
+        }
+        if (best != null) {
+            return best.value();
+        }
+        for (Map.Entry<String, String> entry : group.meta().entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     @Override
@@ -373,7 +402,8 @@ public final class StonyPermsVaultChat extends Chat {
         return affixes.stream()
                 .filter(pm -> pm.expiry() <= 0 || now < pm.expiry())
                 .filter(pm -> matchesContext(pm.contexts(), query))
-                .max(Comparator.comparingInt(PriorityMeta::priority))
+                .max(Comparator.comparingInt(PriorityMeta::priority)
+                        .thenComparingInt(pm -> pm.contexts().size()))
                 .map(PriorityMeta::value)
                 .orElse("");
     }
@@ -387,6 +417,14 @@ public final class StonyPermsVaultChat extends Chat {
         }
         for (Map.Entry<String, String> entry : required.entrySet()) {
             String actual = query.get(entry.getKey());
+            if (actual == null) {
+                for (Map.Entry<String, String> q : query.entrySet()) {
+                    if (q.getKey().equalsIgnoreCase(entry.getKey())) {
+                        actual = q.getValue();
+                        break;
+                    }
+                }
+            }
             if (actual == null || !actual.equalsIgnoreCase(entry.getValue())) {
                 return false;
             }

@@ -530,8 +530,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             return 0;
         }
         String[] args = combineRootAndTail(root, rawTail, false);
-        CommandHandler handler = new CommandHandler(
-                current.api(), new FabricCommandPlatform(context.getSource().getServer(), current));
+        CommandHandler handler = current.commandHandler(context.getSource().getServer());
         handler.execute(context.getSource(), cmdLabel, args);
         return 1;
     }
@@ -544,8 +543,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             }
             String remaining = builder.getRemaining();
             String[] args = combineRootAndTail(root, remaining, true);
-            CommandHandler handler = new CommandHandler(
-                    current.api(), new FabricCommandPlatform(server, current));
+            CommandHandler handler = current.commandHandler(server);
             List<String> suggestions = handler.tabComplete(context.getSource(), args);
 
             int lastSpace = remaining.lastIndexOf(' ');
@@ -700,7 +698,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
         return current;
     }
 
-    private record FabricCommandPlatform(MinecraftServer server, FabricRuntime runtime)
+    static record FabricCommandPlatform(MinecraftServer server, FabricRuntime runtime)
             implements CommandPlatform {
 
         @Override
@@ -836,7 +834,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             }
             List<String> worlds = new ArrayList<>();
             for (var lvl : server.getAllLevels()) {
-                worlds.add(lvl.dimension().toString());
+                worlds.add(lvl.dimension().identifier().toString());
             }
             if (!worlds.isEmpty()) {
                 out.put("world", worlds);

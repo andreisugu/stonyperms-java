@@ -28,6 +28,7 @@ public record DatabaseConfig(
     public DatabaseConfig {
         file = file == null ? "" : file.trim();
         host = (host == null || host.isBlank()) ? "127.0.0.1" : host.trim();
+        validateHost(host);
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("Invalid database port (must be 0..65535): " + port);
         }
@@ -38,6 +39,16 @@ public record DatabaseConfig(
         tablePrefix = (tablePrefix == null || tablePrefix.isEmpty()) ? DEFAULT_TABLE_PREFIX : tablePrefix;
         validateTablePrefix(tablePrefix);
         sslMode = (sslMode == null || sslMode.isBlank()) ? "prefer" : sslMode.trim();
+        String sslNorm = sslMode.toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of(
+                "disable", "false", "none",
+                "prefer", "preferred", "allow",
+                "trust", "skip-verify",
+                "require", "true", "verify-ca", "verify-full").contains(sslNorm)) {
+            throw new IllegalArgumentException(
+                    "Unsupported database ssl_mode '" + sslMode + "' "
+                            + "(expected disable, prefer, allow, trust, skip-verify, require, verify-ca, or verify-full)");
+        }
         maxPoolSize = maxPoolSize <= 0 ? 10 : maxPoolSize;
         minIdle = minIdle <= 0 ? Math.min(5, maxPoolSize) : Math.min(minIdle, maxPoolSize);
         maxLifetimeSeconds = maxLifetimeSeconds <= 0 ? 1800L : maxLifetimeSeconds;
@@ -66,6 +77,24 @@ public record DatabaseConfig(
         return new DatabaseConfig(
                 "", "127.0.0.1", 0, "stonyperms", "stonyperms", "", "",
                 DEFAULT_TABLE_PREFIX, "prefer", 10, 5, 1800L, 5);
+    }
+
+    /** Validates host syntax so it can be safely embedded in JDBC connection URLs. */
+    public static void validateHost(String host) {
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("Invalid database host: host cannot be empty");
+        }
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if (c == '?' || c == '&' || c == '/' || c == '#' || c == '\\'
+                    || c == '@' || c <= 0x20 || c >= 0x7f) {
+                throw new IllegalArgumentException(
+                        "Invalid database host: contains forbidden character '" + c + "'");
+            }
+        }
+        if (host.contains("://")) {
+            throw new IllegalArgumentException("Invalid database host: must not include a URL scheme");
+        }
     }
 
     public static void validateTablePrefix(String prefix) {

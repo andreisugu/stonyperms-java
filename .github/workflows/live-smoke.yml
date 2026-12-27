@@ -15,12 +15,14 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "paper/build.gradle.kts"
-      - "fabric/build.gradle.kts"
-      - "neoforge/build.gradle.kts"
-      - "velocity/build.gradle.kts"
+      - "core/src/main/**"
+      - "paper/**"
+      - "fabric/**"
+      - "neoforge/**"
+      - "velocity/**"
       - "scripts/live-smoke.sh"
       - "scripts/mc2641-smoke-bot.py"
+      - ".github/workflows/live-smoke.yml"
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:

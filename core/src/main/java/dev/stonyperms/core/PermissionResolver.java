@@ -63,7 +63,52 @@ public final class PermissionResolver {
             }
         }
 
+        Decision synthetic = syntheticGroupDecision(snapshot, target);
+        if (synthetic != null) {
+            return synthetic;
+        }
         return Decision.undefined("default");
+    }
+
+    private static Decision syntheticGroupDecision(Snapshot snapshot, String target) {
+        String groupName;
+        boolean primaryOnly;
+        if (target.startsWith("stonyperms.primarygroup.")) {
+            groupName = target.substring("stonyperms.primarygroup.".length()).trim();
+            primaryOnly = true;
+        } else if (target.startsWith("bettertab.role.")) {
+            groupName = target.substring("bettertab.role.".length()).trim();
+            primaryOnly = true;
+        } else if (target.startsWith("stonyperms.group.")) {
+            groupName = target.substring("stonyperms.group.".length()).trim();
+            primaryOnly = false;
+        } else if (target.startsWith("group.")) {
+            groupName = target.substring("group.".length()).trim();
+            primaryOnly = false;
+        } else {
+            return null;
+        }
+        if (groupName.isEmpty()) {
+            return null;
+        }
+        String primary = snapshot.user().primaryGroup();
+        if (primary == null || primary.isBlank()) {
+            primary = "default";
+        }
+        if (primary.equalsIgnoreCase(groupName)) {
+            return new Decision(
+                    Tri.TRUE,
+                    (primaryOnly ? "synthetic:primarygroup:" : "synthetic:group:") + groupName);
+        }
+        if (primaryOnly) {
+            return null;
+        }
+        for (GroupRef group : snapshot.groups()) {
+            if (group.name().equalsIgnoreCase(groupName)) {
+                return new Decision(Tri.TRUE, "synthetic:group:" + groupName);
+            }
+        }
+        return null;
     }
 
     private static boolean isBetterMatch(

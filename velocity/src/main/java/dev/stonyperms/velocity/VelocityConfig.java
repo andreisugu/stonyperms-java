@@ -278,19 +278,23 @@ public final class VelocityConfig {
         if (bridgeUri.getPort() > 65535) {
             throw new ConfigException("[bridge].url port out of range: " + rawUrl);
         }
-        String readToken = resolveSingleToken("STONYPERMS_TOKEN", str(br, "token", ""),
-                resolveOptionalPath(dataDir, str(br, "token_file", "token")));
+        Path bridgeTokenFile = br.contains("token_file")
+                ? resolveOptionalPath(dataDir, str(br, "token_file", ""))
+                : null;
+        String readToken = resolveBridgeToken(
+                "STONYPERMS_TOKEN", str(br, "token", ""), bridgeTokenFile, "Bridge read token");
         if (readToken.isEmpty()) {
             throw new ConfigException("Bridge mode requires a read token via STONYPERMS_TOKEN, bridge.token, or bridge.token_file");
         }
         if (readToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
             throw new ConfigException("Bridge read token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
         }
+        validateTokenFormat(readToken, "Bridge read token");
         boolean writeEnabled = bool(br, "write_enabled", false);
         String writeToken = "";
         if (writeEnabled) {
-            writeToken = resolveSingleToken("STONYPERMS_WRITE_TOKEN", str(br, "write_token", ""),
-                    resolveOptionalPath(dataDir, str(br, "write_token_file", "")));
+            writeToken = resolveBridgeToken("STONYPERMS_WRITE_TOKEN", str(br, "write_token", ""),
+                    resolveOptionalPath(dataDir, str(br, "write_token_file", "")), "Bridge write token");
             if (writeToken.isEmpty()) {
                 throw new ConfigException(
                         "bridge.write_enabled is true but no write token was found via STONYPERMS_WRITE_TOKEN, bridge.write_token, or bridge.write_token_file");
@@ -298,6 +302,7 @@ public final class VelocityConfig {
             if (writeToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
                 throw new ConfigException("Bridge write token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
             }
+            validateTokenFormat(writeToken, "Bridge write token");
             if (HttpServerConfig.constantTimeEquals(readToken, writeToken)) {
                 throw new ConfigException("Bridge read and write tokens must be distinct");
             }
@@ -339,7 +344,9 @@ public final class VelocityConfig {
         try {
             String listen = str(api, "listen", HttpServerConfig.DEFAULT_LISTEN);
             boolean allowRemote = bool(api, "allow_remote", false);
-            Path readTokenFile = resolveOptionalPath(dataDir, str(api, "token_file", "api.token"));
+            Path readTokenFile = api.contains("token_file")
+                    ? resolveOptionalPath(dataDir, str(api, "token_file", ""))
+                    : null;
             List<String> readTokens = HttpServerConfig.loadTokens("STONYPERMS_API_TOKEN", str(api, "token", ""), readTokenFile);
             boolean writeEnabled = bool(api, "write_enabled", false);
             List<String> writeTokens = List.of();
@@ -373,12 +380,51 @@ public final class VelocityConfig {
         }
     }
 
-    private static String resolveSingleToken(String envVar, String inline, Path file) throws ConfigException {
-        try {
-            List<String> loaded = HttpServerConfig.loadTokens(envVar, inline, file);
-            return loaded.isEmpty() ? "" : loaded.getFirst();
-        } catch (IOException error) {
-            throw new ConfigException("Failed reading token file: " + error.getMessage(), error);
+    private static void validateTokenFormat(String token, String label) throws ConfigException {
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                throw new ConfigException(label + " must not contain whitespace or control characters");
+            }
+        }
+    }
+
+    private static String resolveBridgeToken(
+            String envVar, String inline, Path file, String label) throws ConfigException {
+        String fromEnv = System.getenv(envVar);
+        if (fromEnv != null && !fromEnv.isBlank()) {
+            validateRawTokenNoWhitespace(fromEnv, label);
+            String token = HttpServerConfig.parseFirstTokenLine(fromEnv);
+            validateTokenFormat(token, label);
+            return token;
+        }
+        if (file != null) {
+            try {
+                List<String> loaded = HttpServerConfig.loadTokens(envVar, "", file);
+                String token = loaded.isEmpty() ? "" : loaded.getFirst();
+                if (!token.isEmpty()) {
+                    validateTokenFormat(token, label);
+                }
+                return token;
+            } catch (IOException error) {
+                throw new ConfigException("Failed reading token file: " + error.getMessage(), error);
+            }
+        }
+        if (inline != null && !inline.isBlank()) {
+            validateRawTokenNoWhitespace(inline, label);
+            String token = inline.trim();
+            validateTokenFormat(token, label);
+            return token;
+        }
+        return "";
+    }
+
+    private static void validateRawTokenNoWhitespace(String raw, String label) throws ConfigException {
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                throw new ConfigException(label + " must not contain whitespace or control characters");
+            }
         }
     }
 

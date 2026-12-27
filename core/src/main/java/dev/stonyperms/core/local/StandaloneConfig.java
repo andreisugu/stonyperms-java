@@ -40,7 +40,7 @@ public record StandaloneConfig(
         }
 
         public static StackConfig defaults() {
-            return new StackConfig(false, "", "", "", false, "", "", "", true);
+            return new StackConfig(false, "", " ", "", false, "", " ", "", true);
         }
     }
 

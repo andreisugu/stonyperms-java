@@ -149,12 +149,12 @@ public final class CanonicalAdapterConfig {
                 [bridge]
                 # Hub API URL (Gate or Velocity). Prefer loopback or a private network + HTTPS.
                 url = "http://127.0.0.1:8737"
-                # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token, bridge.token_file.
+                # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token_file, bridge.token.
                 token = ""
                 token_file = "token"
                 # Write-tier mutations (fail-closed by default in bridge mode; requires a distinct write token).
                 write_enabled = false
-                # Write token resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write_token, bridge.write_token_file.
+                # Write token resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write_token_file, bridge.write_token.
                 write_token = ""
                 write_token_file = ""
                 connect_timeout_ms = 1500
@@ -187,8 +187,12 @@ public final class CanonicalAdapterConfig {
         Path tomlFile = configDir.resolve(FILE_NAME);
         if (Files.isRegularFile(tomlFile)) {
             try {
-                SimpleToml.Table root = SimpleToml.parse(Files.readString(tomlFile, StandardCharsets.UTF_8));
-                String rawMode = root.string("mode", "bridge").trim().toLowerCase(Locale.ROOT);
+                String rawToml = Files.readString(tomlFile, StandardCharsets.UTF_8);
+                if (rawToml.trim().isEmpty()) {
+                    return false;
+                }
+                SimpleToml.Table root = SimpleToml.parse(rawToml);
+                String rawMode = root.string("mode", "standalone").trim().toLowerCase(Locale.ROOT);
                 return "standalone".equals(rawMode);
             } catch (IOException | SimpleToml.TomlException | RuntimeException ignored) {
                 return false;
@@ -356,8 +360,10 @@ public final class CanonicalAdapterConfig {
 
         out.append("[bridge]\n");
         out.append("url = ").append(SimpleToml.quote(jsonString(api, "url", "http://127.0.0.1:8737"))).append('\n');
-        out.append("token = ").append(SimpleToml.quote(jsonString(api, "token", ""))).append('\n');
-        out.append("token_file = ").append(SimpleToml.quote(jsonString(api, "tokenFile", "token"))).append('\n');
+        String migratedInlineToken = jsonString(api, "token", "");
+        out.append("token = ").append(SimpleToml.quote(migratedInlineToken)).append('\n');
+        out.append("token_file = ").append(SimpleToml.quote(
+                jsonString(api, "tokenFile", migratedInlineToken.isBlank() ? "token" : ""))).append('\n');
         out.append("write_enabled = ").append(isStandalone ? false : bridgeWriteEnabled).append('\n');
         out.append("write_token = ").append(SimpleToml.quote(jsonString(api, "writeToken", ""))).append('\n');
         out.append("write_token_file = ").append(SimpleToml.quote(jsonString(api, "writeTokenFile", ""))).append('\n');
@@ -401,7 +407,7 @@ public final class CanonicalAdapterConfig {
         SimpleToml.Table chat = root.table("chat");
         SimpleToml.Table display = root.table("display");
 
-        String rawMode = root.string("mode", "bridge").trim().toLowerCase(Locale.ROOT);
+        String rawMode = root.string("mode", "standalone").trim().toLowerCase(Locale.ROOT);
         boolean isStandalone;
         if (rawMode.isEmpty() || "bridge".equals(rawMode)) {
             isStandalone = false;
@@ -485,7 +491,7 @@ public final class CanonicalAdapterConfig {
                         stackCfg,
                         standalone.bool("audit_log", true),
                         standalone.string("web_base_url", StandaloneConfig.DEFAULT_WEB_URL).trim(),
-                        Math.max(5L, standalone.longVal("expiry_cleanup_seconds", 60L)));
+                        Math.max(0L, standalone.longVal("expiry_cleanup_seconds", 60L)));
             } catch (IllegalArgumentException error) {
                 throw new ParseException(error.getMessage(), error);
             }
@@ -606,16 +612,19 @@ public final class CanonicalAdapterConfig {
         if (envToken != null && !envToken.isBlank()) {
             return HttpServerConfig.parseFirstTokenLine(envToken);
         }
-        if (inline != null && !inline.isBlank()) {
-            return inline.trim();
-        }
         if (tokenFile != null && !tokenFile.isBlank()) {
             Path path = resolvePath(configDir, tokenFile.trim(), "token_file");
+            if (!Files.isRegularFile(path)) {
+                throw new ParseException("token file not found or unreadable: " + path);
+            }
             try {
                 return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new ParseException("cannot read token file: " + path, error);
             }
+        }
+        if (inline != null && !inline.isBlank()) {
+            return inline.trim();
         }
         return "";
     }

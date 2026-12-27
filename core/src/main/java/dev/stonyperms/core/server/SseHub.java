@@ -68,6 +68,7 @@ final class SseHub {
             return;
         }
         for (BlockingQueue<ChangeEvent> queue : subscribers) {
+            queue.clear();
             queue.offer(CLOSE_SENTINEL);
         }
         subscribers.clear();
@@ -78,12 +79,22 @@ final class SseHub {
             HttpCodec.sendError(exchange, 503, "sse_disabled", "SSE event stream is disabled");
             return;
         }
+        if (closed.get()) {
+            HttpCodec.sendError(exchange, 503, "sse_disabled", "SSE event stream is shutting down");
+            return;
+        }
         if (!acquireSlot()) {
             HttpCodec.sendError(exchange, 503, "sse_capacity_exceeded", "too many concurrent SSE clients");
             return;
         }
         BlockingQueue<ChangeEvent> queue = new LinkedBlockingQueue<>(SUBSCRIBER_QUEUE_CAPACITY);
         subscribers.add(queue);
+        if (closed.get()) {
+            subscribers.remove(queue);
+            activeClients.decrementAndGet();
+            HttpCodec.sendError(exchange, 503, "sse_disabled", "SSE event stream is shutting down");
+            return;
+        }
         try {
             Headers h = exchange.getResponseHeaders();
             h.set("Content-Type", "text/event-stream");

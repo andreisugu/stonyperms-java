@@ -26,11 +26,11 @@ class DisplayFormatTest {
         UserInfo nicked = new UserInfo("uuid-1", "Andrei", "mvp", false,
                 Map.of("nickname", "&bShadow"), "&b[MVP] ", "");
 
-        assertEquals("&b[MVP] &bShadow", DisplayFormat.formatDisplayName(nicked, "Andrei"));
+        assertEquals("&b[MVP] Shadow", DisplayFormat.formatDisplayName(nicked, "Andrei"));
 
         DisplayFormat.ChatParts parts = DisplayFormat.formatChatParts(
                 "{prefix}{name}{suffix}&r&7: &f{message}", nicked, "Andrei");
-        assertEquals("&b[MVP] &bShadow&r&7: &f", parts.beforeMessage());
+        assertEquals("&b[MVP] Shadow&r&7: &f", parts.beforeMessage());
     }
 
     @Test

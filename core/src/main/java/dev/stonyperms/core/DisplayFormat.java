@@ -30,20 +30,54 @@ public final class DisplayFormat {
         String suffix = user == null ? "" : user.suffix();
         String primaryGroup = user == null || user.primaryGroup().isEmpty() ? "default" : user.primaryGroup();
 
-        String substituted = effective
-                .replace("{prefix}", prefix)
-                .replace("{suffix}", suffix)
-                .replace("{name}", name)
-                .replace("{player}", name)
-                .replace("{username}", name)
-                .replace("{displayname}", prefix + name + suffix)
-                .replace("{group}", primaryGroup);
-
-        int idx = substituted.indexOf("{message}");
+        // The message boundary is located on the raw template before any placeholder
+        // substitution so player-controlled values cannot hijack or split chat output.
+        int idx = effective.indexOf("{message}");
+        String beforeRaw;
+        String afterRaw;
         if (idx < 0) {
-            return new ChatParts(substituted + " ", "");
+            beforeRaw = effective + " ";
+            afterRaw = "";
+        } else {
+            beforeRaw = effective.substring(0, idx);
+            afterRaw = effective.substring(idx + "{message}".length());
         }
-        return new ChatParts(substituted.substring(0, idx), substituted.substring(idx + "{message}".length()));
+        String before = substitutePlaceholders(beforeRaw, prefix, suffix, name, primaryGroup);
+        String after = substitutePlaceholders(afterRaw, prefix, suffix, name, primaryGroup);
+        return new ChatParts(before, after);
+    }
+
+    private static String substitutePlaceholders(
+            String template, String prefix, String suffix, String name, String primaryGroup) {
+        if (template == null || template.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(template.length() + 16);
+        int i = 0;
+        while (i < template.length()) {
+            if (template.charAt(i) == '{') {
+                int close = template.indexOf('}', i + 1);
+                if (close > i) {
+                    String token = template.substring(i, close + 1);
+                    String replacement = switch (token) {
+                        case "{prefix}" -> prefix;
+                        case "{suffix}" -> suffix;
+                        case "{name}", "{player}", "{username}" -> name;
+                        case "{displayname}" -> prefix + name + suffix;
+                        case "{group}" -> primaryGroup;
+                        default -> null;
+                    };
+                    if (replacement != null) {
+                        out.append(replacement);
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            out.append(template.charAt(i));
+            i++;
+        }
+        return out.toString();
     }
 
     /**
@@ -65,12 +99,76 @@ public final class DisplayFormat {
                     chars[j] = Character.toLowerCase(chars[j]);
                 }
                 i += 7;
+            } else if ((chars[i + 1] == 'x' || chars[i + 1] == 'X')
+                    && isRepeatedHexCode(chars, i)) {
+                chars[i] = '\u00a7';
+                chars[i + 1] = 'x';
+                for (int j = i + 2; j < i + 14; j++) {
+                    if ((j - i) % 2 == 0) {
+                        chars[j] = '\u00a7';
+                    } else {
+                        chars[j] = Character.toLowerCase(chars[j]);
+                    }
+                }
+                i += 13;
             } else if (COLOR_CODES.indexOf(chars[i + 1]) >= 0) {
                 chars[i] = '\u00a7';
                 chars[i + 1] = Character.toLowerCase(chars[i + 1]);
             }
         }
         return new String(chars);
+    }
+
+    /** Validates the repeated {@code &x&R&R&G&G&B&B} hex format starting at markerIndex. */
+    private static boolean isRepeatedHexCode(char[] chars, int markerIndex) {
+        if (markerIndex + 13 >= chars.length) {
+            return false;
+        }
+        char marker = chars[markerIndex];
+        if (marker != '&' && marker != '\u00a7') {
+            return false;
+        }
+        if (Character.toLowerCase(chars[markerIndex + 1]) != 'x') {
+            return false;
+        }
+        for (int k = 0; k < 6; k++) {
+            int m = markerIndex + 2 + (k * 2);
+            char sep = chars[m];
+            if (sep != '&' && sep != '\u00a7') {
+                return false;
+            }
+            if (!isHexDigit(chars[m + 1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String repeatedHexRgb(String s, int markerIndex) {
+        if (markerIndex + 13 >= s.length()) {
+            return null;
+        }
+        char marker = s.charAt(markerIndex);
+        if (marker != '&' && marker != '\u00a7') {
+            return null;
+        }
+        if (Character.toLowerCase(s.charAt(markerIndex + 1)) != 'x') {
+            return null;
+        }
+        StringBuilder hex = new StringBuilder(6);
+        for (int k = 0; k < 6; k++) {
+            int m = markerIndex + 2 + (k * 2);
+            char sep = s.charAt(m);
+            if (sep != '&' && sep != '\u00a7') {
+                return null;
+            }
+            char digit = s.charAt(m + 1);
+            if (!isHexDigit(digit)) {
+                return null;
+            }
+            hex.append(Character.toLowerCase(digit));
+        }
+        return hex.toString();
     }
 
     /**
@@ -91,6 +189,11 @@ public final class DisplayFormat {
             if (next == '#' && i + 7 < input.length() && isHexColor(input, i + 2)) {
                 activeColor = '\0';
                 i += 7;
+                continue;
+            }
+            if ((next == 'x' || next == 'X') && repeatedHexRgb(input, i) != null) {
+                activeColor = '\0';
+                i += 13;
                 continue;
             }
             char code = Character.toLowerCase(next);
@@ -125,6 +228,12 @@ public final class DisplayFormat {
             if (next == '#' && i + 7 < input.length() && isHexColor(input, i + 2)) {
                 activeHex = "#" + input.substring(i + 2, i + 8).toLowerCase(java.util.Locale.ROOT);
                 i += 7;
+                continue;
+            }
+            String repeated = repeatedHexRgb(input, i);
+            if (repeated != null) {
+                activeHex = "#" + repeated;
+                i += 13;
                 continue;
             }
             char code = Character.toLowerCase(next);
@@ -163,13 +272,74 @@ public final class DisplayFormat {
     private static String resolveName(UserInfo user, String fallbackName) {
         if (user != null) {
             String nickname = user.meta().get("nickname");
+            if (nickname == null || nickname.isBlank()) {
+                nickname = user.meta().get("nick");
+            }
             if (nickname != null && !nickname.isBlank()) {
-                return nickname.trim();
+                String sanitized = sanitizeNickname(nickname.trim());
+                if (!sanitized.isBlank()) {
+                    return sanitized;
+                }
             }
         }
         if (fallbackName != null && !fallbackName.isEmpty()) {
             return fallbackName;
         }
         return user == null ? "" : user.username();
+    }
+
+    /**
+     * Untrusted nicknames must never inject legacy or hex color/formatting codes into
+     * chat or display names. Strips section signs, {@code §}/{@code &} color codes,
+     * {@code &#RRGGBB}, and {@code &x&R&R&G&G&B&B} sequences.
+     */
+    public static String sanitizeNickname(String nickname) {
+        if (nickname == null || nickname.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(nickname.length());
+        int i = 0;
+        while (i < nickname.length()) {
+            char c = nickname.charAt(i);
+            if (c == '\u00a7') {
+                if (i + 1 < nickname.length()) {
+                    char next = nickname.charAt(i + 1);
+                    if (next == '#' && i + 7 < nickname.length() && isHexColor(nickname, i + 2)) {
+                        i += 8;
+                        continue;
+                    }
+                    if (repeatedHexRgb(nickname, i) != null) {
+                        i += 14;
+                        continue;
+                    }
+                    if (COLOR_CODES.indexOf(next) >= 0) {
+                        i += 2;
+                        continue;
+                    }
+                }
+                i++;
+                continue;
+            }
+            if (c == '&') {
+                if (i + 1 < nickname.length()) {
+                    char next = nickname.charAt(i + 1);
+                    if (next == '#' && i + 7 < nickname.length() && isHexColor(nickname, i + 2)) {
+                        i += 8;
+                        continue;
+                    }
+                    if (repeatedHexRgb(nickname, i) != null) {
+                        i += 14;
+                        continue;
+                    }
+                    if (COLOR_CODES.indexOf(next) >= 0) {
+                        i += 2;
+                        continue;
+                    }
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
     }
 }

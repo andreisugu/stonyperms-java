@@ -27,6 +27,7 @@ import dev.stonyperms.core.TrackRecord;
 import dev.stonyperms.core.TreeSessionResult;
 import dev.stonyperms.core.UserRecord;
 import dev.stonyperms.core.VerboseSessionResult;
+import dev.stonyperms.core.local.LocalPermissionEngine;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -34,6 +35,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -829,17 +831,39 @@ public final class CommandHandler {
                     });
                 }
             } else {
-                api.fetchGroup(target).whenComplete((group, err) -> {
+                CompletableFuture<Map<String, GroupRecord>> groupsFuture = api.fetchAllGroups()
+                        .thenApply(all -> {
+                            Map<String, GroupRecord> byName = new java.util.LinkedHashMap<>();
+                            if (all != null) {
+                                for (GroupRecord candidate : all) {
+                                    byName.put(candidate.name().toLowerCase(Locale.ROOT), candidate);
+                                }
+                            }
+                            return byName;
+                        })
+                        .exceptionally(error -> Map.of());
+                groupsFuture.thenCompose(byName -> {
+                    GroupRecord found = byName.get(target.trim().toLowerCase(Locale.ROOT));
+                    if (found != null) {
+                        return CompletableFuture.completedFuture(Map.entry(found, byName));
+                    }
+                    return api.fetchGroup(target).thenApply(single -> {
+                        Map<String, GroupRecord> merged = new java.util.LinkedHashMap<>(byName);
+                        merged.put(single.name().toLowerCase(Locale.ROOT), single);
+                        return Map.entry(single, merged);
+                    });
+                }).whenComplete((entry, err) -> {
                     if (err != null) {
                         platform.sendMessage(sender, "Group lookup failed: " + formatError(err));
                         return;
                     }
-                    Optional<Node> exact = group.nodes().stream()
-                            .filter(n -> n.key().equalsIgnoreCase(perm))
-                            .findFirst();
-                    platform.sendMessage(sender, exact
-                            .map(n -> "Group '" + group.name() + "' has " + n.key() + " = " + n.value())
-                            .orElse("Group '" + group.name() + "' has " + perm + " = undefined (direct)"));
+                    GroupRecord group = entry.getKey();
+                    Map<String, GroupRecord> byName = entry.getValue();
+                    LocalPermissionEngine engine = new LocalPermissionEngine();
+                    LocalPermissionEngine.EngineCheckResult res = engine.groupPermissionValue(
+                            group, byName, perm, platform.defaultContexts());
+                    platform.sendMessage(sender, perm + " = " + res.result().wireName()
+                            + " (" + res.source() + ")");
                 });
             }
             return;
@@ -1083,8 +1107,31 @@ public final class CommandHandler {
                 default -> "meta";
             };
             if (isUser) {
-                withOnlineAutoEnsure(target, actor, id -> api.clearUser(id, "meta", actor, null))
-                        .whenComplete((res, err) -> reportUserMutation(sender, target, "Cleared user meta", res, err));
+                if (!normalizedScope.equals("meta")) {
+                    boolean clearPrefixes = normalizedScope.equals("prefixes");
+                    api.fetchUserRecord(target).thenCompose(user -> {
+                        String targetId = user.uuid().toString();
+                        CompletableFuture<MutationResult> chain = CompletableFuture.completedFuture(
+                                new MutationResult(0L, true, null, null, null, false, false, false));
+                        if (clearPrefixes) {
+                            for (PriorityMeta p : user.prefixes()) {
+                                chain = chain.thenCompose(ignored -> api.removePrefix(
+                                        targetId, p.priority(), p.value(), p.contexts(), false, actor, null));
+                            }
+                        } else {
+                            for (PriorityMeta sfx : user.suffixes()) {
+                                chain = chain.thenCompose(ignored -> api.removeSuffix(
+                                        targetId, sfx.priority(), sfx.value(), sfx.contexts(), false, actor, null));
+                            }
+                        }
+                        return chain;
+                    }).whenComplete((res, err) -> reportUserMutation(
+                            sender, target,
+                            clearPrefixes ? "Cleared user prefixes" : "Cleared user suffixes", res, err));
+                } else {
+                    withOnlineAutoEnsure(target, actor, id -> api.clearUser(id, "meta", actor, null))
+                            .whenComplete((res, err) -> reportUserMutation(sender, target, "Cleared user meta", res, err));
+                }
             } else {
                 handleGroupClear(sender, target, normalizedScope, actor);
             }
@@ -1710,7 +1757,8 @@ public final class CommandHandler {
                 platform.sendMessage(sender, "    " + e.key() + " = " + e.value()
                         + (e.contexts().isEmpty() ? "" : " " + e.contexts()));
             }
-        } else {
+        }
+        if (!meta.isEmpty() || metaEntries.isEmpty()) {
             platform.sendMessage(sender, "  Meta (" + meta.size() + "): " + (meta.isEmpty() ? "(none)" : meta));
         }
     }
@@ -1731,16 +1779,20 @@ public final class CommandHandler {
                 chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
                         targetUser, actor, id -> api.setPermission(id, n.key(), n.value(), 0L, n.expiry(), n.contexts(), actor, null)));
             }
-            if (!src.metaEntries().isEmpty()) {
-                for (MetaEntry m : src.metaEntries()) {
-                    chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                            targetUser, actor, id -> api.setMeta(id, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null)));
+            Set<String> clonedGlobalMetaKeys = new HashSet<>();
+            for (MetaEntry m : src.metaEntries()) {
+                if (m.contexts().isEmpty()) {
+                    clonedGlobalMetaKeys.add(m.key().toLowerCase(Locale.ROOT));
                 }
-            } else {
-                for (Map.Entry<String, String> e : src.meta().entrySet()) {
-                    chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                            targetUser, actor, id -> api.setMeta(id, e.getKey(), e.getValue(), actor, null)));
+                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
+                        targetUser, actor, id -> api.setMeta(id, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null)));
+            }
+            for (Map.Entry<String, String> e : src.meta().entrySet()) {
+                if (clonedGlobalMetaKeys.contains(e.getKey().toLowerCase(Locale.ROOT))) {
+                    continue;
                 }
+                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
+                        targetUser, actor, id -> api.setMeta(id, e.getKey(), e.getValue(), actor, null)));
             }
             for (PriorityMeta p : src.prefixes()) {
                 chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
@@ -1765,15 +1817,19 @@ public final class CommandHandler {
                 chain = chain.thenCompose(ignored -> api.setGroupPermission(
                         newName, n.key(), n.value(), 0L, n.expiry(), n.contexts(), actor, null));
             }
-            if (!src.metaEntries().isEmpty()) {
-                for (MetaEntry m : src.metaEntries()) {
-                    chain = chain.thenCompose(ignored -> api.setGroupMeta(
-                            newName, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null));
+            Set<String> clonedGlobalMetaKeys = new HashSet<>();
+            for (MetaEntry m : src.metaEntries()) {
+                if (m.contexts().isEmpty()) {
+                    clonedGlobalMetaKeys.add(m.key().toLowerCase(Locale.ROOT));
                 }
-            } else {
-                for (Map.Entry<String, String> e : src.meta().entrySet()) {
-                    chain = chain.thenCompose(ignored -> api.setGroupMeta(newName, e.getKey(), e.getValue(), actor, null));
+                chain = chain.thenCompose(ignored -> api.setGroupMeta(
+                        newName, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null));
+            }
+            for (Map.Entry<String, String> e : src.meta().entrySet()) {
+                if (clonedGlobalMetaKeys.contains(e.getKey().toLowerCase(Locale.ROOT))) {
+                    continue;
                 }
+                chain = chain.thenCompose(ignored -> api.setGroupMeta(newName, e.getKey(), e.getValue(), actor, null));
             }
             for (PriorityMeta p : src.prefixes()) {
                 chain = chain.thenCompose(ignored -> api.setGroupPrefix(
@@ -1808,14 +1864,16 @@ public final class CommandHandler {
                 }
             }
             if (clearMeta) {
-                if (!src.metaEntries().isEmpty()) {
-                    for (MetaEntry m : src.metaEntries()) {
-                        chain = chain.thenCompose(ignored -> api.unsetGroupMeta(group, m.key(), m.contexts(), false, actor, null));
+                Set<String> clearedKeys = new HashSet<>();
+                for (String k : src.meta().keySet()) {
+                    clearedKeys.add(k.toLowerCase(Locale.ROOT));
+                    chain = chain.thenCompose(ignored -> api.unsetGroupMeta(group, k, actor, null));
+                }
+                for (MetaEntry m : src.metaEntries()) {
+                    if (clearedKeys.contains(m.key().toLowerCase(Locale.ROOT))) {
+                        continue;
                     }
-                } else {
-                    for (String k : src.meta().keySet()) {
-                        chain = chain.thenCompose(ignored -> api.unsetGroupMeta(group, k, actor, null));
-                    }
+                    chain = chain.thenCompose(ignored -> api.unsetGroupMeta(group, m.key(), m.contexts(), false, actor, null));
                 }
             }
             if (clearPrefixes) {

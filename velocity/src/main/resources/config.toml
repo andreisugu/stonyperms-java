@@ -82,7 +82,7 @@ enabled = false
 listen = "127.0.0.1:8737"
 
 # Read-tier bearer token(s), newline-separated for zero-downtime rotation.
-# Resolution order: STONYPERMS_API_TOKEN env var, http_api.token, http_api.token_file.
+# Resolution order: STONYPERMS_API_TOKEN env var, http_api.token_file, http_api.token.
 token = ""
 token_file = "api.token"
 
@@ -98,7 +98,7 @@ tls_key = ""
 snapshot_ttl_seconds = 30
 
 # Write-tier endpoints (fail-closed by default). Requires distinct write token(s).
-# Resolution order: STONYPERMS_API_WRITE_TOKEN env var, http_api.write_token, http_api.write_token_file.
+# Resolution order: STONYPERMS_API_WRITE_TOKEN env var, http_api.write_token_file, http_api.write_token.
 write_enabled = false
 write_token = ""
 write_token_file = ""
@@ -123,11 +123,11 @@ editor_public_url = ""
 # =============================================================================
 [bridge]
 url = "http://127.0.0.1:8737"
-# Resolution order: STONYPERMS_TOKEN env var, bridge.token, bridge.token_file.
+# Resolution order: STONYPERMS_TOKEN env var, bridge.token_file, bridge.token.
 token = ""
 token_file = "token"
 # Optional write-tier token (required only when bridge.write_enabled = true).
-# Resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write_token, bridge.write_token_file.
+# Resolution order: STONYPERMS_WRITE_TOKEN env var, bridge.write_token_file, bridge.write_token.
 write_enabled = false
 write_token = ""
 write_token_file = ""

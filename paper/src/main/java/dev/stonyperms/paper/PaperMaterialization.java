@@ -22,7 +22,7 @@ public final class PaperMaterialization {
     public static Set<String> permissions(Snapshot snapshot, Set<String> universe) {
         Set<String> permissions = new HashSet<>(universe);
         for (Node node : snapshot.nodes()) {
-            if (!node.isWildcard()) {
+            if (!node.isPattern()) {
                 permissions.add(node.key());
             }
         }

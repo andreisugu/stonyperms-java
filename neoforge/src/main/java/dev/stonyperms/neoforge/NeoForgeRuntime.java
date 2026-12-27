@@ -16,6 +16,7 @@ import dev.stonyperms.core.StonyPermsBackend;
 import dev.stonyperms.core.StonyPermsClient;
 import dev.stonyperms.core.StonyPermsEventStream;
 import dev.stonyperms.core.local.LocalStonyPermsBackend;
+import dev.stonyperms.core.cmd.CommandHandler;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
@@ -62,6 +63,7 @@ public final class NeoForgeRuntime implements AutoCloseable {
     private volatile MinecraftServer server;
     private volatile StonyPermsEventStream eventStream;
     private volatile String lastError = "";
+    private volatile CommandHandler commandHandler;
 
     public NeoForgeRuntime(NeoForgeConfig config, Logger logger) {
         this.config = config;
@@ -118,6 +120,20 @@ public final class NeoForgeRuntime implements AutoCloseable {
 
     public StonyPermsAPI api() {
         return api;
+    }
+
+    CommandHandler commandHandler(MinecraftServer srv) {
+        CommandHandler existing = this.commandHandler;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (this) {
+            if (this.commandHandler == null) {
+                this.commandHandler = new CommandHandler(
+                        api, new StonyPermsNeoForgeMod.NeoForgeCommandPlatform(srv, this));
+            }
+            return this.commandHandler;
+        }
     }
 
     public MinecraftServer server() {

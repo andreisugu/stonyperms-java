@@ -15,6 +15,7 @@ import dev.stonyperms.core.StonyPermsBackend;
 import dev.stonyperms.core.StonyPermsClient;
 import dev.stonyperms.core.StonyPermsEventStream;
 import dev.stonyperms.core.local.LocalStonyPermsBackend;
+import dev.stonyperms.core.cmd.CommandHandler;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
@@ -53,6 +54,7 @@ public final class FabricRuntime implements AutoCloseable {
     private final StonyPermsBackend backend;
     private final LocalStonyPermsBackend localBackend;
     private final SnapshotCache cache;
+    private final PermissionResolver resolver;
     private final PermissionService service;
     private final DefaultStonyPermsAPI api;
     private final ExecutorService io;
@@ -66,6 +68,7 @@ public final class FabricRuntime implements AutoCloseable {
     private volatile MinecraftServer server;
     private volatile StonyPermsEventStream eventStream;
     private volatile String lastError = "";
+    private volatile CommandHandler commandHandler;
 
     public FabricRuntime(FabricConfig config, Logger logger) {
         this(config, logger, LOADER_FABRIC);
@@ -93,8 +96,9 @@ public final class FabricRuntime implements AutoCloseable {
                     Duration.ofMillis(config.requestTimeoutMs()));
         }
         this.cache = new SnapshotCache(config.staleGraceSeconds() * 1000L);
+        this.resolver = new PermissionResolver();
         this.service = new PermissionService(
-                backend, cache, new PermissionResolver(), config.failClosed(), config.useStaleOnError());
+                backend, cache, resolver, config.failClosed(), config.useStaleOnError());
         if (this.localBackend != null) {
             LocalStonyPermsBackend capture = this.localBackend;
             this.service.setVerboseObserver((uuid, perm, dec) ->
@@ -149,11 +153,51 @@ public final class FabricRuntime implements AutoCloseable {
         if (player == null) {
             return Optional.empty();
         }
-        SnapshotCache.Lookup lookup = service.lookup(player.getUUID(), contexts(player));
+        Map<String, String> ctx = contexts(player);
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), ctx, player);
         if (!lookup.present() || (lookup.state() == SnapshotCache.State.STALE && !config.useStaleOnError())) {
             return Optional.empty();
         }
         return Optional.of(lookup.snapshot());
+    }
+
+    CommandHandler commandHandler(MinecraftServer srv) {
+        CommandHandler existing = this.commandHandler;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (this) {
+            if (this.commandHandler == null) {
+                this.commandHandler = new CommandHandler(
+                        api, new StonyPermsFabricMod.FabricCommandPlatform(srv, this));
+            }
+            return this.commandHandler;
+        }
+    }
+
+    /**
+     * Returns a cached snapshot for the exact context key, or falls back to the previous
+     * cached snapshot for the same player when a context such as {@code gamemode} just changed,
+     * while scheduling an async refresh for the new key.
+     */
+    private SnapshotCache.Lookup lookupWithContextFallback(UUID id, Map<String, String> contexts, ServerPlayer player) {
+        SnapshotCache.Lookup lookup = service.lookup(id, contexts);
+        boolean lookupUsable = lookup.present()
+                && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        if (lookupUsable) {
+            return lookup;
+        }
+        SnapshotCache.Lookup fallback = cache.lookupIgnoringKey(
+                id, Contexts.key(contexts), "gamemode", System.currentTimeMillis());
+        boolean fallbackUsable = fallback.present()
+                && (fallback.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        if (!fallbackUsable) {
+            return lookup;
+        }
+        if (player != null) {
+            refreshAsync(player);
+        }
+        return fallback;
     }
 
     public void start(MinecraftServer server) {
@@ -461,11 +505,27 @@ public final class FabricRuntime implements AutoCloseable {
     }
 
     public Decision resolve(ServerPlayer player, String permission) {
-        return service.resolve(player.getUUID(), contexts(player), permission);
+        Map<String, String> ctx = contexts(player);
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), ctx, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            return resolver.resolve(lookup.snapshot(), permission, ctx);
+        }
+        return service.resolve(player.getUUID(), ctx, permission);
     }
 
     public Optional<String> option(ServerPlayer player, String key) {
-        return service.option(player.getUUID(), contexts(player), key);
+        Map<String, String> ctx = contexts(player);
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), ctx, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            Snapshot snapshot = lookup.snapshot();
+            String value = switch (key == null ? "" : key) {
+                case "prefix" -> snapshot.user().prefix();
+                case "suffix" -> snapshot.user().suffix();
+                default -> key == null ? null : snapshot.user().meta().get(key);
+            };
+            return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
+        }
+        return service.option(player.getUUID(), ctx, key);
     }
 
     public Decision resolveOffline(UUID uuid, String permission) {

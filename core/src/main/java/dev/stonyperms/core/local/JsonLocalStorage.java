@@ -212,14 +212,12 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, GroupRecord> groups = new LinkedHashMap<>();
             if (Files.isRegularFile(groupsPath())) {
                 String raw = Files.readString(groupsPath(), StandardCharsets.UTF_8);
-                Map<String, StoredGroup> parsed = parseJsonOrNull(raw, GROUPS_MAP_TYPE);
-                if (parsed != null) {
-                    for (Map.Entry<String, StoredGroup> e : parsed.entrySet()) {
-                        if (e.getValue() != null) {
-                            e.getValue().name = e.getKey().toLowerCase(Locale.ROOT);
-                            GroupRecord rec = fromStoredGroup(e.getValue());
-                            groups.put(rec.name(), rec);
-                        }
+                Map<String, StoredGroup> parsed = parseFileJson(raw, GROUPS_MAP_TYPE, groupsPath());
+                for (Map.Entry<String, StoredGroup> e : parsed.entrySet()) {
+                    if (e.getValue() != null) {
+                        e.getValue().name = e.getKey().toLowerCase(Locale.ROOT);
+                        GroupRecord rec = fromStoredGroup(e.getValue());
+                        groups.put(rec.name(), rec);
                     }
                 }
             }
@@ -227,14 +225,12 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, TrackRecord> tracks = new LinkedHashMap<>();
             if (Files.isRegularFile(tracksPath())) {
                 String raw = Files.readString(tracksPath(), StandardCharsets.UTF_8);
-                Map<String, StoredTrack> parsed = parseJsonOrNull(raw, TRACKS_MAP_TYPE);
-                if (parsed != null) {
-                    for (Map.Entry<String, StoredTrack> e : parsed.entrySet()) {
-                        if (e.getValue() != null) {
-                            e.getValue().name = e.getKey().toLowerCase(Locale.ROOT);
-                            TrackRecord rec = fromStoredTrack(e.getValue());
-                            tracks.put(rec.name(), rec);
-                        }
+                Map<String, StoredTrack> parsed = parseFileJson(raw, TRACKS_MAP_TYPE, tracksPath());
+                for (Map.Entry<String, StoredTrack> e : parsed.entrySet()) {
+                    if (e.getValue() != null) {
+                        e.getValue().name = e.getKey().toLowerCase(Locale.ROOT);
+                        TrackRecord rec = fromStoredTrack(e.getValue());
+                        tracks.put(rec.name(), rec);
                     }
                 }
             }
@@ -242,10 +238,8 @@ public final class JsonLocalStorage implements LocalStorage {
             List<LogEntry> logs = new ArrayList<>();
             if (Files.isRegularFile(logsPath())) {
                 String raw = Files.readString(logsPath(), StandardCharsets.UTF_8);
-                List<LogEntry> parsed = parseJsonOrNull(raw, LOGS_LIST_TYPE);
-                if (parsed != null) {
-                    logs.addAll(parsed);
-                }
+                List<LogEntry> parsed = parseFileJson(raw, LOGS_LIST_TYPE, logsPath());
+                logs.addAll(parsed);
             }
 
             Map<UUID, UserRecord> users = new LinkedHashMap<>();
@@ -255,16 +249,13 @@ public final class JsonLocalStorage implements LocalStorage {
                         if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(".json")) {
                             continue;
                         }
-                        try {
-                            String raw = Files.readString(file, StandardCharsets.UTF_8);
-                            StoredUser su = PRETTY_GSON.fromJson(raw, StoredUser.class);
-                            if (su != null && su.uuid != null && !su.uuid.isBlank()) {
-                                UserRecord user = fromStoredUser(su);
-                                if (user.uuid() != null) {
-                                    users.put(user.uuid(), user);
-                                }
+                        String raw = Files.readString(file, StandardCharsets.UTF_8);
+                        StoredUser su = parseFileJson(raw, StoredUser.class, file);
+                        if (su.uuid != null && !su.uuid.isBlank()) {
+                            UserRecord user = fromStoredUser(su);
+                            if (user.uuid() != null) {
+                                users.put(user.uuid(), user);
                             }
-                        } catch (RuntimeException | IOException ignored) {
                         }
                     }
                 }
@@ -299,10 +290,8 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, StoredGroup> groupsMap = new LinkedHashMap<>();
             if (Files.isRegularFile(groupsPath())) {
                 String raw = Files.readString(groupsPath(), StandardCharsets.UTF_8);
-                Map<String, StoredGroup> existing = parseJsonOrNull(raw, GROUPS_MAP_TYPE);
-                if (existing != null) {
-                    groupsMap.putAll(existing);
-                }
+                Map<String, StoredGroup> existing = parseFileJson(raw, GROUPS_MAP_TYPE, groupsPath());
+                groupsMap.putAll(existing);
             }
             String key = group.name().toLowerCase(Locale.ROOT);
             groupsMap.put(key, toStoredGroup(group));
@@ -316,10 +305,8 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, StoredGroup> groupsMap = new LinkedHashMap<>();
             if (Files.isRegularFile(groupsPath())) {
                 String raw = Files.readString(groupsPath(), StandardCharsets.UTF_8);
-                Map<String, StoredGroup> existing = parseJsonOrNull(raw, GROUPS_MAP_TYPE);
-                if (existing != null) {
-                    groupsMap.putAll(existing);
-                }
+                Map<String, StoredGroup> existing = parseFileJson(raw, GROUPS_MAP_TYPE, groupsPath());
+                groupsMap.putAll(existing);
             }
             groupsMap.remove(key);
             atomicWriteJson(groupsPath(), groupsMap);
@@ -334,10 +321,8 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, StoredTrack> tracksMap = new LinkedHashMap<>();
             if (Files.isRegularFile(tracksPath())) {
                 String raw = Files.readString(tracksPath(), StandardCharsets.UTF_8);
-                Map<String, StoredTrack> existing = parseJsonOrNull(raw, TRACKS_MAP_TYPE);
-                if (existing != null) {
-                    tracksMap.putAll(existing);
-                }
+                Map<String, StoredTrack> existing = parseFileJson(raw, TRACKS_MAP_TYPE, tracksPath());
+                tracksMap.putAll(existing);
             }
             String key = track.name().toLowerCase(Locale.ROOT);
             tracksMap.put(key, toStoredTrack(track));
@@ -351,10 +336,8 @@ public final class JsonLocalStorage implements LocalStorage {
             Map<String, StoredTrack> tracksMap = new LinkedHashMap<>();
             if (Files.isRegularFile(tracksPath())) {
                 String raw = Files.readString(tracksPath(), StandardCharsets.UTF_8);
-                Map<String, StoredTrack> existing = parseJsonOrNull(raw, TRACKS_MAP_TYPE);
-                if (existing != null) {
-                    tracksMap.putAll(existing);
-                }
+                Map<String, StoredTrack> existing = parseFileJson(raw, TRACKS_MAP_TYPE, tracksPath());
+                tracksMap.putAll(existing);
             }
             tracksMap.remove(key);
             atomicWriteJson(tracksPath(), tracksMap);
@@ -366,10 +349,8 @@ public final class JsonLocalStorage implements LocalStorage {
             List<LogEntry> logs = new ArrayList<>();
             if (Files.isRegularFile(logsPath())) {
                 String raw = Files.readString(logsPath(), StandardCharsets.UTF_8);
-                List<LogEntry> existing = parseJsonOrNull(raw, LOGS_LIST_TYPE);
-                if (existing != null) {
-                    logs.addAll(existing);
-                }
+                List<LogEntry> existing = parseFileJson(raw, LOGS_LIST_TYPE, logsPath());
+                logs.addAll(existing);
             }
             logs.add(entry);
             if (logs.size() > MAX_LOG_ENTRIES) {
@@ -386,8 +367,8 @@ public final class JsonLocalStorage implements LocalStorage {
                 return List.of();
             }
             String raw = Files.readString(logsPath(), StandardCharsets.UTF_8);
-            List<LogEntry> existing = parseJsonOrNull(raw, LOGS_LIST_TYPE);
-            if (existing == null || existing.isEmpty()) {
+            List<LogEntry> existing = parseFileJson(raw, LOGS_LIST_TYPE, logsPath());
+            if (existing.isEmpty()) {
                 return List.of();
             }
             int lim = limit > 0 ? limit : MAX_LOG_ENTRIES;
@@ -651,6 +632,20 @@ public final class JsonLocalStorage implements LocalStorage {
 
     public static JsonObject parseRawJson(String raw) {
         return JsonParser.parseString(raw).getAsJsonObject();
+    }
+
+    private static <T> T parseFileJson(String raw, Type type, Path file) throws IOException {
+        try {
+            T parsed = PRETTY_GSON.fromJson(raw, type);
+            if (parsed == null) {
+                throw new IOException("Corrupt or empty JSON in " + file + ": decoded to null");
+            }
+            return parsed;
+        } catch (IOException error) {
+            throw error;
+        } catch (RuntimeException error) {
+            throw new IOException("Corrupt JSON in " + file + ": " + error.getMessage(), error);
+        }
     }
 
     private static <T> T parseJsonOrNull(String raw, Type type) {

@@ -33,6 +33,7 @@ class PaperConfigTest {
 
         // Switching only mode to "bridge" + providing a read token must stay fail-closed on writes.
         bundled.set("mode", "bridge");
+        bundled.set("bridge.token-file", "");
         bundled.set("api.token", "inline-token-0123456789");
         PaperConfig bridge = PaperConfig.from(bundled, dataFolder, null, null);
         assertFalse(bridge.isStandalone());
@@ -43,6 +44,7 @@ class PaperConfigTest {
     @Test
     void readsDefaultsAndInlineToken() throws Exception {
         YamlConfiguration config = new YamlConfiguration();
+        config.set("mode", "bridge");
         config.set("api.token", "inline-token-0123456789");
 
         PaperConfig parsed = PaperConfig.from(config, dataFolder, null);
@@ -68,6 +70,7 @@ class PaperConfigTest {
     @Test
     void envTokenWinsAndRemoteHttpIsFlagged() throws Exception {
         YamlConfiguration config = new YamlConfiguration();
+        config.set("mode", "bridge");
         config.set("api.url", "http://perms.internal:8737");
         config.set("api.token", "inline-token-0123456789");
 
@@ -81,6 +84,7 @@ class PaperConfigTest {
     void readsTokenFileRelativeToDataFolder() throws Exception {
         Files.writeString(dataFolder.resolve("token"), "file-token-0123456789\n");
         YamlConfiguration config = new YamlConfiguration();
+        config.set("mode", "bridge");
         config.set("api.token-file", "token");
 
         PaperConfig parsed = PaperConfig.from(config, dataFolder, null);
@@ -91,6 +95,7 @@ class PaperConfigTest {
     @Test
     void rejectsUrlWithoutHost() {
         YamlConfiguration config = new YamlConfiguration();
+        config.set("mode", "bridge");
         config.set("api.url", "http:/api");
         config.set("api.token", "inline-token-0123456789");
         assertThrows(PaperConfig.PaperConfigException.class,
@@ -100,15 +105,18 @@ class PaperConfigTest {
     @Test
     void rejectsMissingShortAndInvalidConfig() {
         YamlConfiguration missing = new YamlConfiguration();
+        missing.set("mode", "bridge");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(missing, dataFolder, null));
 
         YamlConfiguration shortToken = new YamlConfiguration();
+        shortToken.set("mode", "bridge");
         shortToken.set("api.token", "short");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(shortToken, dataFolder, null));
 
         YamlConfiguration badScheme = new YamlConfiguration();
+        badScheme.set("mode", "bridge");
         badScheme.set("api.url", "ftp://example.invalid");
         badScheme.set("api.token", "inline-token-0123456789");
         assertThrows(PaperConfig.PaperConfigException.class,
@@ -118,12 +126,14 @@ class PaperConfigTest {
     @Test
     void writeEnabledRequiresValidWriteTokenAndParsesSseAndIntegrations() throws Exception {
         YamlConfiguration missingWrite = new YamlConfiguration();
+        missingWrite.set("mode", "bridge");
         missingWrite.set("api.token", "inline-token-0123456789");
         missingWrite.set("write.enabled", true);
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(missingWrite, dataFolder, null, null));
 
         YamlConfiguration shortWrite = new YamlConfiguration();
+        shortWrite.set("mode", "bridge");
         shortWrite.set("api.token", "inline-token-0123456789");
         shortWrite.set("write.enabled", true);
         shortWrite.set("api.write-token", "too-short");
@@ -132,6 +142,7 @@ class PaperConfigTest {
 
         Files.writeString(dataFolder.resolve("write-token"), "file-write-token-0123456789\n");
         YamlConfiguration validFileWrite = new YamlConfiguration();
+        validFileWrite.set("mode", "bridge");
         validFileWrite.set("api.token", "inline-token-0123456789");
         validFileWrite.set("api.write-token-file", "write-token");
         validFileWrite.set("server-name", "lobby");
@@ -228,6 +239,7 @@ class PaperConfigTest {
         Files.writeString(dataFolder.resolve("write.token"),
                 "# Gate write token\nwrite-token-fedcba9876543210\n");
         YamlConfiguration rotation = new YamlConfiguration();
+        rotation.set("mode", "bridge");
         rotation.set("api.token-file", "token");
         rotation.set("api.write-token-file", "write.token");
         rotation.set("write.enabled", true);
@@ -238,23 +250,27 @@ class PaperConfigTest {
         // Comment-only token file must be rejected
         Files.writeString(dataFolder.resolve("comments-only.token"), "# nothing here\n   \n");
         YamlConfiguration commentOnly = new YamlConfiguration();
+        commentOnly.set("mode", "bridge");
         commentOnly.set("api.token-file", "comments-only.token");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(commentOnly, dataFolder, null, null));
 
         // Missing token file & directory as token file
         YamlConfiguration missingFile = new YamlConfiguration();
+        missingFile.set("mode", "bridge");
         missingFile.set("api.token-file", "does-not-exist.token");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(missingFile, dataFolder, null, null));
         Files.createDirectories(dataFolder.resolve("dir-as-token"));
         YamlConfiguration dirToken = new YamlConfiguration();
+        dirToken.set("mode", "bridge");
         dirToken.set("api.token-file", "dir-as-token");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(dirToken, dataFolder, null, null));
 
         // Overlapping read & write tokens must be rejected
         YamlConfiguration overlap = new YamlConfiguration();
+        overlap.set("mode", "bridge");
         overlap.set("api.token", "same-token-0123456789abcdef");
         overlap.set("write.enabled", true);
         overlap.set("api.write-token", "same-token-0123456789abcdef");
@@ -263,6 +279,7 @@ class PaperConfigTest {
 
         // Whitespace/CRLF inside inline token must be rejected
         YamlConfiguration badTokenChars = new YamlConfiguration();
+        badTokenChars.set("mode", "bridge");
         badTokenChars.set("api.token", "bad-token-012345\r\nX-Inject: yes");
         assertThrows(PaperConfig.PaperConfigException.class,
                 () -> PaperConfig.from(badTokenChars, dataFolder, null, null));
@@ -297,6 +314,7 @@ class PaperConfigTest {
 
         // API URL port out of range
         YamlConfiguration badApiPort = new YamlConfiguration();
+        badApiPort.set("mode", "bridge");
         badApiPort.set("api.url", "http://127.0.0.1:99999");
         badApiPort.set("api.token", "inline-token-0123456789abcdef");
         assertThrows(PaperConfig.PaperConfigException.class,
@@ -304,6 +322,7 @@ class PaperConfigTest {
 
         // Clamping & boolean toggles all respected
         YamlConfiguration toggles = new YamlConfiguration();
+        toggles.set("mode", "bridge");
         toggles.set("api.url", "https://hub.example.com:8737");
         toggles.set("api.token", "inline-token-0123456789abcdef");
         toggles.set("refresh-seconds", -10);

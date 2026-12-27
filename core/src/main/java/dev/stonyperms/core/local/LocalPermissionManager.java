@@ -38,9 +38,11 @@ import dev.stonyperms.core.VerboseSessionResult;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.zip.GZIPInputStream;
@@ -49,6 +51,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -87,6 +90,7 @@ public final class LocalPermissionManager implements AutoCloseable {
     private static final int MAX_EDITOR_USERS = 500;
     private static final int MAX_KNOWN_PERMISSIONS = 5000;
     private static final int MAX_EDITOR_CONTEXTS = 16;
+    private static final long MAX_IMPORT_BYTES = 16L * 1024L * 1024L;
     private static final int MAX_EDITOR_TEXT_LEN = 128;
     private static final int MAX_EDITOR_PERM_LEN = 256;
     private static final long WEB_SESSION_TTL_MS = 2L * 3600L * 1000L;
@@ -222,6 +226,21 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public long revision() {
         return revision.get();
+    }
+
+    @FunctionalInterface
+    public interface LockedRead<T> {
+        T get() throws ApiException, IOException;
+    }
+
+    /** Runs a read operation under one consistent read lock (read locks are reentrant). */
+    public <T> T underReadLock(LockedRead<T> action) throws ApiException, IOException {
+        rw.readLock().lock();
+        try {
+            return action.get();
+        } finally {
+            rw.readLock().unlock();
+        }
     }
 
     public String generation() {
@@ -873,6 +892,19 @@ public final class LocalPermissionManager implements AutoCloseable {
             Map<String, String> contexts,
             boolean setPrimary,
             String actor) throws IOException {
+        return setParent(idOrName, groupName, mode, durationSeconds, expiry, contexts, setPrimary, actor, false);
+    }
+
+    public MutationResult setParent(
+            String idOrName,
+            String groupName,
+            ParentMode mode,
+            long durationSeconds,
+            long expiry,
+            Map<String, String> contexts,
+            boolean setPrimary,
+            String actor,
+            boolean createIfMissingUuid) throws IOException {
         String cleanGroup = requireEntityKey(groupName, "group");
         ParentMode effectiveMode = mode == null ? ParentMode.ADD : mode;
         Map<String, String> cleanCtx = MetaEntry.normalizeContexts(contexts);
@@ -880,7 +912,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         long effExpiry = resolveExpiry(durationSeconds, expiry, now);
         String tempMod = modeToModifier(effectiveMode);
 
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             if (!groups.containsKey(cleanGroup)) {
                 throw new ApiException(404, "group_not_found", "group not found: " + cleanGroup);
             }
@@ -914,17 +946,35 @@ public final class LocalPermissionManager implements AutoCloseable {
     }
 
     public MutationResult setPrimaryGroup(String idOrName, String groupName, String actor) throws IOException {
+        return setPrimaryGroup(idOrName, groupName, actor, false);
+    }
+
+    public MutationResult setPrimaryGroup(
+            String idOrName, String groupName, String actor, boolean createIfMissingUuid) throws IOException {
         String cleanGroup = requireEntityKey(groupName, "group");
-        return mutateUser(idOrName, actor, (u, out) -> {
+        long now = nowEpoch();
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             if (!groups.containsKey(cleanGroup)) {
                 throw new ApiException(404, "group_not_found", "group not found: " + cleanGroup);
             }
-            if (u.primaryGroup().equalsIgnoreCase(cleanGroup)) {
+            boolean hasGlobalParent = false;
+            for (ParentEntry p : u.parents()) {
+                if (p.group().equalsIgnoreCase(cleanGroup) && p.contexts().isEmpty() && !p.isExpired(now)) {
+                    hasGlobalParent = true;
+                    break;
+                }
+            }
+            List<ParentEntry> parents = u.parents();
+            if (!hasGlobalParent) {
+                parents = new ArrayList<>(parents);
+                parents.add(new ParentEntry(cleanGroup, 0L, Map.of()));
+            }
+            if (u.primaryGroup().equalsIgnoreCase(cleanGroup) && hasGlobalParent) {
                 out.changed = false;
                 return;
             }
             out.next = new UserRecord(
-                    u.uuid(), u.username(), cleanGroup, u.parents(), u.nodes(),
+                    u.uuid(), u.username(), cleanGroup, parents, u.nodes(),
                     u.meta(), u.prefixes(), u.suffixes(), u.metaEntries());
             out.audit = "Set primary group to '" + cleanGroup + "'";
         });
@@ -939,13 +989,26 @@ public final class LocalPermissionManager implements AutoCloseable {
             Map<String, String> contexts,
             String modifier,
             String actor) throws IOException {
+        return setPermission(idOrName, key, value, durationSeconds, expiry, contexts, modifier, actor, false);
+    }
+
+    public MutationResult setPermission(
+            String idOrName,
+            String key,
+            boolean value,
+            long durationSeconds,
+            long expiry,
+            Map<String, String> contexts,
+            String modifier,
+            String actor,
+            boolean createIfMissingUuid) throws IOException {
         String normKey = normalizePermKey(key);
         Map<String, String> cleanCtx = MetaEntry.normalizeContexts(contexts);
         long now = nowEpoch();
         long effExpiry = resolveExpiry(durationSeconds, expiry, now);
         String cleanMod = normalizeModifier(modifier);
 
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             List<Node> nextNodes = addNodeWithModifier(
                     u.nodes(), new Node(normKey, value, cleanCtx, effExpiry, "user", 0, true), cleanMod, now);
             out.next = new UserRecord(
@@ -982,6 +1045,20 @@ public final class LocalPermissionManager implements AutoCloseable {
             Map<String, String> contexts,
             String modifier,
             String actor) throws IOException {
+        return setMeta(idOrName, key, value, 0, durationSeconds, expiry, contexts, modifier, actor, false);
+    }
+
+    public MutationResult setMeta(
+            String idOrName,
+            String key,
+            String value,
+            int priority,
+            long durationSeconds,
+            long expiry,
+            Map<String, String> contexts,
+            String modifier,
+            String actor,
+            boolean createIfMissingUuid) throws IOException {
         String cleanKey = requireNonBlank(key, "meta key");
         String cleanVal = value == null ? "" : value;
         Map<String, String> cleanCtx = MetaEntry.normalizeContexts(contexts);
@@ -989,9 +1066,10 @@ public final class LocalPermissionManager implements AutoCloseable {
         long effExpiry = resolveExpiry(durationSeconds, expiry, now);
         String cleanMod = normalizeModifier(modifier);
 
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             MetaMutationResult mm = setMetaEntryList(
-                    u.meta(), u.metaEntries(), new MetaEntry(cleanKey, cleanVal, 0, effExpiry, cleanCtx), cleanMod, now);
+                    u.meta(), u.metaEntries(),
+                    new MetaEntry(cleanKey, cleanVal, priority, effExpiry, cleanCtx), cleanMod, now);
             out.next = new UserRecord(
                     u.uuid(), u.username(), u.primaryGroup(), u.parents(), u.nodes(),
                     mm.meta, u.prefixes(), u.suffixes(), mm.entries);
@@ -1028,6 +1106,21 @@ public final class LocalPermissionManager implements AutoCloseable {
             String mode,
             String modifier,
             String actor) throws IOException {
+        return setAffix(idOrName, isPrefix, priority, value, durationSeconds, expiry, contexts, mode, modifier, actor, false);
+    }
+
+    public MutationResult setAffix(
+            String idOrName,
+            boolean isPrefix,
+            int priority,
+            String value,
+            long durationSeconds,
+            long expiry,
+            Map<String, String> contexts,
+            String mode,
+            String modifier,
+            String actor,
+            boolean createIfMissingUuid) throws IOException {
         String cleanVal = value == null ? "" : value;
         Map<String, String> cleanCtx = MetaEntry.normalizeContexts(contexts);
         long now = nowEpoch();
@@ -1036,7 +1129,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         boolean replaceInCtx = "set".equalsIgnoreCase(mode);
         PriorityMeta pm = new PriorityMeta(priority, cleanVal, effExpiry, cleanCtx);
 
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             List<PriorityMeta> src = isPrefix ? u.prefixes() : u.suffixes();
             List<PriorityMeta> next = replaceInCtx
                     ? setAffixInContextList(src, pm)
@@ -1079,6 +1172,12 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public TrackActionResult stepUserTrack(String idOrName, String trackName, boolean promote, String actor)
             throws IOException {
+        return stepUserTrack(idOrName, trackName, promote, actor, false);
+    }
+
+    public TrackActionResult stepUserTrack(
+            String idOrName, String trackName, boolean promote, String actor, boolean createIfMissingUuid)
+            throws IOException {
         String trackKey = requireEntityKey(trackName, "track");
         UserRecord saved;
         String fromGroup = "";
@@ -1094,7 +1193,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (track.groups().isEmpty()) {
                 throw new ApiException(400, "track_empty", "track contains no groups: " + trackName);
             }
-            UserRecord u = resolveUserLocked(idOrName);
+            UserRecord u = resolveUserLockedForWrite(idOrName, createIfMissingUuid);
             for (String g : track.groups()) {
                 if (u.primaryGroup().equalsIgnoreCase(g)) {
                     fromGroup = g;
@@ -1167,12 +1266,17 @@ public final class LocalPermissionManager implements AutoCloseable {
     }
 
     public MutationResult clearUser(String idOrName, String scope, String actor) throws IOException {
+        return clearUser(idOrName, scope, actor, false);
+    }
+
+    public MutationResult clearUser(
+            String idOrName, String scope, String actor, boolean createIfMissingUuid) throws IOException {
         String cleanScope = (scope == null || scope.isBlank()) ? "all" : scope.trim().toLowerCase(Locale.ROOT);
         if (!cleanScope.equals("all") && !cleanScope.equals("permissions")
                 && !cleanScope.equals("parents") && !cleanScope.equals("meta")) {
             throw new ApiException(400, "invalid_scope", "Invalid clear scope '" + scope + "'");
         }
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             List<Node> nodes = (cleanScope.equals("all") || cleanScope.equals("permissions")) ? List.of() : u.nodes();
             List<ParentEntry> parents = (cleanScope.equals("all") || cleanScope.equals("parents")) ? List.of() : u.parents();
             String primary = cleanScope.equals("all") ? config.defaultGroup() : u.primaryGroup();
@@ -1186,11 +1290,16 @@ public final class LocalPermissionManager implements AutoCloseable {
     }
 
     public MutationResult batchUser(String idOrName, List<BatchOp> operations, String actor) throws IOException {
+        return batchUser(idOrName, operations, actor, false);
+    }
+
+    public MutationResult batchUser(
+            String idOrName, List<BatchOp> operations, String actor, boolean createIfMissingUuid) throws IOException {
         if (operations == null || operations.isEmpty()) {
             throw new ApiException(400, "invalid_batch", "operations must contain at least one item");
         }
         long now = nowEpoch();
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             String primary = u.primaryGroup();
             List<ParentEntry> parents = new ArrayList<>(u.parents());
             List<Node> nodes = new ArrayList<>(u.nodes());
@@ -1288,12 +1397,22 @@ public final class LocalPermissionManager implements AutoCloseable {
     public MutationResult setUserTrack(
             String idOrName, String trackName, String targetGroup, Map<String, String> contexts, String actor)
             throws IOException {
+        return setUserTrack(idOrName, trackName, targetGroup, contexts, actor, false);
+    }
+
+    public MutationResult setUserTrack(
+            String idOrName,
+            String trackName,
+            String targetGroup,
+            Map<String, String> contexts,
+            String actor,
+            boolean createIfMissingUuid) throws IOException {
         String trackKey = requireEntityKey(trackName, "track");
         String cleanTarget = requireEntityKey(targetGroup, "group");
         Map<String, String> cleanCtx = MetaEntry.normalizeContexts(contexts);
         String defGroup = config.defaultGroup();
 
-        return mutateUser(idOrName, actor, (u, out) -> {
+        return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             TrackRecord track = tracks.get(trackKey);
             if (track == null) {
                 throw new ApiException(404, "track_not_found", "track not found");
@@ -1614,6 +1733,10 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (!groups.containsKey(cleanParent)) {
                 throw new ApiException(404, "group_not_found", "parent group not found: " + cleanParent);
             }
+            if (wouldCreateParentCycle(cleanGroup, cleanParent)) {
+                throw new ApiException(400, "invalid_parent",
+                        "group inheritance cycle: '" + cleanGroup + "' cannot inherit from '" + cleanParent + "'");
+            }
             List<ParentEntry> base = effectiveMode == ParentMode.SET ? new ArrayList<>() : g.parents();
             List<ParentEntry> nextParents = addParentWithModifier(
                     base, new ParentEntry(cleanParent, effExpiry, cleanCtx), tempMod, now);
@@ -1653,6 +1776,19 @@ public final class LocalPermissionManager implements AutoCloseable {
             Map<String, String> contexts,
             String modifier,
             String actor) throws IOException {
+        return setGroupMeta(name, key, value, 0, durationSeconds, expiry, contexts, modifier, actor);
+    }
+
+    public MutationResult setGroupMeta(
+            String name,
+            String key,
+            String value,
+            int priority,
+            long durationSeconds,
+            long expiry,
+            Map<String, String> contexts,
+            String modifier,
+            String actor) throws IOException {
         String cleanGroup = requireEntityKey(name, "group");
         String cleanKey = requireNonBlank(key, "meta key");
         String cleanVal = value == null ? "" : value;
@@ -1663,7 +1799,8 @@ public final class LocalPermissionManager implements AutoCloseable {
 
         return mutateGroup(cleanGroup, actor, (g, out) -> {
             MetaMutationResult mm = setMetaEntryList(
-                    g.meta(), g.metaEntries(), new MetaEntry(cleanKey, cleanVal, 0, effExpiry, cleanCtx), cleanMod, now);
+                    g.meta(), g.metaEntries(),
+                    new MetaEntry(cleanKey, cleanVal, priority, effExpiry, cleanCtx), cleanMod, now);
             out.next = new GroupRecord(
                     g.name(), g.displayName(), g.weight(), g.parents(), g.nodes(),
                     mm.meta, g.prefixes(), g.suffixes(), mm.entries);
@@ -1776,6 +1913,10 @@ public final class LocalPermissionManager implements AutoCloseable {
             }
             if (!groups.containsKey(cleanTarget)) {
                 throw new ApiException(404, "group_not_found", "group not found");
+            }
+            if (wouldCreateParentCycle(cleanGroup, cleanTarget)) {
+                throw new ApiException(400, "invalid_parent",
+                        "group inheritance cycle: '" + cleanGroup + "' cannot inherit from '" + cleanTarget + "'");
             }
             Set<String> trackSet = trackGroupSet(track);
             List<ParentEntry> kept = new ArrayList<>();
@@ -2327,15 +2468,32 @@ public final class LocalPermissionManager implements AutoCloseable {
         if (!name.toLowerCase(Locale.ROOT).endsWith(".spedit")) {
             name = name + ".spedit";
         }
-        Path path = config.storageDir().resolve("imports").resolve(name);
-        if (!Files.isRegularFile(path)) {
+        Path importsDir = config.storageDir().resolve("imports");
+        if (!Files.isDirectory(importsDir)) {
             throw new ApiException(400, "invalid_code", "could not read " + name);
         }
+        Path realImportsDir = importsDir.toRealPath();
+        Path path = realImportsDir.resolve(name).normalize();
+        if (!realImportsDir.equals(path.getParent())) {
+            throw new ApiException(400, "invalid_code", "invalid .spedit file name");
+        }
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path)) {
+            throw new ApiException(400, "invalid_code", "could not read " + name);
+        }
+        Path realPath;
+        try {
+            realPath = path.toRealPath();
+        } catch (IOException error) {
+            throw new ApiException(400, "invalid_code", "could not read " + name);
+        }
+        if (!realPath.startsWith(realImportsDir)) {
+            throw new ApiException(400, "invalid_code", "the .spedit file escapes the imports directory");
+        }
         long maxFileBytes = 2L * PortableWebCodec.MAX_PORTABLE_CODE_BYTES;
-        if (Files.size(path) > maxFileBytes) {
+        if (Files.size(realPath) > maxFileBytes) {
             throw new ApiException(400, "payload_too_large", name + " is too large");
         }
-        String code = Files.readString(path, StandardCharsets.UTF_8).trim();
+        String code = Files.readString(realPath, StandardCharsets.UTF_8).trim();
         if (code.isEmpty()) {
             throw new ApiException(400, "invalid_apply_code", "the .spedit file is empty");
         }
@@ -2697,20 +2855,47 @@ public final class LocalPermissionManager implements AutoCloseable {
         return config.storageDir().resolve("exports");
     }
 
-    private ResolvedExportPath resolveSafeExportPath(String rawName, boolean forWrite) throws ApiException {
+    private ResolvedExportPath resolveSafeExportPath(String rawName, boolean forWrite)
+            throws ApiException, IOException {
         String clean = rawName == null ? "" : rawName.trim();
-        if (clean.isEmpty() || clean.contains("..") || clean.contains("/") || clean.contains("\\")) {
+        if (clean.isEmpty() || clean.contains("..") || clean.contains("/") || clean.contains("\\")
+                || clean.indexOf('\0') >= 0 || hasControlChars(clean)) {
             throw new ApiException(400, "invalid_request",
                     "filename must be a simple name without path separators or '..'");
         }
         Path dir = exportsDir();
+        Path realDir;
+        if (forWrite) {
+            Files.createDirectories(dir);
+            realDir = dir.toRealPath();
+        } else {
+            if (!Files.isDirectory(dir)) {
+                throw new ApiException(404, "not_found", "export file \"" + clean + "\" not found in " + dir);
+            }
+            realDir = dir.toRealPath();
+        }
         String lower = clean.toLowerCase(Locale.ROOT);
         if (forWrite) {
             boolean gz = lower.endsWith(".gz");
             if (!gz && !lower.endsWith(".json")) {
                 clean = clean + ".json";
             }
-            return new ResolvedExportPath(dir.resolve(clean), gz);
+            Path candidate = realDir.resolve(clean).normalize();
+            if (!realDir.equals(candidate.getParent())) {
+                throw new ApiException(400, "invalid_request", "filename escapes the exports directory");
+            }
+            if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                Path real;
+                try {
+                    real = candidate.toRealPath();
+                } catch (IOException error) {
+                    throw new ApiException(400, "invalid_request", "export path is invalid or unreadable");
+                }
+                if (!real.startsWith(realDir)) {
+                    throw new ApiException(400, "invalid_request", "export path escapes the exports directory");
+                }
+            }
+            return new ResolvedExportPath(candidate, gz);
         }
         List<String> candidates = new ArrayList<>();
         candidates.add(clean);
@@ -2719,9 +2904,21 @@ public final class LocalPermissionManager implements AutoCloseable {
             candidates.add(clean + ".json.gz");
         }
         for (String cand : candidates) {
-            Path p = dir.resolve(cand);
+            Path p = realDir.resolve(cand).normalize();
+            if (!realDir.equals(p.getParent())) {
+                continue;
+            }
             if (Files.isRegularFile(p)) {
-                return new ResolvedExportPath(p, cand.toLowerCase(Locale.ROOT).endsWith(".gz"));
+                Path real;
+                try {
+                    real = p.toRealPath();
+                } catch (IOException error) {
+                    throw new ApiException(400, "invalid_request", "export path is invalid or unreadable");
+                }
+                if (!real.startsWith(realDir)) {
+                    throw new ApiException(400, "invalid_request", "export path escapes the exports directory");
+                }
+                return new ResolvedExportPath(real, cand.toLowerCase(Locale.ROOT).endsWith(".gz"));
             }
         }
         throw new ApiException(404, "not_found", "export file \"" + clean + "\" not found in " + dir);
@@ -2788,10 +2985,14 @@ public final class LocalPermissionManager implements AutoCloseable {
     public ImportResult importFromFile(String filename, String forcedFormat, boolean replace, String actor) throws IOException {
         String effActor = (actor == null || actor.isBlank()) ? "Console" : actor.trim();
         ResolvedExportPath resolved = resolveSafeExportPath(filename, false);
-        byte[] data = Files.readAllBytes(resolved.path());
-        if (resolved.gzip()) {
-            try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(data))) {
-                data = gz.readAllBytes();
+        byte[] data;
+        try (InputStream rawIn = Files.newInputStream(resolved.path())) {
+            if (resolved.gzip()) {
+                try (GZIPInputStream gz = new GZIPInputStream(rawIn)) {
+                    data = readBoundedImportStream(gz, MAX_IMPORT_BYTES);
+                }
+            } else {
+                data = readBoundedImportStream(rawIn, MAX_IMPORT_BYTES);
             }
         }
 
@@ -2862,6 +3063,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (replace) {
                 Set<String> keepGroups = new HashSet<>();
                 keepGroups.add("default");
+                keepGroups.add(config.defaultGroup());
                 for (GroupRecord g : importGroups) {
                     keepGroups.add(g.name().toLowerCase(Locale.ROOT));
                 }
@@ -3324,22 +3526,70 @@ public final class LocalPermissionManager implements AutoCloseable {
         boolean changed = true;
     }
 
+    private boolean wouldCreateParentCycle(String childGroup, String newParentGroup) {
+        String child = childGroup.trim().toLowerCase(Locale.ROOT);
+        String start = newParentGroup.trim().toLowerCase(Locale.ROOT);
+        if (child.equals(start)) {
+            return true;
+        }
+        Set<String> visited = new HashSet<>();
+        ArrayDeque<String> stack = new ArrayDeque<>();
+        stack.push(start);
+        while (!stack.isEmpty()) {
+            String current = stack.pop();
+            if (current.equals(child)) {
+                return true;
+            }
+            if (!visited.add(current)) {
+                continue;
+            }
+            GroupRecord group = groups.get(current);
+            if (group == null) {
+                continue;
+            }
+            for (ParentEntry parent : group.parents()) {
+                String next = parent.group().trim().toLowerCase(Locale.ROOT);
+                if (next.equals(child)) {
+                    return true;
+                }
+                if (!visited.contains(next)) {
+                    stack.push(next);
+                }
+            }
+        }
+        return false;
+    }
+
     private MutationResult mutateUser(String idOrName, String actor, UserMutator mutator) throws IOException {
+        return mutateUser(idOrName, actor, false, mutator);
+    }
+
+    private MutationResult mutateUser(
+            String idOrName, String actor, boolean createIfMissingUuid, UserMutator mutator) throws IOException {
         UserRecord saved;
         long rev;
+        boolean createdUser;
         rw.writeLock().lock();
         try {
-            UserRecord existing = resolveUserLocked(idOrName);
+            UserRecord existing = resolveUserLockedForWrite(idOrName, createIfMissingUuid);
+            createdUser = createIfMissingUuid && !users.containsKey(existing.uuid());
             MutableOutcome<UserRecord> out = new MutableOutcome<>();
             mutator.mutate(existing, out);
             if (!out.changed || out.next == null) {
-                return MutationResult.forUser(revision.get(), false, existing);
+                return MutationResult.forUser(revision.get(), false, existing).withChanged(false);
             }
             storage.saveUser(out.next);
+            if (createdUser) {
+                if (!out.next.username().isEmpty() && existing.username().isEmpty()) {
+                    nameToUuid.put(out.next.username().toLowerCase(Locale.ROOT), out.next.uuid());
+                }
+            }
             users.put(existing.uuid(), out.next);
             rev = revision.incrementAndGet();
             if (out.audit != null && !out.audit.isEmpty()) {
                 logActionLocked(actor, "user", userLogTarget(out.next), out.audit);
+            } else if (createdUser) {
+                logActionLocked(actor, "user", userLogTarget(out.next), "Created user");
             }
             saved = out.next;
         } finally {
@@ -3347,6 +3597,29 @@ public final class LocalPermissionManager implements AutoCloseable {
         }
         notifyUserUpdated(rev, saved, actor);
         return MutationResult.forUser(rev, false, saved);
+    }
+
+    private UserRecord resolveUserLockedForWrite(String idOrName, boolean createIfMissingUuid) throws ApiException {
+        String clean = idOrName == null ? "" : idOrName.trim();
+        if (!createIfMissingUuid) {
+            return resolveUserLocked(clean);
+        }
+        if (clean.isEmpty()) {
+            throw new ApiException(400, "invalid_request", "user identifier is required");
+        }
+        UUID uid = tryParseUuid(clean);
+        if (uid != null) {
+            if (NIL_UUID.equals(uid)) {
+                throw new ApiException(400, "invalid_uuid", "uuid cannot be nil");
+            }
+            UserRecord existing = users.get(uid);
+            if (existing != null) {
+                return existing;
+            }
+            return new UserRecord(uid, "", config.defaultGroup(), List.of(), List.of(),
+                    Map.of(), List.of(), List.of(), List.of());
+        }
+        return resolveUserLocked(clean);
     }
 
     private MutationResult mutateGroup(String name, String actor, GroupMutator mutator) throws IOException {
@@ -3361,7 +3634,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             MutableOutcome<GroupRecord> out = new MutableOutcome<>();
             mutator.mutate(existing, out);
             if (!out.changed || out.next == null) {
-                return MutationResult.forGroup(revision.get(), false, false, existing);
+                return MutationResult.forGroup(revision.get(), false, false, existing).withChanged(false);
             }
             storage.saveGroup(out.next);
             groups.put(name, out.next);
@@ -4167,19 +4440,23 @@ public final class LocalPermissionManager implements AutoCloseable {
     }
 
     public static UUID offlinePlayerUuid(String username) {
-        try {
-            byte[] data = ("OfflinePlayer:" + username.toLowerCase(Locale.ROOT)).getBytes(StandardCharsets.UTF_8);
-            byte[] md5 = MessageDigest.getInstance("MD5").digest(data);
-            md5[6] = (byte) ((md5[6] & 0x0f) | 0x30);
-            md5[8] = (byte) ((md5[8] & 0x3f) | 0x80);
-            long msb = 0;
-            long lsb = 0;
-            for (int i = 0; i < 8; i++) msb = (msb << 8) | (md5[i] & 0xffL);
-            for (int i = 8; i < 16; i++) lsb = (lsb << 8) | (md5[i] & 0xffL);
-            return new UUID(msb, lsb);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
+        String name = username == null ? "" : username;
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] readBoundedImportStream(InputStream in, long maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        long total = 0L;
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new ApiException(400, "payload_too_large", "import payload exceeds 16 MiB limit");
+            }
+            out.write(buf, 0, read);
         }
+        return out.toByteArray();
     }
 
     private static String randomHex(int bytes) {

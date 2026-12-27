@@ -27,6 +27,10 @@ import dev.stonyperms.core.UsersPage;
 import dev.stonyperms.core.VerboseSessionResult;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,11 +79,27 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
     @Override
     public FetchResult fetchSnapshot(UUID uuid, Map<String, String> contexts, String etag) {
         Snapshot snap = manager.effectiveSnapshot(uuid, contexts);
-        String nextEtag = manager.generation() + "-" + snap.revision();
+        String nextEtag = snapshotETag(manager.generation(), snap);
         if (etag != null && etag.equals(nextEtag)) {
             return new FetchResult(null, nextEtag, true);
         }
         return new FetchResult(snap, nextEtag, false);
+    }
+
+    private static String snapshotETag(String generation, Snapshot snapshot) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("user", snapshot.user());
+        payload.put("groups", snapshot.groups());
+        payload.put("nodes", snapshot.nodes());
+        String data = JsonLocalStorage.PRETTY_GSON.toJson(payload);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(data.getBytes(StandardCharsets.UTF_8));
+            String hash = HexFormat.of().formatHex(digest, 0, 8);
+            return "\"sp-" + generation + "-" + snapshot.revision() + "-" + hash + "\"";
+        } catch (NoSuchAlgorithmException error) {
+            return "\"sp-" + generation + "-" + snapshot.revision() + "\"";
+        }
     }
 
     @Override

@@ -102,13 +102,14 @@ class SqlLocalStorageTest {
         SqlLocalStorage.TargetSpec mySpec = SqlLocalStorage.buildTargetSpec(
                 SqlLocalStorage.Dialect.MARIADB, tempDir, inline);
         assertTrue(mySpec.jdbcUrl().startsWith("jdbc:mariadb://db.internal:3306/perms"));
-        assertTrue(mySpec.jdbcUrl().contains("sslMode=trust"));
+        assertTrue(mySpec.jdbcUrl().contains("sslMode=verify-ca"));
+        assertFalse(mySpec.jdbcUrl().contains("allowPublicKeyRetrieval"));
         assertFalse(mySpec.redactedTarget().contains("super-secret-pw"));
 
         SqlLocalStorage.TargetSpec pgSpec = SqlLocalStorage.buildTargetSpec(
                 SqlLocalStorage.Dialect.POSTGRESQL, tempDir, inline);
         assertTrue(pgSpec.jdbcUrl().startsWith("jdbc:postgresql://db.internal:5432/perms"));
-        assertTrue(pgSpec.jdbcUrl().contains("sslmode=require"));
+        assertTrue(pgSpec.jdbcUrl().contains("sslmode=verify-ca"));
         assertFalse(pgSpec.redactedTarget().contains("super-secret-pw"));
 
         List<String> pgDdl = SqlLocalStorage.ddlStatements(SqlLocalStorage.Dialect.POSTGRESQL, "sp_");

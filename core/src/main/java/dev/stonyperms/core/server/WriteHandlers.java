@@ -80,7 +80,6 @@ final class WriteHandlers {
 
     ResponsePayload handleUserAddParent(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        ensureWriteUser(id, actor);
         JsonObject obj = parseJsonObject(body);
         String group = getString(obj, "group");
         ParentMode mode = parseParentMode(
@@ -91,7 +90,7 @@ final class WriteHandlers {
         validateExpiryArgs(duration, expiry, mode == ParentMode.ACCUMULATE);
         Map<String, String> contexts = parseContextsObject(obj.get("contexts"));
         boolean setPrimary = getBoolean(obj, "setPrimary", false);
-        MutationResult res = manager.setParent(id, group, mode, duration, expiry, contexts, setPrimary, actor);
+        MutationResult res = manager.setParent(id, group, mode, duration, expiry, contexts, setPrimary, actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
     }
 
@@ -100,9 +99,8 @@ final class WriteHandlers {
         Map<String, String> q = parseQueryParams(exchange);
         boolean tempOnly = "true".equalsIgnoreCase(q.remove("tempOnly"));
         Map<String, String> contexts = parseContextsFromQuery(q);
-        long revBefore = manager.revision();
         MutationResult res = manager.removeParent(id, group, contexts, tempOnly, actor);
-        if (res.revision() == revBefore) {
+        if (!res.changed()) {
             throw new ApiException(404, "parent_not_found", "parent group link does not exist");
         }
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
@@ -110,18 +108,14 @@ final class WriteHandlers {
 
     ResponsePayload handleUserPrimaryGroup(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        ensureWriteUser(id, actor);
         JsonObject obj = parseJsonObject(body);
-        MutationResult res = manager.setPrimaryGroup(id, getString(obj, "group"), actor);
+        MutationResult res = manager.setPrimaryGroup(id, getString(obj, "group"), actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
     }
 
     ResponsePayload handleSubjectSetPermission(HttpExchange exchange, boolean isUser, String subject, byte[] body)
             throws IOException {
         String actor = parseActorHeader(exchange);
-        if (isUser) {
-            ensureWriteUser(subject, actor);
-        }
         JsonObject obj = parseJsonObject(body);
         String key = getString(obj, "key");
         boolean val = getBoolean(obj, "value", true);
@@ -131,7 +125,7 @@ final class WriteHandlers {
         validateExpiryArgs(duration, expiry, false);
         Map<String, String> contexts = parseContextsObject(obj.get("contexts"));
         MutationResult res = isUser
-                ? manager.setPermission(subject, key, val, duration, expiry, contexts, modifier, actor)
+                ? manager.setPermission(subject, key, val, duration, expiry, contexts, modifier, actor, true)
                 : manager.setGroupPermission(subject, key, val, duration, expiry, contexts, modifier, actor);
         return subjectPayload(isUser, res);
     }
@@ -153,11 +147,10 @@ final class WriteHandlers {
             tempOnly = "true".equalsIgnoreCase(q.remove("tempOnly"));
             contexts = parseContextsFromQuery(q);
         }
-        long revBefore = manager.revision();
         MutationResult res = isUser
                 ? manager.unsetPermission(subject, key, contexts, tempOnly, actor)
                 : manager.unsetGroupPermission(subject, key, contexts, tempOnly, actor);
-        if (res.revision() == revBefore) {
+        if (!res.changed()) {
             throw new ApiException(404, "node_not_found", "permission node does not exist");
         }
         return subjectPayload(isUser, res);
@@ -169,19 +162,17 @@ final class WriteHandlers {
         if (!META_KEY_PATTERN.matcher(key == null ? "" : key).matches()) {
             throw new ApiException(400, "invalid_meta_key", "meta key must match ^[a-zA-Z0-9._:-]{1,64}$");
         }
-        if (isUser) {
-            ensureWriteUser(subject, actor);
-        }
         JsonObject obj = parseJsonObject(body);
         String val = getString(obj, "value");
+        int priority = getIntStrict(obj, "priority", 0);
         long duration = getLong(obj, "durationSeconds", 0L);
         long expiry = getLong(obj, "expiry", 0L);
         String modifier = parseTempModifier(getString(obj, "modifier"));
         validateExpiryArgs(duration, expiry, false);
         Map<String, String> contexts = parseContextsObject(obj.get("contexts"));
         MutationResult res = isUser
-                ? manager.setMeta(subject, key, val, duration, expiry, contexts, modifier, actor)
-                : manager.setGroupMeta(subject, key, val, duration, expiry, contexts, modifier, actor);
+                ? manager.setMeta(subject, key, val, priority, duration, expiry, contexts, modifier, actor, true)
+                : manager.setGroupMeta(subject, key, val, priority, duration, expiry, contexts, modifier, actor);
         return subjectPayload(isUser, res);
     }
 
@@ -202,11 +193,10 @@ final class WriteHandlers {
             tempOnly = "true".equalsIgnoreCase(q.remove("tempOnly"));
             contexts = parseContextsFromQuery(q);
         }
-        long revBefore = manager.revision();
         MutationResult res = isUser
                 ? manager.unsetMeta(subject, key, contexts, tempOnly, actor)
                 : manager.unsetGroupMeta(subject, key, contexts, tempOnly, actor);
-        if (res.revision() == revBefore) {
+        if (!res.changed()) {
             throw new ApiException(404, "meta_not_found", "meta key does not exist");
         }
         return subjectPayload(isUser, res);
@@ -215,9 +205,6 @@ final class WriteHandlers {
     ResponsePayload handleSubjectSetAffix(
             HttpExchange exchange, boolean isUser, boolean isPrefix, String subject, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        if (isUser) {
-            ensureWriteUser(subject, actor);
-        }
         JsonObject obj = parseJsonObject(body);
         int priority = getInt(obj, "priority", 0);
         String value = getString(obj, "value");
@@ -231,7 +218,7 @@ final class WriteHandlers {
         validateExpiryArgs(duration, expiry, false);
         Map<String, String> contexts = parseContextsObject(obj.get("contexts"));
         MutationResult res = isUser
-                ? manager.setAffix(subject, isPrefix, priority, value, duration, expiry, contexts, mode, modifier, actor)
+                ? manager.setAffix(subject, isPrefix, priority, value, duration, expiry, contexts, mode, modifier, actor, true)
                 : manager.setGroupAffix(subject, isPrefix, priority, value, duration, expiry, contexts, mode, modifier, actor);
         return subjectPayload(isUser, res);
     }
@@ -274,11 +261,10 @@ final class WriteHandlers {
             contexts = parseContextsFromQuery(q);
         }
 
-        long revBefore = manager.revision();
         MutationResult res = isUser
                 ? manager.removeAffix(subject, isPrefix, priority, value, contexts, tempOnly, actor)
                 : manager.removeGroupAffix(subject, isPrefix, priority, value, contexts, tempOnly, actor);
-        if (res.revision() == revBefore) {
+        if (!res.changed()) {
             throw new ApiException(404,
                     isPrefix ? "prefix_not_found" : "suffix_not_found",
                     (isPrefix ? "prefix" : "suffix") + " priority does not exist");
@@ -289,11 +275,9 @@ final class WriteHandlers {
     ResponsePayload handleUserTrackAction(HttpExchange exchange, String id, boolean promote, byte[] body)
             throws IOException {
         String actor = parseActorHeader(exchange);
-        if (promote) {
-            ensureWriteUser(id, actor);
-        }
         JsonObject obj = parseJsonObject(body);
-        TrackActionResult res = manager.stepUserTrack(id, getString(obj, "track"), promote, actor);
+        TrackActionResult res = manager.stepUserTrack(
+                id, getString(obj, "track"), promote, actor, promote);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("revision", res.revision());
         payload.put("fromGroup", res.fromGroup());
@@ -304,7 +288,6 @@ final class WriteHandlers {
 
     ResponsePayload handleUserClear(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        ensureWriteUser(id, actor);
         String scope = "all";
         if (hasBody(body)) {
             JsonObject obj = parseJsonObject(body);
@@ -313,13 +296,12 @@ final class WriteHandlers {
                 scope = s;
             }
         }
-        MutationResult res = manager.clearUser(id, scope, actor);
+        MutationResult res = manager.clearUser(id, scope, actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
     }
 
     ResponsePayload handleUserBatch(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        ensureWriteUser(id, actor);
         JsonObject obj = parseJsonObject(body);
         JsonArray arr = obj.has("operations") && obj.get("operations").isJsonArray()
                 ? obj.getAsJsonArray("operations") : null;
@@ -354,7 +336,7 @@ final class WriteHandlers {
                     ? o.get("setPrimary").getAsBoolean() : null;
             ops.add(new BatchOp(op, group, key, val, priority, duration, expiry, contexts, setPrimary));
         }
-        MutationResult res = manager.batchUser(id, ops, actor);
+        MutationResult res = manager.batchUser(id, ops, actor, true);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("revision", res.revision());
         payload.put("applied", ops.size());
@@ -364,21 +346,19 @@ final class WriteHandlers {
 
     ResponsePayload handleUserTrackSet(HttpExchange exchange, String id, String track, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        ensureWriteUser(id, actor);
         JsonObject obj = parseJsonObject(body);
         MutationResult res = manager.setUserTrack(
-                id, track, getString(obj, "group"), parseContextsObject(obj.get("contexts")), actor);
+                id, track, getString(obj, "group"), parseContextsObject(obj.get("contexts")), actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
     }
 
     ResponsePayload handleUserTrackClear(HttpExchange exchange, String id, String track) throws IOException {
         String actor = parseActorHeader(exchange);
         Map<String, String> contexts = parseContextsFromQuery(parseQueryParams(exchange));
-        long revBefore = manager.revision();
         MutationResult res = manager.clearUserTrack(id, track, contexts, actor);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("revision", res.revision());
-        payload.put("removed", res.revision() != revBefore);
+        payload.put("removed", res.changed());
         payload.put("user", JsonLocalStorage.toStoredUser(res.user()));
         return jsonPayload(200, res.revision(), payload);
     }
@@ -454,9 +434,8 @@ final class WriteHandlers {
             tempOnly = "true".equalsIgnoreCase(q.remove("tempOnly"));
             contexts = parseContextsFromQuery(q);
         }
-        long revBefore = manager.revision();
         MutationResult res = manager.removeGroupParent(name, parent, contexts, tempOnly, actor);
-        if (res.revision() == revBefore) {
+        if (!res.changed()) {
             throw new ApiException(404, "parent_not_found", "parent group link does not exist");
         }
         return jsonPayload(200, res.revision(), groupRecordMap(res.revision(), res.group()));
@@ -474,11 +453,10 @@ final class WriteHandlers {
     ResponsePayload handleGroupTrackClear(HttpExchange exchange, String name, String track) throws IOException {
         String actor = parseActorHeader(exchange);
         Map<String, String> contexts = parseContextsFromQuery(parseQueryParams(exchange));
-        long revBefore = manager.revision();
         MutationResult res = manager.clearGroupTrack(name, track, contexts, actor);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("revision", res.revision());
-        payload.put("removed", res.revision() != revBefore);
+        payload.put("removed", res.changed());
         payload.put("group", JsonLocalStorage.toStoredGroup(res.group()));
         return jsonPayload(200, res.revision(), payload);
     }
@@ -604,22 +582,6 @@ final class WriteHandlers {
                 getString(obj, "player"),
                 parseContextsObject(obj.get("contexts")));
         return jsonPayload(201, -1L, created);
-    }
-
-    private void ensureWriteUser(String idOrName, String actor) throws IOException {
-        String clean = idOrName == null ? "" : idOrName.trim();
-        if (clean.isEmpty()) {
-            throw new ApiException(400, "invalid_user", "user identifier cannot be empty");
-        }
-        try {
-            UUID parsed = UUID.fromString(clean);
-            if (NIL_UUID.equals(parsed)) {
-                throw new ApiException(400, "invalid_uuid", "uuid cannot be nil");
-            }
-            manager.ensureUserIfUuidMissing(parsed, actor);
-        } catch (IllegalArgumentException ignored) {
-            // Username path: let LocalPermissionManager resolve or throw 404.
-        }
     }
 
     private static ResponsePayload subjectPayload(boolean isUser, MutationResult res) {

@@ -58,6 +58,56 @@ public final class SnapshotCache {
         return Lookup.missing();
     }
 
+    /**
+     * Looks up a cached snapshot for {@code uuid} whose context key matches {@code contextKey}
+     * except for one ignored context key (for example {@code gamemode}). Returns the most
+     * recently fetched matching entry.
+     */
+    public Lookup lookupIgnoringKey(UUID uuid, String contextKey, String ignoredKey, long nowMillis) {
+        if (uuid == null || ignoredKey == null || ignoredKey.isEmpty()) {
+            return Lookup.missing();
+        }
+        String desired = stripSegment(contextKey, ignoredKey);
+        Key bestKey = null;
+        Entry bestEntry = null;
+        for (var mapEntry : entries.entrySet()) {
+            Key key = mapEntry.getKey();
+            if (!uuid.equals(key.uuid())) {
+                continue;
+            }
+            if (!stripSegment(key.contextKey(), ignoredKey).equals(desired)) {
+                continue;
+            }
+            Entry entry = mapEntry.getValue();
+            if (bestEntry == null || entry.fetchedAtMillis() > bestEntry.fetchedAtMillis()) {
+                bestKey = key;
+                bestEntry = entry;
+            }
+        }
+        if (bestEntry == null) {
+            return Lookup.missing();
+        }
+        return lookup(bestKey, nowMillis);
+    }
+
+    private static String stripSegment(String contextKey, String keyName) {
+        if (contextKey == null || contextKey.isEmpty()) {
+            return "";
+        }
+        String prefix = keyName + "=";
+        StringBuilder out = new StringBuilder(contextKey.length());
+        for (String segment : contextKey.split("&")) {
+            if (segment.isEmpty() || segment.startsWith(prefix)) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append('&');
+            }
+            out.append(segment);
+        }
+        return out.toString();
+    }
+
     public Entry entry(Key key) {
         return entries.get(key);
     }

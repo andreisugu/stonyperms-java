@@ -446,12 +446,30 @@ final class HttpCodec {
         return el.isJsonPrimitive() ? el.getAsString() : "";
     }
 
-    static boolean getBoolean(JsonObject obj, String key, boolean def) {
+    static boolean getBoolean(JsonObject obj, String key, boolean def) throws ApiException {
         if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
             return def;
         }
         JsonElement el = obj.get(key);
-        return el.isJsonPrimitive() && el.getAsJsonPrimitive().isBoolean() ? el.getAsBoolean() : def;
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isBoolean()) {
+            throw new ApiException(400, "invalid_body", key + " must be a boolean");
+        }
+        return el.getAsBoolean();
+    }
+
+    static int getIntStrict(JsonObject obj, String key, int def) throws ApiException {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return def;
+        }
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new ApiException(400, "invalid_body", key + " must be an integer");
+        }
+        try {
+            return el.getAsInt();
+        } catch (NumberFormatException error) {
+            throw new ApiException(400, "invalid_body", key + " must be an integer");
+        }
     }
 
     static int getInt(JsonObject obj, String key, int def) {

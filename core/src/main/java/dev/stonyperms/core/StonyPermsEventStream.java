@@ -2,6 +2,9 @@ package dev.stonyperms.core;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -11,11 +14,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -27,6 +37,14 @@ import java.util.function.Consumer;
 public final class StonyPermsEventStream implements AutoCloseable {
 
     private static final String USER_AGENT = "stonyperms-java/0.2";
+    private static final long DEFAULT_IDLE_TIMEOUT_MS = 60_000L;
+
+    /** Parsed payload of the hub's initial {@code connected} SSE event. */
+    public record ConnectedHandshake(String generation, long revision) {
+        public ConnectedHandshake {
+            generation = generation == null ? "" : generation;
+        }
+    }
 
     private final URI eventsUri;
     private final String readToken;
@@ -42,6 +60,15 @@ public final class StonyPermsEventStream implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private final AtomicLong lastEventAtMillis = new AtomicLong(0L);
+    private final List<Consumer<ConnectedHandshake>> handshakeListeners = new CopyOnWriteArrayList<>();
+    private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread t = new Thread(runnable, "stonyperms-sse-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile String hubGeneration = "";
+    private volatile long hubRevision = -1L;
+    private volatile long idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
     private volatile String lastError = "";
     private volatile Thread worker;
     private volatile CompletableFuture<HttpResponse<InputStream>> activeFuture;
@@ -88,6 +115,61 @@ public final class StonyPermsEventStream implements AutoCloseable {
     /** Runs after every successful SSE (re)connect. */
     public void setOnConnect(Runnable onConnect) {
         this.onConnect = onConnect == null ? () -> {} : onConnect;
+    }
+
+    /** Registers a listener invoked with the parsed {@code connected} handshake payload. */
+    public void setOnHandshake(Consumer<ConnectedHandshake> listener) {
+        handshakeListeners.clear();
+        if (listener != null) {
+            handshakeListeners.add(listener);
+        }
+    }
+
+    /** Adds a listener invoked with the parsed {@code connected} handshake payload. */
+    public void addHandshakeListener(Consumer<ConnectedHandshake> listener) {
+        if (listener != null) {
+            handshakeListeners.add(listener);
+        }
+    }
+
+    /** Alias for {@link #setOnHandshake(Consumer)}. */
+    public void setOnConnected(Consumer<ConnectedHandshake> listener) {
+        setOnHandshake(listener);
+    }
+
+    public String lastGeneration() {
+        return hubGeneration;
+    }
+
+    public long lastRevision() {
+        return hubRevision;
+    }
+
+    /** Idle/keepalive watchdog timeout; a socket with no bytes for this long is torn down. */
+    public void setIdleTimeoutMs(long idleTimeoutMs) {
+        if (idleTimeoutMs > 0) {
+            this.idleTimeoutMs = idleTimeoutMs;
+        }
+    }
+
+    public long idleTimeoutMs() {
+        return idleTimeoutMs;
+    }
+
+    public String generation() {
+        return hubGeneration;
+    }
+
+    public String hubGeneration() {
+        return hubGeneration;
+    }
+
+    public long revision() {
+        return hubRevision;
+    }
+
+    public long hubRevision() {
+        return hubRevision;
     }
 
     public boolean connected() {
@@ -151,7 +233,14 @@ public final class StonyPermsEventStream implements AutoCloseable {
         CompletableFuture<HttpResponse<InputStream>> future =
                 http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         this.activeFuture = future;
-        HttpResponse<InputStream> response = future.get();
+        HttpResponse<InputStream> response;
+        try {
+            response = future.get(Math.max(100L, idleTimeoutMs), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException timeout) {
+            future.cancel(true);
+            activeFuture = null;
+            throw new HttpTimeoutException("SSE response headers timed out");
+        }
         InputStream stream = response.body();
         this.activeStream = stream;
 
@@ -166,12 +255,27 @@ public final class StonyPermsEventStream implements AutoCloseable {
             return false;
         }
 
+        lastEventAtMillis.set(System.currentTimeMillis());
+        long checkMs = Math.max(50L, Math.min(1000L, idleTimeoutMs / 4L));
+        ScheduledFuture<?> watch = watchdog.scheduleAtFixedRate(() -> {
+            if (closed.get()) {
+                return;
+            }
+            long last = lastEventAtMillis.get();
+            if (last > 0L && System.currentTimeMillis() - last > idleTimeoutMs) {
+                lastError = "SSE keepalive timeout";
+                closeActiveStream();
+            }
+        }, checkMs, checkMs, TimeUnit.MILLISECONDS);
+
         boolean sawConnected = false;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+        try {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             String eventName = null;
             StringBuilder data = new StringBuilder();
             String line;
             while (!closed.get() && (line = reader.readLine()) != null) {
+                lastEventAtMillis.set(System.currentTimeMillis());
                 if (line.isEmpty()) {
                     if (eventName != null || data.length() > 0) {
                         if (dispatchFrame(eventName, data.toString(), onConnected)) {
@@ -195,13 +299,54 @@ public final class StonyPermsEventStream implements AutoCloseable {
                     data.append(stripFieldPrefix(line, "data:"));
                 }
             }
+            }
+        } finally {
+            watch.cancel(false);
         }
         return sawConnected;
+    }
+
+    private ConnectedHandshake parseConnected(String payload) {
+        try {
+            if (payload == null || payload.isBlank()) {
+                return new ConnectedHandshake("", -1L);
+            }
+            JsonElement parsed = JsonParser.parseString(payload);
+            if (parsed == null || !parsed.isJsonObject()) {
+                return new ConnectedHandshake("", -1L);
+            }
+            JsonObject obj = parsed.getAsJsonObject();
+            String gen = "";
+            JsonElement genEl = obj.get("generation");
+            if (genEl != null && !genEl.isJsonNull() && genEl.isJsonPrimitive()) {
+                gen = genEl.getAsString();
+            }
+            long rev = -1L;
+            JsonElement revEl = obj.get("revision");
+            if (revEl != null && !revEl.isJsonNull() && revEl.isJsonPrimitive()
+                    && revEl.getAsJsonPrimitive().isNumber()) {
+                rev = revEl.getAsLong();
+            }
+            return new ConnectedHandshake(gen, rev);
+        } catch (RuntimeException ignored) {
+            return new ConnectedHandshake("", -1L);
+        }
     }
 
     private boolean dispatchFrame(String eventName, String payload, Runnable onConnected) {
         lastEventAtMillis.set(System.currentTimeMillis());
         if ("connected".equals(eventName)) {
+            ConnectedHandshake handshake = parseConnected(payload);
+            hubGeneration = handshake.generation();
+            if (handshake.revision() >= 0L) {
+                hubRevision = handshake.revision();
+            }
+            for (Consumer<ConnectedHandshake> listener : handshakeListeners) {
+                try {
+                    listener.accept(handshake);
+                } catch (RuntimeException ignored) {
+                }
+            }
             onConnected.run();
             return true;
         }
@@ -291,5 +436,6 @@ public final class StonyPermsEventStream implements AutoCloseable {
             thread.interrupt();
         }
         http.shutdownNow();
+        watchdog.shutdownNow();
     }
 }

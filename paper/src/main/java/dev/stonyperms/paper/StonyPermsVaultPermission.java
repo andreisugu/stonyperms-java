@@ -6,6 +6,7 @@ import dev.stonyperms.core.GroupRef;
 import dev.stonyperms.core.Node;
 import dev.stonyperms.core.ParentMode;
 import dev.stonyperms.core.Tri;
+import dev.stonyperms.core.local.LocalPermissionEngine;
 import net.milkbowl.vault.permission.Permission;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -33,6 +34,7 @@ public final class StonyPermsVaultPermission extends Permission {
     private final Function<Player, Map<String, String>> playerContexts;
     private final Function<String, Map<String, String>> worldContexts;
     private final Map<String, GroupRecord> cachedGroups = new ConcurrentHashMap<>();
+    private final LocalPermissionEngine engine = new LocalPermissionEngine();
 
     public StonyPermsVaultPermission(
             Plugin plugin,
@@ -193,24 +195,10 @@ public final class StonyPermsVaultPermission extends Permission {
         if (record == null) {
             return false;
         }
-        String target = permission.toLowerCase(Locale.ROOT).trim();
         Map<String, String> ctx = worldContexts.apply(world);
-        long now = Instant.now().getEpochSecond();
-
-        for (Node n : record.nodes()) {
-            if (!n.isWildcard() && n.active(now, ctx) && n.key().equals(target)) {
-                return n.value();
-            }
-        }
-        Node best = null;
-        for (Node n : record.nodes()) {
-            if (n.isWildcard() && n.active(now, ctx) && n.matchesPermission(target)) {
-                if (best == null || n.key().length() > best.key().length()) {
-                    best = n;
-                }
-            }
-        }
-        return best != null && best.value();
+        Map<String, GroupRecord> allGroups = new LinkedHashMap<>(cachedGroups);
+        LocalPermissionEngine.EngineCheckResult res = engine.groupPermissionValue(record, allGroups, permission, ctx);
+        return res.result() == Tri.TRUE;
     }
 
     @Override
@@ -332,7 +320,7 @@ public final class StonyPermsVaultPermission extends Permission {
 
     @Override
     public String[] getGroups() {
-        return cachedGroups.keySet().toArray(String[]::new);
+        return cachedGroups.values().stream().map(GroupRecord::name).toArray(String[]::new);
     }
 
     private Map<String, String> resolveContexts(String world, OfflinePlayer player) {

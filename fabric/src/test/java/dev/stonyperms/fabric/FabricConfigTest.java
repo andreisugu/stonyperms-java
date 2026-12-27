@@ -28,12 +28,12 @@ class FabricConfigTest {
         assertTrue(Files.exists(tomlFile));
         String raw = Files.readString(tomlFile);
         assertTrue(raw.contains("config_version = 3"));
-        assertTrue(raw.contains("web_paste_url = \"https://paste.stonyperms.192015145.xyz\""));
+        assertTrue(raw.contains("web_paste_url = \"https://stonyperms-paste.192015145.xyz\""));
         assertTrue(raw.contains("[standalone.database]"));
         assertTrue(raw.contains("[bridge]"));
 
         assertTrue(config.isStandalone());
-        assertEquals("https://paste.stonyperms.192015145.xyz", config.standalone().webPasteUrl());
+        assertEquals("https://stonyperms-paste.192015145.xyz", config.standalone().webPasteUrl());
         assertEquals(FabricConfig.Mode.STANDALONE, config.mode());
         assertNull(config.apiUrl());
         assertTrue(config.writeEnabled());

@@ -30,7 +30,7 @@ class PaperConfigTest {
         assertTrue(standalone.isStandalone());
         assertTrue(standalone.writeEnabled());
         assertFalse(standalone.sseEnabled());
-        assertEquals("https://paste.stonyperms.192015145.xyz", standalone.standalone().webPasteUrl());
+        assertEquals("https://stonyperms-paste.192015145.xyz", standalone.standalone().webPasteUrl());
 
         // Switching only mode to "bridge" + providing a read token must stay fail-closed on writes.
         bundled.set("mode", "bridge");
@@ -307,7 +307,7 @@ class PaperConfigTest {
         // web-paste-url default, custom, disabled, and invalid
         YamlConfiguration pasteDefault = new YamlConfiguration();
         pasteDefault.set("mode", "standalone");
-        assertEquals("https://paste.stonyperms.192015145.xyz",
+        assertEquals("https://stonyperms-paste.192015145.xyz",
                 PaperConfig.from(pasteDefault, dataFolder, null, null).standalone().webPasteUrl());
 
         YamlConfiguration pasteCustom = new YamlConfiguration();
@@ -346,7 +346,7 @@ class PaperConfigTest {
         Path omittedFile = omittedDir.resolve("config.yml");
         Files.writeString(omittedFile, "mode: standalone\nstandalone:\n  default-group: default\n");
         YamlConfiguration omittedKey = YamlConfiguration.loadConfiguration(omittedFile.toFile());
-        assertEquals("https://paste.stonyperms.192015145.xyz",
+        assertEquals("https://stonyperms-paste.192015145.xyz",
                 PaperConfig.from(omittedKey, omittedDir, null, null).standalone().webPasteUrl());
 
         YamlConfiguration badPaste = new YamlConfiguration();

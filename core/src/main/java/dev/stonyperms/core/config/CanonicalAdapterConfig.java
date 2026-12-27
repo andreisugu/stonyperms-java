@@ -117,7 +117,7 @@ public final class CanonicalAdapterConfig {
                 # Zero-knowledge E2E-encrypted ephemeral paste relay (SP1E) for short /sp editor,
                 # /sp tree, /sp verbose paste links and /sp applyedits p1_... codes.
                 # Set to "" or "disabled" to skip external requests and always use inline #data=sp1_... links.
-                web_paste_url = "https://paste.stonyperms.192015145.xyz"
+                web_paste_url = "https://stonyperms-paste.192015145.xyz"
                 expiry_cleanup_seconds = 60
                 # Set write_enabled = false to make standalone mode read-only.
                 write_enabled = true

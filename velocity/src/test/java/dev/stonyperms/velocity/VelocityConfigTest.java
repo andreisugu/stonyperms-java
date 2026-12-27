@@ -39,7 +39,7 @@ class VelocityConfigTest {
         assertEquals("json", cfg.standalone().storageType());
         assertEquals("default", cfg.standalone().defaultGroup());
         assertEquals("stored", cfg.standalone().primaryGroupCalculation());
-        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
+        assertEquals("https://stonyperms-paste.192015145.xyz", cfg.standalone().webPasteUrl());
         assertTrue(cfg.standaloneWriteEnabled());
     }
 
@@ -134,7 +134,7 @@ class VelocityConfigTest {
         assertFalse(cfg.standaloneWriteEnabled());
         assertFalse(cfg.standalone().auditLogEnabled());
         assertEquals("https://perms.example.com", cfg.standalone().webBaseUrl());
-        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
+        assertEquals("https://stonyperms-paste.192015145.xyz", cfg.standalone().webPasteUrl());
         assertEquals(120L, cfg.standalone().expiryCleanupSeconds());
         assertEquals("super-secret-pw", cfg.standalone().database().resolvePassword(null, null));
         assertEquals(5432, cfg.standalone().database().port());

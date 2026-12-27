@@ -31,7 +31,7 @@ import java.util.zip.GZIPOutputStream;
  */
 public final class PasteE2E {
 
-    public static final String DEFAULT_PUBLIC_PASTE_URL = "https://paste.stonyperms.192015145.xyz";
+    public static final String DEFAULT_PUBLIC_PASTE_URL = "https://stonyperms-paste.192015145.xyz";
     public static final String APPLY_CODE_PREFIX = "p1_";
 
     public static final byte[] MAGIC = new byte[]{'S', 'P', '1', 'E'};

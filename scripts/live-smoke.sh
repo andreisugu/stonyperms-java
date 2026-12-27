@@ -306,7 +306,8 @@ stable = [b for b in builds if str(b.get("channel", "")).upper() in {"STABLE", "
 chosen = max(stable, key=lambda b: int(b.get("id", 0))) if stable else max(builds, key=lambda b: int(b.get("id", 0)))
 dl = chosen["downloads"]["server:default"]
 sha = (dl.get("checksums") or {}).get("sha256", "")
-print(f"{dl[\"url\"]}|{sha}")
+url = dl["url"]
+print(f"{url}|{sha}")
 ')
     url="${meta%%|*}"
     expected_sha256="${meta#*|}"

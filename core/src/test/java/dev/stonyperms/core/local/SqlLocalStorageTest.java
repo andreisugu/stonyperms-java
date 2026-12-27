@@ -161,15 +161,17 @@ class SqlLocalStorageTest {
         UUID id = UUID.randomUUID();
         try (LocalPermissionManager mgr = new LocalPermissionManager(cfg, null)) {
             mgr.createGroup("vip_live", 30, "&aVIP", "live-test");
-            mgr.setGroupMeta("vip_live", "Shared", "JavaExact", 0L, 0L, Map.of(), "replace", "live-test");
+            mgr.setGroupMeta("vip_live", "RankTitle", "JavaExact", 0L, 0L, Map.of(), "replace", "live-test");
+            mgr.setGroupMeta("vip_live", "Shared", "OldValue", 0L, 0L, Map.of(), "replace", "live-test");
             mgr.setGroupMeta("vip_live", "shared", "JavaLower", 0L, 0L, Map.of(), "replace", "live-test");
             mgr.createTrack("live_track", List.of("default", "vip_live"), "live-test");
             mgr.resolveOrCreateUser(id, "JavaLive", "vip_live", true, "live-test");
             mgr.setPermission(id.toString(), "live.perm", true, 0L, 0L, Map.of("server", "lobby"), "replace", "live-test");
         }
         try (LocalPermissionManager reopened = new LocalPermissionManager(cfg, null)) {
-            assertEquals("JavaExact", reopened.fetchGroup("vip_live").meta().get("Shared"));
+            assertEquals("JavaExact", reopened.fetchGroup("vip_live").meta().get("RankTitle"));
             assertEquals("JavaLower", reopened.fetchGroup("vip_live").meta().get("shared"));
+            assertFalse(reopened.fetchGroup("vip_live").meta().containsKey("Shared"));
             assertEquals(List.of("default", "vip_live"), reopened.fetchTrack("live_track").groups());
             assertEquals("true", reopened.check(id, "live.perm", Map.of("server", "lobby")).value());
             assertFalse(reopened.queryLogs(10, "", "", "").isEmpty());

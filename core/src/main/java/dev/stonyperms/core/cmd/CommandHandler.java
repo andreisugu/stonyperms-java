@@ -2392,7 +2392,7 @@ public final class CommandHandler {
                         platform.sendMessage(sender, "Failed to open web editor: " + formatError(err));
                         return;
                     }
-                    platform.sendUrlMessage(sender, "[StonyPerms] Web Editor link:", res.url(),
+                    platform.sendUrlMessage(sender, "[StonyPerms] Web Editor link:", "Open Web Editor", res.url(),
                             "Click to open StonyPermsWeb in your browser");
                     if (!res.liveSave()) {
                         platform.sendMessage(sender, "After saving in the browser, run /" + label + " applyedits <code>");
@@ -2445,6 +2445,7 @@ public final class CommandHandler {
                     String targetNote = (targetPlayer != null && !targetPlayer.isBlank()) ? " for " + targetPlayer : "";
                     platform.sendUrlMessage(sender,
                             "[StonyPerms] Permission tree" + targetNote + " (" + res.count() + " nodes):",
+                            "Open Permission Tree",
                             res.url(),
                             "Click to open Permission Tree Viewer");
                 });
@@ -2507,6 +2508,7 @@ public final class CommandHandler {
             }
             platform.sendUrlMessage(sender,
                     "[StonyPerms] Verbose log (" + res.count() + " checks):",
+                    "Open Verbose Viewer",
                     res.url(),
                     "Click to inspect verbose checks in StonyPermsWeb");
         });

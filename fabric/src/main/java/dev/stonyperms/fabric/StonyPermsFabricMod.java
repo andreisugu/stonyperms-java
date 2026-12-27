@@ -674,24 +674,39 @@ public final class StonyPermsFabricMod implements ModInitializer {
         source.sendSuccess(() -> Component.literal(message), false);
     }
 
-    private static void sendClickableUrl(CommandSourceStack source, String prefix, String url, String hoverHint) {
+    private static void sendClickableUrl(CommandSourceStack source, String prefix, String buttonLabel, String url, String hoverHint) {
+        String safePrefix = prefix == null ? "" : prefix;
+        String safeUrl = url == null ? "" : url;
+        if (!source.isPlayer()) {
+            send(source, safePrefix.isEmpty() ? safeUrl : safePrefix + " " + safeUrl);
+            return;
+        }
         try {
-            java.net.URI uri = java.net.URI.create(url);
+            java.net.URI uri = java.net.URI.create(safeUrl);
+            boolean compact = CommandPlatform.isCompactUrl(safeUrl);
+            String label = compact
+                    ? "[" + ((buttonLabel == null || buttonLabel.isBlank()) ? "Open Link" : buttonLabel) + "]"
+                    : safeUrl;
+            String hint = (hoverHint == null || hoverHint.isBlank()) ? "Click to open in browser" : hoverHint;
             Style linkStyle = Style.EMPTY
                     .withColor(ChatFormatting.AQUA)
                     .withUnderlined(true)
-                    .withClickEvent(new ClickEvent.OpenUrl(uri));
-            if (hoverHint != null && !hoverHint.isBlank()) {
-                linkStyle = linkStyle.withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverHint)));
-            }
+                    .withClickEvent(new ClickEvent.OpenUrl(uri))
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal(hint + "\n" + CommandPlatform.urlHoverPreview(safeUrl))));
+            Style copyStyle = Style.EMPTY
+                    .withColor(compact ? ChatFormatting.YELLOW : ChatFormatting.GRAY)
+                    .withClickEvent(new ClickEvent.CopyToClipboard(safeUrl))
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal("Click to copy the full URL to your clipboard")));
             MutableComponent msg = Component.empty();
-            if (prefix != null && !prefix.isEmpty()) {
-                msg.append(Component.literal(prefix + " "));
+            if (!safePrefix.isEmpty()) {
+                msg.append(Component.literal(safePrefix + " "));
             }
-            msg.append(Component.literal(url).setStyle(linkStyle));
+            msg.append(Component.literal(label).setStyle(linkStyle));
+            msg.append(Component.literal(" "));
+            msg.append(Component.literal(compact ? "[Copy URL]" : "[Copy]").setStyle(copyStyle));
             source.sendSuccess(() -> msg, false);
         } catch (RuntimeException ignored) {
-            send(source, (prefix == null || prefix.isEmpty()) ? url : prefix + " " + url);
+            send(source, safePrefix.isEmpty() ? safeUrl : safePrefix + " " + safeUrl);
         }
     }
 
@@ -766,13 +781,18 @@ public final class StonyPermsFabricMod implements ModInitializer {
 
         @Override
         public void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
+            sendUrlMessage(sender, prefix, "Open Link", url, hoverHint);
+        }
+
+        @Override
+        public void sendUrlMessage(Object sender, String prefix, String buttonLabel, String url, String hoverHint) {
             if (!(sender instanceof CommandSourceStack stack)) {
                 return;
             }
             if (server.isSameThread()) {
-                sendClickableUrl(stack, prefix, url, hoverHint);
+                sendClickableUrl(stack, prefix, buttonLabel, url, hoverHint);
             } else {
-                server.execute(() -> sendClickableUrl(stack, prefix, url, hoverHint));
+                server.execute(() -> sendClickableUrl(stack, prefix, buttonLabel, url, hoverHint));
             }
         }
 

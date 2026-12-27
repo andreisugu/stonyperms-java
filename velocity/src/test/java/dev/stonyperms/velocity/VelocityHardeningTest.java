@@ -63,4 +63,29 @@ class VelocityHardeningTest {
         when(consoleInv.source()).thenReturn(console);
         assertTrue(cmd.hasPermission(consoleInv));
     }
+
+    @Test
+    void urlComponentUsesCompactButtonsForPortablePlayerLinks() {
+        String portable = "https://stonyperms.192015145.xyz/editor#data=sp1_" + "B".repeat(300);
+        net.kyori.adventure.text.Component playerComp = VelocityCommandPlatform.buildUrlComponent(
+                true, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
+        String plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(playerComp);
+        assertTrue(plain.contains("[Open Web Editor]"), plain);
+        assertTrue(plain.contains("[Copy URL]"), plain);
+        assertFalse(plain.contains("#data=sp1_"), plain);
+
+        String live = "https://stonyperms.192015145.xyz/editor?session=xyz789";
+        net.kyori.adventure.text.Component liveComp = VelocityCommandPlatform.buildUrlComponent(
+                true, "[StonyPerms] Web Editor link:", "Open Web Editor", live, "Open in browser");
+        String livePlain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(liveComp);
+        assertTrue(livePlain.contains(live), livePlain);
+        assertTrue(livePlain.contains("[Copy]"), livePlain);
+
+        net.kyori.adventure.text.Component consoleComp = VelocityCommandPlatform.buildUrlComponent(
+                false, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
+        assertTrue(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(consoleComp).contains(portable));
+    }
 }

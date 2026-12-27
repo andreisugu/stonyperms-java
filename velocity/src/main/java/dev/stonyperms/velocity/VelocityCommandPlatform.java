@@ -77,16 +77,39 @@ final class VelocityCommandPlatform implements CommandPlatform {
 
     @Override
     public void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
+        sendUrlMessage(sender, prefix, "Open Link", url, hoverHint);
+    }
+
+    @Override
+    public void sendUrlMessage(Object sender, String prefix, String buttonLabel, String url, String hoverHint) {
         if (!(sender instanceof CommandSource source)) {
             return;
         }
+        source.sendMessage(buildUrlComponent(source instanceof Player, prefix, buttonLabel, url, hoverHint));
+    }
+
+    static Component buildUrlComponent(boolean isPlayer, String prefix, String buttonLabel, String url, String hoverHint) {
         Component base = LEGACY.deserialize(prefix == null ? "" : prefix);
-        Component link = Component.text(url, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-                .clickEvent(ClickEvent.openUrl(url))
-                .hoverEvent(HoverEvent.showText(Component.text(
-                        hoverHint == null || hoverHint.isBlank() ? "Click to open in browser" : hoverHint,
-                        NamedTextColor.GRAY)));
-        source.sendMessage(base.append(Component.space()).append(link));
+        String safeUrl = url == null ? "" : url;
+        if (!isPlayer) {
+            return base.append(Component.space()).append(Component.text(safeUrl, NamedTextColor.AQUA));
+        }
+        String hint = (hoverHint == null || hoverHint.isBlank()) ? "Click to open in browser" : hoverHint;
+        boolean compact = CommandPlatform.isCompactUrl(safeUrl);
+        String label = compact
+                ? "[" + ((buttonLabel == null || buttonLabel.isBlank()) ? "Open Link" : buttonLabel) + "]"
+                : safeUrl;
+        Component openHover = Component.text(hint, NamedTextColor.YELLOW)
+                .append(Component.newline())
+                .append(Component.text(CommandPlatform.urlHoverPreview(safeUrl), NamedTextColor.GRAY));
+        Component link = Component.text(label, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(safeUrl))
+                .hoverEvent(HoverEvent.showText(openHover));
+        Component copyBtn = Component.text(compact ? "[Copy URL]" : "[Copy]",
+                        compact ? NamedTextColor.YELLOW : NamedTextColor.GRAY)
+                .clickEvent(ClickEvent.copyToClipboard(safeUrl))
+                .hoverEvent(HoverEvent.showText(Component.text("Click to copy the full URL to your clipboard", NamedTextColor.GRAY)));
+        return base.append(Component.space()).append(link).append(Component.space()).append(copyBtn);
     }
 
     @Override

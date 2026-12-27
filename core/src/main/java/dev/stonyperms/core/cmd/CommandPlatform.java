@@ -44,8 +44,29 @@ public interface CommandPlatform {
         return Map.of();
     }
 
+    /** Returns whether a URL carries an inline portable payload or is long enough to wrap awkwardly in chat. */
+    static boolean isCompactUrl(String url) {
+        return url != null && (url.contains("#data=") || url.length() > 120);
+    }
+
+    /** Returns a compact single-line preview of a URL suitable for chat hover tooltips. */
+    static String urlHoverPreview(String url) {
+        if (url == null || url.length() <= 88) {
+            return url == null ? "" : url;
+        }
+        return url.substring(0, 84) + "... (" + url.length() + " chars)";
+    }
+
     /** Sends a clickable URL message on platforms that support rich text components. */
     default void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
         sendMessage(sender, prefix + " " + url);
+    }
+
+    /**
+     * Sends a clickable URL message with an explicit compact button label (used for long
+     * portable {@code #data=sp1_...} URLs when sent to in-game players).
+     */
+    default void sendUrlMessage(Object sender, String prefix, String buttonLabel, String url, String hoverHint) {
+        sendUrlMessage(sender, prefix, url, hoverHint);
     }
 }

@@ -2,6 +2,7 @@ package dev.stonyperms.paper;
 
 import dev.stonyperms.core.UserInfo;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PaperChatRenderTest {
 
@@ -34,5 +37,23 @@ class PaperChatRenderTest {
 
         assertEquals("\u2605 [VIP] Andrei: 100% $10 &4raw", PlainTextComponentSerializer.plainText().serialize(rendered));
         assertEquals(net.kyori.adventure.text.format.TextColor.fromHexString("#22cc88"), rendered.children().get(1).color());
+    }
+
+    @Test
+    void buildsCompactClickableButtonsForPortablePlayerUrlAndRawForConsole() {
+        String portable = "https://stonyperms.192015145.xyz/editor#data=sp1_" + "A".repeat(300);
+
+        Component playerComp = StonyPermsPlugin.buildPaperUrlComponent(
+                true, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
+        String playerPlain = PlainTextComponentSerializer.plainText().serialize(playerComp);
+        assertTrue(playerPlain.contains("[Open Web Editor]"), playerPlain);
+        assertTrue(playerPlain.contains("[Copy URL]"), playerPlain);
+        assertFalse(playerPlain.contains("#data=sp1_"), playerPlain);
+        assertEquals(ClickEvent.openUrl(portable), playerComp.children().get(0).clickEvent());
+        assertEquals(ClickEvent.copyToClipboard(portable), playerComp.children().get(2).clickEvent());
+
+        Component consoleComp = StonyPermsPlugin.buildPaperUrlComponent(
+                false, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
+        assertTrue(PlainTextComponentSerializer.plainText().serialize(consoleComp).contains(portable));
     }
 }

@@ -1425,13 +1425,15 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
         @Override
         public void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
+            sendUrlMessage(sender, prefix, "Open Link", url, hoverHint);
+        }
+
+        @Override
+        public void sendUrlMessage(Object sender, String prefix, String buttonLabel, String url, String hoverHint) {
             if (!(sender instanceof CommandSender cs)) {
                 return;
             }
-            Component comp = Component.text(prefix + " ", NamedTextColor.GREEN)
-                    .append(Component.text(url, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-                            .clickEvent(ClickEvent.openUrl(url))
-                            .hoverEvent(HoverEvent.showText(Component.text(hoverHint, NamedTextColor.YELLOW))));
+            Component comp = buildPaperUrlComponent(cs instanceof Player, prefix, buttonLabel, url, hoverHint);
             if (!isEnabled() || scheduler == null) {
                 cs.sendMessage(comp);
             } else if (cs instanceof Player player) {
@@ -1440,5 +1442,33 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 scheduler.runGlobal(() -> cs.sendMessage(comp));
             }
         }
+    }
+
+    static Component buildPaperUrlComponent(boolean isPlayer, String prefix, String buttonLabel, String url, String hoverHint) {
+        String safePrefix = prefix == null ? "" : prefix;
+        String safeUrl = url == null ? "" : url;
+        if (!isPlayer) {
+            return Component.text(safePrefix + " ", NamedTextColor.GREEN)
+                    .append(Component.text(safeUrl, NamedTextColor.AQUA));
+        }
+        String hint = (hoverHint == null || hoverHint.isBlank()) ? "Click to open in browser" : hoverHint;
+        boolean compact = CommandPlatform.isCompactUrl(safeUrl);
+        String label = compact
+                ? "[" + ((buttonLabel == null || buttonLabel.isBlank()) ? "Open Link" : buttonLabel) + "]"
+                : safeUrl;
+        Component openHover = Component.text(hint, NamedTextColor.YELLOW)
+                .append(Component.newline())
+                .append(Component.text(CommandPlatform.urlHoverPreview(safeUrl), NamedTextColor.GRAY));
+        Component link = Component.text(label, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(safeUrl))
+                .hoverEvent(HoverEvent.showText(openHover));
+        Component copyBtn = Component.text(compact ? "[Copy URL]" : "[Copy]",
+                        compact ? NamedTextColor.YELLOW : NamedTextColor.GRAY)
+                .clickEvent(ClickEvent.copyToClipboard(safeUrl))
+                .hoverEvent(HoverEvent.showText(Component.text("Click to copy the full URL to your clipboard", NamedTextColor.GRAY)));
+        return Component.text(safePrefix + " ", NamedTextColor.GREEN)
+                .append(link)
+                .append(Component.space())
+                .append(copyBtn);
     }
 }

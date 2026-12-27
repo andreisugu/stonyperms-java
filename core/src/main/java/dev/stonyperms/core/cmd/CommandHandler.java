@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletionException;
@@ -1082,8 +1083,9 @@ public final class CommandHandler {
                     DurationModifierContexts dc = parseDurationModifierContexts(args, 5, requireDuration);
                     ParentMode mode = resolveParentMode(sub, dc.modifier);
                     if (isUser) {
+                        boolean setPrimary = sub.equals("set") && dc.contexts.isEmpty();
                         withOnlineAutoEnsure(target, actor, id -> api.addParent(
-                                id, firstArg, mode, dc.durationSeconds, 0L, dc.contexts, false, actor, null))
+                                id, firstArg, mode, dc.durationSeconds, 0L, dc.contexts, setPrimary, actor, null))
                                 .whenComplete((res, err) -> reportUserMutation(
                                         sender, target,
                                         "Updated group '" + firstArg + "' (" + mode.wireName() + ", "
@@ -1800,46 +1802,78 @@ public final class CommandHandler {
     }
 
     private void handleUserClone(Object sender, String sourceUser, String targetUser, String actor) {
-        api.fetchUserRecord(sourceUser).thenCompose(src -> {
-            CompletableFuture<MutationResult> chain = withOnlineAutoEnsure(
-                    targetUser, actor, id -> api.clearUser(id, "all", actor, null));
-            for (ParentEntry p : src.parents()) {
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.addParent(id, p.group(), ParentMode.ADD, 0L, p.expiry(), p.contexts(), false, actor, null)));
-            }
-            if (src.primaryGroup() != null && !src.primaryGroup().isBlank()) {
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setPrimaryGroup(id, src.primaryGroup(), actor, null)));
-            }
-            for (Node n : src.nodes()) {
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setPermission(id, n.key(), n.value(), 0L, n.expiry(), n.contexts(), actor, null)));
-            }
-            Set<String> clonedGlobalMetaKeys = new HashSet<>();
-            for (MetaEntry m : src.metaEntries()) {
-                if (m.contexts().isEmpty()) {
-                    clonedGlobalMetaKeys.add(m.key().toLowerCase(Locale.ROOT));
-                }
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setMeta(id, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null)));
-            }
-            for (Map.Entry<String, String> e : src.meta().entrySet()) {
-                if (clonedGlobalMetaKeys.contains(e.getKey().toLowerCase(Locale.ROOT))) {
-                    continue;
-                }
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setMeta(id, e.getKey(), e.getValue(), actor, null)));
-            }
-            for (PriorityMeta p : src.prefixes()) {
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setPrefix(id, p.priority(), p.value(), 0L, p.expiry(), p.contexts(), actor, null)));
-            }
-            for (PriorityMeta s : src.suffixes()) {
-                chain = chain.thenCompose(ignored -> withOnlineAutoEnsure(
-                        targetUser, actor, id -> api.setSuffix(id, s.priority(), s.value(), 0L, s.expiry(), s.contexts(), actor, null)));
-            }
-            return chain;
-        }).whenComplete((res, err) -> reportUserMutation(sender, targetUser, "Cloned user '" + sourceUser + "' to '" + targetUser + "'", res, err));
+        if (sourceUser == null || sourceUser.isBlank() || targetUser == null || targetUser.isBlank()) {
+            platform.sendMessage(sender, "Invalid clone source or target user.");
+            return;
+        }
+        if (sourceUser.trim().equalsIgnoreCase(targetUser.trim())) {
+            platform.sendMessage(sender, "Source and target user cannot be the same.");
+            return;
+        }
+        api.fetchUserRecord(sourceUser).thenCompose(src ->
+                resolveCloneTargetUuid(targetUser, actor).thenCompose(targetId -> {
+                    if (src.uuid().equals(targetId)) {
+                        return CompletableFuture.failedFuture(
+                                new IllegalArgumentException("Source and target user cannot be the same"));
+                    }
+                    String targetRef = targetId.toString();
+                    CompletableFuture<MutationResult> chain = api.clearUser(targetRef, "all", actor, null);
+                    for (ParentEntry p : src.parents()) {
+                        chain = chain.thenCompose(ignored -> api.addParent(
+                                targetRef, p.group(), ParentMode.ADD, 0L, p.expiry(), p.contexts(), false, actor, null));
+                    }
+                    if (src.primaryGroup() != null && !src.primaryGroup().isBlank()) {
+                        chain = chain.thenCompose(ignored -> api.setPrimaryGroup(targetRef, src.primaryGroup(), actor, null));
+                    }
+                    for (Node n : src.nodes()) {
+                        chain = chain.thenCompose(ignored -> api.setPermission(
+                                targetRef, n.key(), n.value(), 0L, n.expiry(), n.contexts(), actor, null));
+                    }
+                    Set<String> clonedGlobalMetaKeys = new HashSet<>();
+                    for (MetaEntry m : src.metaEntries()) {
+                        if (m.contexts().isEmpty()) {
+                            clonedGlobalMetaKeys.add(m.key().toLowerCase(Locale.ROOT));
+                        }
+                        chain = chain.thenCompose(ignored -> api.setMeta(
+                                targetRef, m.key(), m.value(), 0L, m.expiry(), m.contexts(), null, actor, null));
+                    }
+                    for (Map.Entry<String, String> e : src.meta().entrySet()) {
+                        if (clonedGlobalMetaKeys.contains(e.getKey().toLowerCase(Locale.ROOT))) {
+                            continue;
+                        }
+                        chain = chain.thenCompose(ignored -> api.setMeta(targetRef, e.getKey(), e.getValue(), actor, null));
+                    }
+                    for (PriorityMeta p : src.prefixes()) {
+                        chain = chain.thenCompose(ignored -> api.setPrefix(
+                                targetRef, p.priority(), p.value(), 0L, p.expiry(), p.contexts(), actor, null));
+                    }
+                    for (PriorityMeta s : src.suffixes()) {
+                        chain = chain.thenCompose(ignored -> api.setSuffix(
+                                targetRef, s.priority(), s.value(), 0L, s.expiry(), s.contexts(), actor, null));
+                    }
+                    return chain;
+                })
+        ).whenComplete((res, err) -> reportUserMutation(sender, targetUser, "Cloned user '" + sourceUser + "' to '" + targetUser + "'", res, err));
+    }
+
+    private CompletableFuture<UUID> resolveCloneTargetUuid(String targetUser, String actor) {
+        return api.fetchUserRecord(targetUser)
+                .thenApply(UserRecord::uuid)
+                .exceptionallyCompose(err -> {
+                    Optional<CommandPlatform.OnlinePlayerRef> online = platform.findOnlinePlayer(targetUser);
+                    if (online.isPresent()) {
+                        CommandPlatform.OnlinePlayerRef ref = online.get();
+                        return api.ensureUser(ref.uuid(), ref.name(), null, false, actor, null)
+                                .thenApply(ignored -> ref.uuid());
+                    }
+                    try {
+                        UUID parsed = UUID.fromString(targetUser.trim());
+                        return api.ensureUser(parsed, "", null, false, actor, null)
+                                .thenApply(ignored -> parsed);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                    return CompletableFuture.failedFuture(err);
+                });
     }
 
     private void handleGroupClone(Object sender, String sourceGroup, String newName, String actor) {

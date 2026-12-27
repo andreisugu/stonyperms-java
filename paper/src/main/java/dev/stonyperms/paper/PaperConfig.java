@@ -245,14 +245,14 @@ public record PaperConfig(
             validateTokenFormat(token, "API token");
 
             writeEnabled = firstBool(config, false, "bridge.write-enabled", "write.enabled");
-            String inlineWriteToken = firstNonBlankString(config, "", "bridge.write-token", "api.write-token");
-            String writeTokenFile = firstNonBlankString(config, "", "bridge.write-token-file", "api.write-token-file");
-            writeToken = resolveOptionalToken(
-                    inlineWriteToken,
-                    writeTokenFile,
-                    dataFolder,
-                    envWriteToken);
             if (writeEnabled) {
+                String inlineWriteToken = firstNonBlankString(config, "", "bridge.write-token", "api.write-token");
+                String writeTokenFile = firstNonBlankString(config, "", "bridge.write-token-file", "api.write-token-file");
+                writeToken = resolveOptionalToken(
+                        inlineWriteToken,
+                        writeTokenFile,
+                        dataFolder,
+                        envWriteToken);
                 if (writeToken.isBlank()) {
                     throw new PaperConfigException(
                             "bridge.write-enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, bridge.write-token, or bridge.write-token-file");
@@ -418,18 +418,7 @@ public record PaperConfig(
     }
 
     public boolean isRemotePlainHttp() {
-        if (isStandalone() || apiUrl == null) {
-            return false;
-        }
-        String scheme = apiUrl.getScheme();
-        if (scheme == null || !scheme.equalsIgnoreCase("http")) {
-            return false;
-        }
-        String host = apiUrl.getHost();
-        if (host == null) {
-            return true;
-        }
-        return !(host.equals("127.0.0.1") || host.equals("::1") || host.equalsIgnoreCase("localhost"));
+        return !isStandalone() && HttpServerConfig.isRemotePlainHttp(apiUrl);
     }
 
     public static final class PaperConfigException extends Exception {

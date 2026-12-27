@@ -95,10 +95,10 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     private static final int MAX_REQUEST_HEADER_COUNT = 128;
 
     static {
-        // JDK HttpServer has no per-request timeout API; these system properties configure its
-        // built-in request/response timer. Only fill defaults so operators can override them.
+        // JDK HttpServer has no per-request timeout API; configure request/idle timers only.
+        // Do NOT set sun.net.httpserver.maxRspTime because it kills long-lived chunked
+        // GET /v1/events SSE connections before the 25s keepalive fires.
         setDefaultSystemProperty("sun.net.httpserver.maxReqTime", "10");
-        setDefaultSystemProperty("sun.net.httpserver.maxRspTime", "15");
         setDefaultSystemProperty("sun.net.httpserver.idleInterval", "30");
     }
 
@@ -983,7 +983,13 @@ public final class StonyPermsHttpServer implements AutoCloseable {
             return new BatchResult(rev, players);
         });
         long rev = batch.revision();
-        exchange.getResponseHeaders().set("X-StonyPerms-Revision", Long.toString(rev));
+        String generation = manager.generation();
+        Headers headers = exchange.getResponseHeaders();
+        headers.set("X-StonyPerms-Revision", Long.toString(rev));
+        if (generation != null && !generation.isEmpty()) {
+            headers.set("X-StonyPerms-Generation", generation);
+            headers.set("ETag", "\"sp-" + generation + "-" + rev + "-batch\"");
+        }
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("schemaVersion", SCHEMA_VERSION);
         resp.put("revision", rev);

@@ -137,7 +137,7 @@ jobs:
   # production channel - see release.yml.
   nightly:
     name: Publish nightly release
-    needs: [build, version]
+    needs: [build, version, sql-live]
     # Push or manual dispatch on main only. A pull request runs on refs/pull/<n>/merge, so it
     # never matches this condition.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

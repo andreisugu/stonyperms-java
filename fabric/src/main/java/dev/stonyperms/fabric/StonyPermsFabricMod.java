@@ -656,6 +656,9 @@ public final class StonyPermsFabricMod implements ModInitializer {
             if (old != null) {
                 old.close();
             }
+            if (config.isRemotePlainHttp()) {
+                LOGGER.warn("bridge.url uses plain HTTP to a non-loopback host; prefer TLS or a private network");
+            }
             return true;
         } catch (Exception error) {
             LOGGER.error("StonyPerms Java reload failed: {}", error.getMessage());

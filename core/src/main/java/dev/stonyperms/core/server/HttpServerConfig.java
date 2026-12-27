@@ -288,6 +288,54 @@ public record HttpServerConfig(
         return overlap;
     }
 
+    public static boolean isRemotePlainHttp(URI apiUrl) {
+        if (apiUrl == null) {
+            return false;
+        }
+        String scheme = apiUrl.getScheme();
+        if (scheme == null || !scheme.equalsIgnoreCase("http")) {
+            return false;
+        }
+        String host = apiUrl.getHost();
+        if (host == null || host.isBlank()) {
+            return true;
+        }
+        return !isLoopbackHost(host);
+    }
+
+    public static boolean isLoopbackHost(String rawHost) {
+        if (rawHost == null || rawHost.isBlank()) {
+            return false;
+        }
+        String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if ("localhost".equals(host) || "::1".equals(host) || "0:0:0:0:0:0:0:1".equals(host)) {
+            return true;
+        }
+        // Parse dotted-quad IPv4 literally so 127.0.0.0/8 never triggers DNS resolution.
+        String[] parts = host.split("\\.", -1);
+        if (parts.length == 4) {
+            try {
+                int first = Integer.parseInt(parts[0]);
+                if (first != 127) {
+                    return false;
+                }
+                for (int i = 1; i < 4; i++) {
+                    int octet = Integer.parseInt(parts[i]);
+                    if (octet < 0 || octet > 255) {
+                        return false;
+                    }
+                }
+                return true;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     public static String normalizeEditorPublicUrl(String raw) {
         if (raw == null || raw.isBlank()) {
             return "";

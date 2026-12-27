@@ -1,6 +1,6 @@
-# Chaonius Integrations & Developer API (v0.2)
+# Chaonius Integrations & Developer API
 
-This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `stonyperms-gate` + `stonyperms-java` v0.2.
+This guide covers verified production patterns for integrating Chaonius plugins, Fabric mods, PayNow game-server fulfillment, the headless store (`chaonius-api` / `chaonius-store`), and network stats (`chaonius-network-stats`) with `stonyperms-gate` + `stonyperms-java`.
 
 ---
 
@@ -8,8 +8,8 @@ This guide covers verified production patterns for integrating Chaonius plugins,
 
 The Purpur 26.3 lobby (`cec14d00`) runs `paynow-bukkit-modern-1.0.7.jar` linked as `ChaoniusNetwork` (`627832377363660800`). Because PayNow dispatches console commands directly on the Purpur host while StonyPerms lives on Gate, use **least-privilege write delegation**:
 
-- **Purpur lobby (trusted fulfillment node only):** set `write.enabled: true`, `write.default-actor: "paynow-lobby"` (or custom actor), and provision a **single-line `0600`** `plugins/StonyPerms/write.token` (or `STONYPERMS_WRITE_TOKEN`) matching Gate's `api_write_token_file`.
-- **Survival & Creative Fabric backends:** keep `write.enabled: false` with **no write token** on disk, and keep `sse.enabled: true`. When PayNow runs a grant on the Purpur lobby, Gate bumps revision and pushes `user_updated` over SSE so Survival and Creative refresh within milliseconds.
+- **Purpur lobby (trusted fulfillment node only):** set `bridge.write-enabled: true`, `default-actor: "paynow-lobby"` (or custom actor), and provision a **`0600`** `plugins/StonyPerms/write.token` (or `STONYPERMS_WRITE_TOKEN`) matching the hub's `[http_api] write_token_file`.
+- **Survival & Creative Fabric backends:** keep `bridge.write_enabled = false` with **no write token** on disk, and keep `bridge.sse_enabled = true`. When PayNow runs a grant on the Purpur lobby, the hub bumps revision and pushes `user_updated` over SSE so Survival and Creative refresh within milliseconds.
 
 ### Recommended PayNow Console Commands (`/stonyperms`)
 
@@ -100,7 +100,7 @@ External delivery services (`chaonius-store-agent.service` on `freeVM` at `127.0
 
 ## 3. Plugin & Mod Developer API (`StonyPermsAPI`)
 
-All synchronous cache accessors are safe on the main server thread. Authoritative reads and cross-server writes return `CompletableFuture` executed on the bridge I/O executor. Write methods fail closed (`CompletableFuture.failedFuture` / `isWriteEnabled() == false`) unless `write.enabled = true`.
+All synchronous cache accessors are safe on the main server thread. Authoritative reads and cross-server writes return `CompletableFuture` executed on the bridge I/O executor. Write methods fail closed (`CompletableFuture.failedFuture` / `isWriteEnabled() == false`) unless `bridge.write_enabled` (`bridge.write-enabled` on Paper) is `true`.
 
 ### Lookup & Events on Paper
 
@@ -170,7 +170,7 @@ Registered with identifier `stonyperms` and `persist() = true` (`StonyPermsPlace
 
 ### Vault `Permission` & `Chat` Semantics
 
-- Registered at `ServicePriority.Normal` via `VaultRegistrar` when `Vault` is enabled and `integrations.vault: true`.
+- Registered at `ServicePriority.High` via `VaultRegistrar` when `Vault` is enabled and `integrations.vault: true`.
 - **Reads:** `playerHas`, `getPrimaryGroup`, `getPlayerGroups`, `playerInGroup`, `getPlayerPrefix`/`Suffix`, `getPlayerInfo*`, `getGroupPrefix`/`Suffix`, and `getGroupInfo*` run non-blockingly against cached user snapshots and cached group definitions (`fetchAllGroups`).
 - **Transient permissions:** `playerAddTransient` / `playerRemoveTransient` always return `false` (StonyPerms permissions live on Gate, not ephemeral local attachments).
 - **Writes:** Mutating Vault `Permission` and `Chat` methods (`playerAdd`, `playerRemove`, `playerAddGroup`, `playerRemoveGroup`, `groupAdd`, `groupRemove`, `setPlayerPrefix`/`Suffix`, `setGroupPrefix`/`Suffix`, `setPlayerInfo*`, `setGroupInfo*`) **fail closed** (return `false` / no-op) unless `api.isWriteEnabled()` is `true`. When enabled, mutations dispatch asynchronously on the bridge I/O pool (using priority `100` for Vault prefix/suffix writes) and return `true` without stalling the main thread.

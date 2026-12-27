@@ -192,10 +192,16 @@ public final class FabricRuntime implements AutoCloseable {
         if (lookupUsable) {
             return lookup;
         }
+        long now = System.currentTimeMillis();
         SnapshotCache.Lookup fallback = cache.lookupIgnoringKey(
-                id, Contexts.key(contexts), "gamemode", System.currentTimeMillis());
+                id, Contexts.key(contexts), "gamemode", now);
         boolean fallbackUsable = fallback.present()
                 && (fallback.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        if (!fallbackUsable) {
+            fallback = cache.lookupMostRecent(id, now);
+            fallbackUsable = fallback.present()
+                    && (fallback.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        }
         if (!fallbackUsable) {
             return lookup;
         }
@@ -215,6 +221,7 @@ public final class FabricRuntime implements AutoCloseable {
                     config.sseReconnectMinMs(),
                     config.sseReconnectMaxMs(),
                     this::handleSseEvent);
+            stream.setOnHandshake(handshake -> cache.noteHubHandshake(handshake.generation(), handshake.revision()));
             stream.setOnConnect(() -> {
                 MinecraftServer srv = this.server;
                 if (srv != null && !closed.get()) {

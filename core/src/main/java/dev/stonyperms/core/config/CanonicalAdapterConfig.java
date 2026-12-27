@@ -126,7 +126,7 @@ public final class CanonicalAdapterConfig {
                 password = ""
                 password_file = ""
                 table_prefix = "stonyperms_"
-                ssl_mode = "prefer"        # disable | prefer | trust | require | verify-ca | verify-full
+                ssl_mode = "prefer"        # disable | prefer | skip-verify | require | verify-ca | verify-full
                 max_pool_size = 10
                 min_idle = 5
                 max_lifetime_seconds = 1800
@@ -529,14 +529,14 @@ public final class CanonicalAdapterConfig {
             writeEnabled = bridge.has("write_enabled")
                     ? bridge.bool("write_enabled", false)
                     : legacyWrite.bool("enabled", false);
-            String inlineWrite = bridge.has("write_token")
-                    ? bridge.string("write_token", "")
-                    : legacyApi.string("write_token", "");
-            String writeFile = bridge.has("write_token_file")
-                    ? bridge.string("write_token_file", "")
-                    : legacyApi.string("write_token_file", "");
-            writeToken = resolveToken(inlineWrite, writeFile, configDir, envWriteToken);
             if (writeEnabled) {
+                String inlineWrite = bridge.has("write_token")
+                        ? bridge.string("write_token", "")
+                        : legacyApi.string("write_token", "");
+                String writeFile = bridge.has("write_token_file")
+                        ? bridge.string("write_token_file", "")
+                        : legacyApi.string("write_token_file", "");
+                writeToken = resolveToken(inlineWrite, writeFile, configDir, envWriteToken);
                 if (writeToken.isEmpty()) {
                     throw new ParseException(
                             "bridge.write_enabled is true but no write token was found: "

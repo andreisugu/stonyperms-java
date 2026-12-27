@@ -46,4 +46,15 @@ class DisplayFormatTest {
         assertEquals(null, DisplayFormat.trailingHexColor("&#FF55AA[New] &f"));
         assertEquals(null, DisplayFormat.trailingHexColor("&#FF55AA[New] &r"));
     }
+
+    @Test
+    void sanitizeNicknameStripsNestedColorCodePayloadsToFixedPoint() {
+        assertEquals("Steve", DisplayFormat.sanitizeNickname("&&0kSteve"));
+        assertEquals("Evil", DisplayFormat.sanitizeNickname("&&acEvil"));
+        assertEquals("Bob", DisplayFormat.sanitizeNickname("&&0#ff0000Bob"));
+        assertEquals("Evil", DisplayFormat.sanitizeNickname("&&#000000cEvil"));
+        assertEquals("Clean", DisplayFormat.sanitizeNickname("&§0kClean"));
+        assertEquals("Plain", DisplayFormat.sanitizeNickname("&&0a&lPlain"));
+        assertEquals("&Plain", DisplayFormat.sanitizeNickname("&&0&a&lPlain"));
+    }
 }

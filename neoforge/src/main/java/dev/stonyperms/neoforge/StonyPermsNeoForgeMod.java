@@ -685,6 +685,9 @@ public final class StonyPermsNeoForgeMod {
             if (old != null) {
                 old.close();
             }
+            if (config.isRemotePlainHttp()) {
+                LOGGER.warn("bridge.url uses plain HTTP to a non-loopback host; prefer TLS or a private network");
+            }
             return true;
         } catch (Exception error) {
             LOGGER.error("StonyPerms Java (NeoForge) reload failed: {}", error.getMessage());

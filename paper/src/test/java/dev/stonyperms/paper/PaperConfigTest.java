@@ -352,4 +352,30 @@ class PaperConfigTest {
         assertEquals("custom-actor", parsed.effectiveDefaultActor());
         assertFalse(parsed.isRemotePlainHttp()); // https remote is NOT plain http
     }
+
+    @Test
+    void skipsWriteTokenFileWhenWriteDisabledAndChecksFullLoopbackRanges() throws Exception {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("mode", "bridge");
+        cfg.set("bridge.url", "http://[::1]:8737");
+        cfg.set("bridge.token", "inline-token-0123456789abcdef");
+        cfg.set("bridge.write-enabled", false);
+        cfg.set("bridge.write-token-file", "does-not-exist.token");
+        PaperConfig parsed = PaperConfig.from(cfg, dataFolder, null, null);
+        assertFalse(parsed.isRemotePlainHttp());
+        assertEquals("", parsed.writeToken());
+
+        for (String loopback : new String[]{"http://127.0.0.1:8737", "http://127.0.0.2:8737", "http://127.255.255.254:8737", "http://[::1]:8737", "http://localhost:8737"}) {
+            YamlConfiguration lc = new YamlConfiguration();
+            lc.set("mode", "bridge");
+            lc.set("bridge.url", loopback);
+            lc.set("bridge.token", "inline-token-0123456789abcdef");
+            assertFalse(PaperConfig.from(lc, dataFolder, null, null).isRemotePlainHttp(), loopback);
+        }
+        YamlConfiguration remote = new YamlConfiguration();
+        remote.set("mode", "bridge");
+        remote.set("bridge.url", "http://192.168.1.50:8737");
+        remote.set("bridge.token", "inline-token-0123456789abcdef");
+        assertTrue(PaperConfig.from(remote, dataFolder, null, null).isRemotePlainHttp());
+    }
 }

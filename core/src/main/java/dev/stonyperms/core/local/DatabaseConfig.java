@@ -43,11 +43,11 @@ public record DatabaseConfig(
         if (!java.util.Set.of(
                 "disable", "false", "none",
                 "prefer", "preferred", "allow",
-                "trust", "skip-verify",
+                "skip-verify",
                 "require", "true", "verify-ca", "verify-full").contains(sslNorm)) {
             throw new IllegalArgumentException(
                     "Unsupported database ssl_mode '" + sslMode + "' "
-                            + "(expected disable, prefer, allow, trust, skip-verify, require, verify-ca, or verify-full)");
+                            + "(expected disable, prefer, allow, skip-verify, require, verify-ca, or verify-full)");
         }
         maxPoolSize = maxPoolSize <= 0 ? 10 : maxPoolSize;
         minIdle = minIdle <= 0 ? Math.min(5, maxPoolSize) : Math.min(minIdle, maxPoolSize);

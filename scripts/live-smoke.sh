@@ -135,18 +135,12 @@ extract_val() {
     sed -nE "s/^[[:space:]]*val[[:space:]]+${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$file" | head -n 1
 }
 
-extract_dep_ver() {
-    local file="$1" coord="$2"
-    sed -nE "s/.*\"${coord}:([^\"]+)\".*/\1/p" "$file" | head -n 1
-}
-
 VELOCITY_VER=$(extract_val "$REPO_ROOT/velocity/build.gradle.kts" "velocityApiVersion")
 PAPER_API_VER=$(extract_val "$REPO_ROOT/paper/build.gradle.kts" "paperApiVersion")
 PAPER_MC_VER=$(printf '%s' "$PAPER_API_VER" | sed -E 's/^([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/')
 FABRIC_MC_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "minecraftVersion")
 FABRIC_LOADER_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "loaderVersion")
 FABRIC_API_VER=$(extract_val "$REPO_ROOT/fabric/build.gradle.kts" "fabricApiVersion")
-FABRIC_PERMS_VER=$(extract_dep_ver "$REPO_ROOT/fabric/build.gradle.kts" "me\.lucko:fabric-permissions-api")
 NEOFORGE_VER=$(extract_val "$REPO_ROOT/neoforge/build.gradle.kts" "neoForgeVersion")
 CURRENT_VER=$("$REPO_ROOT/scripts/git-version.sh")
 
@@ -301,22 +295,39 @@ download_cached() {
 
 fetch_fill_jar() {
     local project="$1" version="$2" dest="$3"
-    if [[ -s "$dest" ]]; then
-        return 0
-    fi
-    local url
+    local meta url expected_sha256 actual_sha256
     # Prefer the newest STABLE/DEFAULT build when one exists; fall back to latest only for prerelease lines.
-    url=$(curl -fsSL -H 'User-Agent: stonyperms-live-smoke/1.0' \
+    meta=$(curl -fsSL -H 'User-Agent: stonyperms-live-smoke/1.0' \
         "https://fill.papermc.io/v3/projects/${project}/versions/${version}/builds" |
         python3 -c '
 import sys, json
 builds = json.load(sys.stdin)
 stable = [b for b in builds if str(b.get("channel", "")).upper() in {"STABLE", "DEFAULT"}]
 chosen = max(stable, key=lambda b: int(b.get("id", 0))) if stable else max(builds, key=lambda b: int(b.get("id", 0)))
-print(chosen["downloads"]["server:default"]["url"])
+dl = chosen["downloads"]["server:default"]
+sha = (dl.get("checksums") or {}).get("sha256", "")
+print(f"{dl[\"url\"]}|{sha}")
 ')
+    url="${meta%%|*}"
+    expected_sha256="${meta#*|}"
     [[ -n "$url" ]] || fail "could not resolve Fill v3 download URL for ${project} ${version}"
+    if [[ -s "$dest" && -n "$expected_sha256" ]]; then
+        actual_sha256=$(sha256sum "$dest" | awk '{print $1}')
+        if [[ "$actual_sha256" == "$expected_sha256" ]]; then
+            return 0
+        fi
+        log "Cached $(basename "$dest") SHA-256 mismatch; re-downloading..."
+        rm -f "$dest"
+    fi
     download_cached "$url" "$dest"
+    if [[ -n "$expected_sha256" ]]; then
+        actual_sha256=$(sha256sum "$dest" | awk '{print $1}')
+        if [[ "$actual_sha256" != "$expected_sha256" ]]; then
+            rm -f "$dest"
+            fail "SHA-256 mismatch for ${project} ${version}: expected ${expected_sha256}, got ${actual_sha256}"
+        fi
+        log "Verified SHA-256 for $(basename "$dest") (${expected_sha256:0:12}...)"
+    fi
 }
 
 download_modrinth_interop() {
@@ -865,15 +876,14 @@ if [[ "$RUN_FABRIC" == true ]]; then
         python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["version"])')
     FABRIC_SERVER_JAR="$CACHE_DIR/fabric-server-${FABRIC_MC_VER}-${FABRIC_LOADER_VER}-${FABRIC_INSTALLER_VER}.jar"
     FABRIC_API_JAR="$CACHE_DIR/fabric-api-${FABRIC_API_VER}.jar"
-    FABRIC_PERMS_JAR="$CACHE_DIR/fabric-permissions-api-${FABRIC_PERMS_VER}.jar"
 
     download_cached "https://meta.fabricmc.net/v2/versions/loader/${FABRIC_MC_VER}/${FABRIC_LOADER_VER}/${FABRIC_INSTALLER_VER}/server/jar" "$FABRIC_SERVER_JAR"
     download_cached "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${FABRIC_API_VER}/fabric-api-${FABRIC_API_VER}.jar" "$FABRIC_API_JAR"
-    download_cached "https://repo1.maven.org/maven2/me/lucko/fabric-permissions-api/${FABRIC_PERMS_VER}/fabric-permissions-api-${FABRIC_PERMS_VER}.jar" "$FABRIC_PERMS_JAR"
 
     FABRIC_DIR="$WORKDIR/fabric"
     mkdir -p "$FABRIC_DIR/mods" "$FABRIC_DIR/config"
-    cp "$FABRIC_API_JAR" "$FABRIC_PERMS_JAR" "$(find_module_jar fabric)" "$FABRIC_DIR/mods/"
+    # Do NOT copy standalone fabric-permissions-api into mods/ so Jar-in-Jar bundling is exercised.
+    cp "$FABRIC_API_JAR" "$(find_module_jar fabric)" "$FABRIC_DIR/mods/"
     install_interop_plugins fabric "$FABRIC_MC_VER" "$FABRIC_DIR/mods"
     FABRIC_PORT=$(free_port)
     write_mc_server_properties "$FABRIC_DIR" "$FABRIC_PORT"
@@ -1214,10 +1224,8 @@ PY
         log "=== 4c. Quilt Loader ${QUILT_LOADER_VER} (MC ${QUILT_MC_VER}, provides fabricloader=${QUILT_PROVIDES}, fabric-api=${QUILT_FAPI_VER}) ==="
         QUILT_INST_JAR="$CACHE_DIR/quilt-installer-${QUILT_INST_VER}.jar"
         QUILT_FAPI_JAR="$CACHE_DIR/fabric-api-${QUILT_FAPI_VER}.jar"
-        FABRIC_PERMS_JAR="$CACHE_DIR/fabric-permissions-api-${FABRIC_PERMS_VER}.jar"
         download_cached "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/${QUILT_INST_VER}/quilt-installer-${QUILT_INST_VER}.jar" "$QUILT_INST_JAR"
         download_cached "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${QUILT_FAPI_VER}/fabric-api-${QUILT_FAPI_VER}.jar" "$QUILT_FAPI_JAR"
-        download_cached "https://repo1.maven.org/maven2/me/lucko/fabric-permissions-api/${FABRIC_PERMS_VER}/fabric-permissions-api-${FABRIC_PERMS_VER}.jar" "$FABRIC_PERMS_JAR"
 
         QUILT_CACHE_SRV="$CACHE_DIR/quilt-server-${QUILT_MC_VER}-${QUILT_LOADER_VER}"
         if [[ ! -s "$QUILT_CACHE_SRV/quilt-server-launch.jar" ]]; then
@@ -1228,7 +1236,8 @@ PY
         QUILT_DIR="$WORKDIR/quilt"
         mkdir -p "$QUILT_DIR/mods" "$QUILT_DIR/config"
         cp -a "$QUILT_CACHE_SRV"/. "$QUILT_DIR/"
-        cp "$QUILT_FAPI_JAR" "$FABRIC_PERMS_JAR" "$(find_module_jar fabric)" "$QUILT_DIR/mods/"
+        # Do NOT copy standalone fabric-permissions-api into mods/ so Jar-in-Jar bundling is exercised.
+        cp "$QUILT_FAPI_JAR" "$(find_module_jar fabric)" "$QUILT_DIR/mods/"
         install_interop_plugins quilt "$QUILT_MC_VER" "$QUILT_DIR/mods"
         QUILT_PORT=$(free_port)
         write_mc_server_properties "$QUILT_DIR" "$QUILT_PORT"

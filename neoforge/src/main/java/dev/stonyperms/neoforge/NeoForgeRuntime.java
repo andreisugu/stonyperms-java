@@ -149,11 +149,36 @@ public final class NeoForgeRuntime implements AutoCloseable {
         if (player == null) {
             return Optional.empty();
         }
-        SnapshotCache.Lookup lookup = service.lookup(player.getUUID(), contexts(player));
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), contexts(player), player);
         if (!lookup.present() || (lookup.state() == SnapshotCache.State.STALE && !config.useStaleOnError())) {
             return Optional.empty();
         }
         return Optional.of(lookup.snapshot());
+    }
+
+    private SnapshotCache.Lookup lookupWithContextFallback(UUID id, Map<String, String> contexts, ServerPlayer player) {
+        SnapshotCache.Lookup lookup = service.lookup(id, contexts);
+        boolean lookupUsable = lookup.present()
+                && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        if (lookupUsable) {
+            return lookup;
+        }
+        long now = System.currentTimeMillis();
+        SnapshotCache.Lookup fallback = cache.lookupIgnoringKey(id, Contexts.key(contexts), "gamemode", now);
+        boolean fallbackUsable = fallback.present()
+                && (fallback.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        if (!fallbackUsable) {
+            fallback = cache.lookupMostRecent(id, now);
+            fallbackUsable = fallback.present()
+                    && (fallback.state() != SnapshotCache.State.STALE || config.useStaleOnError());
+        }
+        if (!fallbackUsable) {
+            return lookup;
+        }
+        if (player != null) {
+            refreshAsync(player);
+        }
+        return fallback;
     }
 
     public void start(MinecraftServer server) {
@@ -166,6 +191,7 @@ public final class NeoForgeRuntime implements AutoCloseable {
                     config.sseReconnectMinMs(),
                     config.sseReconnectMaxMs(),
                     this::handleSseEvent);
+            stream.setOnHandshake(handshake -> cache.noteHubHandshake(handshake.generation(), handshake.revision()));
             stream.setOnConnect(() -> {
                 MinecraftServer srv = this.server;
                 if (srv != null && !closed.get()) {
@@ -477,7 +503,12 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     public Decision resolve(ServerPlayer player, String permission) {
-        return service.resolve(player.getUUID(), contexts(player), permission);
+        Map<String, String> ctx = contexts(player);
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), ctx, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            return new PermissionResolver().resolve(lookup.snapshot(), permission, ctx);
+        }
+        return service.resolve(player.getUUID(), ctx, permission);
     }
 
     public Decision resolve(ServerPlayer player, String permission, Map<String, String> extraContexts) {
@@ -488,13 +519,28 @@ public final class NeoForgeRuntime implements AutoCloseable {
             return service.resolve(player.getUUID(), merged, permission);
         }
         if (!extraContexts.isEmpty() && !service.lookup(player.getUUID(), merged).present()) {
-            return service.resolve(player.getUUID(), base, permission);
+            return resolve(player, permission);
+        }
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), merged, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            return new PermissionResolver().resolve(lookup.snapshot(), permission, merged);
         }
         return service.resolve(player.getUUID(), merged, permission);
     }
 
     public Optional<String> option(ServerPlayer player, String key) {
-        return service.option(player.getUUID(), contexts(player), key);
+        Map<String, String> ctx = contexts(player);
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), ctx, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            Snapshot snapshot = lookup.snapshot();
+            String value = switch (key == null ? "" : key) {
+                case "prefix" -> snapshot.user().prefix();
+                case "suffix" -> snapshot.user().suffix();
+                default -> key == null ? null : snapshot.user().meta().get(key);
+            };
+            return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
+        }
+        return service.option(player.getUUID(), ctx, key);
     }
 
     public Optional<String> option(ServerPlayer player, String key, Map<String, String> extraContexts) {
@@ -505,7 +551,17 @@ public final class NeoForgeRuntime implements AutoCloseable {
             return service.option(player.getUUID(), merged, key);
         }
         if (!extraContexts.isEmpty() && !service.lookup(player.getUUID(), merged).present()) {
-            return service.option(player.getUUID(), base, key);
+            return option(player, key);
+        }
+        SnapshotCache.Lookup lookup = lookupWithContextFallback(player.getUUID(), merged, player);
+        if (lookup.present() && (lookup.state() != SnapshotCache.State.STALE || config.useStaleOnError())) {
+            Snapshot snapshot = lookup.snapshot();
+            String value = switch (key == null ? "" : key) {
+                case "prefix" -> snapshot.user().prefix();
+                case "suffix" -> snapshot.user().suffix();
+                default -> key == null ? null : snapshot.user().meta().get(key);
+            };
+            return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
         }
         return service.option(player.getUUID(), merged, key);
     }

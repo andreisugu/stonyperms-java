@@ -48,6 +48,20 @@ class PaperReapplyTest {
         assertEquals(60_000, delay);
     }
 
+    @Test
+    void ignoresAlreadyExpiredNodesToAvoidOneTickThrash() {
+        long now = 20_000;
+        Snapshot snapshot = snapshot(30, List.of(
+                new Node("stale.expired", true, Map.of(), (now - 5_000) / 1000, "user", 0, true),
+                new Node("just.expired", true, Map.of(), now / 1000, "user", 0, true),
+                new Node("future.temp", true, Map.of(), (now + 12_000) / 1000, "user", 0, true)));
+        SnapshotCache.Entry entry = new SnapshotCache.Entry(snapshot, "etag", now);
+
+        long delay = PaperReapply.nextDelayMillis(entry, snapshot, now, 60_000, true, 300_000);
+
+        assertEquals(12_000, delay);
+    }
+
     private static Snapshot snapshot(int ttl, List<Node> nodes) {
         return new Snapshot(1, 1, "", ttl,
                 new UserInfo("00000000-0000-0000-0000-000000000001", "Steve", "default", false,

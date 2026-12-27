@@ -145,8 +145,14 @@ public final class StonyPermsClient implements StonyPermsBackend {
 
     public Map<UUID, Snapshot> fetchSnapshotsBatch(List<UUID> uuids, Map<String, String> contexts)
             throws IOException, InterruptedException {
+        return fetchSnapshotsBatchWithEtag(uuids, contexts).snapshots();
+    }
+
+    @Override
+    public BatchFetchResult fetchSnapshotsBatchWithEtag(List<UUID> uuids, Map<String, String> contexts)
+            throws IOException, InterruptedException {
         if (uuids == null || uuids.isEmpty()) {
-            return Map.of();
+            return new BatchFetchResult(Map.of(), null);
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("uuids", uuids.stream().map(UUID::toString).toList());
@@ -172,7 +178,15 @@ public final class StonyPermsClient implements StonyPermsBackend {
             UUID id = UUID.fromString(entry.getKey());
             result.put(id, parseSnapshot(entry.getValue().getAsJsonObject()));
         }
-        return Map.copyOf(result);
+        String etag = response.headers().firstValue("ETag").orElse(null);
+        if (etag == null || etag.isBlank()) {
+            String gen = response.headers().firstValue("X-StonyPerms-Generation").orElse("");
+            String rev = response.headers().firstValue("X-StonyPerms-Revision").orElse("");
+            if (!gen.isBlank()) {
+                etag = "\"sp-" + gen.trim() + "-" + (rev.isBlank() ? "0" : rev.trim()) + "-batch\"";
+            }
+        }
+        return new BatchFetchResult(Map.copyOf(result), etag);
     }
 
     @Override

@@ -352,6 +352,17 @@ public final class DisplayFormat {
         if (nickname == null || nickname.isEmpty()) {
             return "";
         }
+        String current = nickname;
+        while (true) {
+            String next = stripColorCodesOnce(current);
+            if (next.equals(current)) {
+                return current;
+            }
+            current = next;
+        }
+    }
+
+    private static String stripColorCodesOnce(String nickname) {
         StringBuilder out = new StringBuilder(nickname.length());
         int i = 0;
         while (i < nickname.length()) {

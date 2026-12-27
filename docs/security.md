@@ -1,34 +1,39 @@
-# Security model (v0.2)
+# Security model
 
 ## Trust boundary
 
 The StonyPerms HTTP API is an internal service-to-service control interface, not a public endpoint. Read access exposes resolved permission snapshots, group weights, metadata, prefixes, and user records; write access grants full mutating control over users, groups, tracks, reloads, and audit logs. Never expose port `8737` to the public internet.
 
+The only routes that do not require a bearer token are:
+- `GET /healthz` (minimal liveness check returning `{"status":"ok"}`)
+- Embedded StonyPermsWeb static/SPA routes (`/`, `/editor`, `/verbose`, `/tree`, `/wiki`, `/wiki/*`, and static `.js`/`.css`/`.svg` assets)
+- Unguessable token-addressed web session routes (`GET /v1/{editor,verbose,tree}/sessions/{token}` and `POST /v1/editor/sessions/{token}/save`, plus `OPTIONS` CORS preflight)
+
 ## Dual-Tier Authentication & Least Privilege
 
 - **Separate Read and Write tiers:**
-  - Read tokens (`STONYPERMS_API_TOKEN` / `api_token_file` on Gate; `STONYPERMS_TOKEN` / `api.token-file` on bridges) allow read queries, `/v1/check`, and `GET /v1/events` SSE only.
-  - Write tokens (`STONYPERMS_API_WRITE_TOKEN` / `api_write_token_file` on Gate; `STONYPERMS_WRITE_TOKEN` / `api.write-token-file` on bridges) are opt-in and only accepted when `api_write_enabled = true` on Gate.
+  - Read tokens (`STONYPERMS_API_TOKEN` / `[http_api] token_file` on Gate and Velocity; `STONYPERMS_TOKEN` / `bridge.token_file` or `bridge.token-file` on bridges) allow read queries, `/v1/check`, and `GET /v1/events` SSE only.
+  - Write tokens (`STONYPERMS_API_WRITE_TOKEN` / `[http_api] write_token_file` on Gate and Velocity; `STONYPERMS_WRITE_TOKEN` / `bridge.write_token_file` or `bridge.write-token-file` on bridges) are opt-in and only accepted when `[http_api] write_enabled = true` on the hub.
 - **No silent fallback & overlap rejection:**
-  - Gate fails closed if `api_write_enabled = true` and the write token fails to load — it disables writes (`writeEnabled = false`) and never accepts a read token for mutations.
-  - `api.New` rejects any configuration where a read token also appears in the write token list.
-  - A read-only token hitting a write route or `GET /v1/logs` fails with `403 insufficient_scope` (or `403 writes_disabled` when `api_write_enabled = false`).
-- **Backends remain least-privilege by default:** `write.enabled` defaults to `false` in both Paper (`config.yml`) and Fabric (`stonyperms.json`). Only backends that genuinely execute trusted console fulfillment or cross-server admin commands (e.g., PayNow fulfillment on Purpur lobby) should hold a write token; gameplay backends (Survival, Creative) should stay read-only (`write.enabled: false` with no write token on disk) and rely on SSE for instant updates.
+  - Gate and Velocity fail closed if `[http_api] write_enabled = true` and the write token fails to load — writes are disabled rather than falling back to read tokens.
+  - Both hubs reject any configuration where a read token also appears in the write token list.
+  - A read-only token hitting a write route or `GET /v1/logs` fails with `403 insufficient_scope` (or `403 writes_disabled` when `[http_api] write_enabled = false`).
+- **Backends remain least-privilege by default:** `bridge.write_enabled` (`bridge.write-enabled` on Paper) defaults to `false` across Paper / Folia (`config.yml`), Fabric / Quilt (`stonyperms.toml`), NeoForge (`stonyperms.toml`), and Velocity bridge mode (`config.toml`). Only backends that genuinely execute trusted console fulfillment or cross-server admin commands should hold a write token; gameplay backends should stay read-only (`write_enabled = false` with no write token on disk, and `write_token_file` is skipped when disabled) and rely on SSE for instant updates.
 
-## Token Handling & Single-Line Bridge Files
+## Token Handling & Parsing
 
-- Constant-time comparison (`crypto/subtle`) on Gate, minimum 16 characters, 32+ random hex characters (`openssl rand -hex 32`) recommended.
+- Constant-time comparison (`crypto/subtle` on Gate, `MessageDigest.isEqual` via `HttpServerConfig.constantTimeEquals` on Java), minimum 16 characters, 32+ random hex characters (`openssl rand -hex 32`) recommended.
 - Store token files with mode `0600` owned strictly by the service user. Never place tokens in git, URLs, logs, or error responses.
 - **Bridge resolution precedence:**
-  - Read: `STONYPERMS_TOKEN` env var -> inline `api.token` -> `api.token-file` (`tokenFile` on Fabric).
-  - Write (checked only when `write.enabled: true`): `STONYPERMS_WRITE_TOKEN` env var -> inline `api.write-token` (`writeToken`) -> `api.write-token-file` (`writeTokenFile`).
-- **Single-line bridge token nuance:** While `stonyperms-gate` accepts up to 4 newline-separated tokens in its proxy token files for zero-downtime rotation, `stonyperms-java` (`PaperConfig` and `FabricConfig`) reads each backend token file as a single trimmed string (`Files.readString(path).trim()`). Always provision each bridge backend with its own **single-token `0600` file** rather than copying a multi-line proxy rotation file verbatim.
+  - Read: `STONYPERMS_TOKEN` env var -> `bridge.token_file` (`bridge.token-file` on Paper) -> inline `bridge.token`.
+  - Write (resolved only when `bridge.write_enabled` / `bridge.write-enabled` is `true`): `STONYPERMS_WRITE_TOKEN` env var -> `bridge.write_token_file` (`bridge.write-token-file` on Paper) -> inline `bridge.write_token`.
+- **Multi-line & secret-file handling:** All Java adapters (`PaperConfig`, `CanonicalAdapterConfig` for Fabric/Quilt and NeoForge, and `VelocityConfig`) parse bridge tokens with `HttpServerConfig.parseFirstTokenLine(...)`, which strips trailing newlines (Docker/systemd secrets), skips blank lines and `#` comment lines, and extracts the first token line from rotation files. Proxy hubs (`stonyperms-gate` and Velocity `[http_api]`) accept up to 4 newline-separated tokens per tier for zero-downtime rotation.
 
 ## Network & Transport
 
-- Default proxy bind: `127.0.0.1:8737`. Non-loopback binds require `api_allow_remote = true`.
-- Remote backends should connect only over Tailscale/WireGuard with host firewall rules allowing backend IPs only, plus TLS (`api_tls_cert` / `api_tls_key` or TLS-terminating reverse proxy) when crossing untrusted hops.
-- Adapters log a warning when configured for plain HTTP against a non-loopback host, disable redirects (`Redirect.NEVER`), and apply bounded timeouts (`connectTimeoutMs = 1500`, `requestTimeoutMs = 2500`).
+- Default hub bind: `127.0.0.1:8737`. Non-loopback binds require `[http_api] allow_remote = true`.
+- Remote backends should connect only over Tailscale/WireGuard with host firewall rules allowing backend IPs only, plus TLS (`[http_api] tls_cert` / `tls_key` or TLS-terminating reverse proxy) when crossing untrusted hops.
+- Paper, Fabric/Quilt, NeoForge, and Velocity adapters log a warning on both startup and reload when configured for plain HTTP against a non-loopback host (loopback covers `localhost`, `127.0.0.0/8`, `::1`, and `[::1]`), disable redirects (`Redirect.NEVER`), and apply bounded timeouts (`connect_timeout_ms = 1500`, `request_timeout_ms = 2500`).
 
 ## Backend Command & Platform Isolation
 

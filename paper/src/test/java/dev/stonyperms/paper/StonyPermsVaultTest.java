@@ -285,4 +285,66 @@ class StonyPermsVaultTest {
             }
         }
     }
+
+    @Test
+    void onlineVaultReadsUseFullPlayerContextsIncludingGamemode() {
+        UUID steveId = UUID.randomUUID();
+        Map<String, String> fullCtx = Map.of(
+                "server", "lobby",
+                "world", "hub",
+                "dimension-type", "overworld",
+                "gamemode", "survival");
+        Map<String, String> otherWorldCtx = Map.of("server", "lobby", "world", "nether");
+        SnapshotCache cache = new SnapshotCache(60_000);
+        Snapshot snap = new Snapshot(
+                1, 5, "", 30,
+                new UserInfo(steveId.toString(), "Steve", "vip", false, Map.of("rank", "pro"), "&a[VIP] ", ""),
+                List.of(new GroupRef("vip", "VIP", 50)),
+                List.of(new Node("vault.gamemode", true, fullCtx, 0, "user", 0, true)));
+        cache.put(new SnapshotCache.Key(steveId, Contexts.key(fullCtx)), snap, null, System.currentTimeMillis());
+
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.isEnabled()).thenReturn(true);
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        try (StonyPermsClient client = new StonyPermsClient(
+                URI.create("http://127.0.0.1:1"), "read-token-0123456789", Duration.ofMillis(100), Duration.ofMillis(100))) {
+            DefaultStonyPermsAPI roApi = new DefaultStonyPermsAPI(
+                    new PermissionService(client, cache, new PermissionResolver(), true, true),
+                    client, exec, false, "paper", ignored -> {}, () -> {});
+            VaultPlayerLookup lookup = new VaultPlayerLookup() {
+                @Override
+                public Optional<UUID> findUuidByName(String playerName) {
+                    return "Steve".equalsIgnoreCase(playerName) ? Optional.of(steveId) : Optional.empty();
+                }
+
+                @Override
+                public Optional<String> onlineWorld(UUID uuid) {
+                    return steveId.equals(uuid) ? Optional.of("hub") : Optional.empty();
+                }
+
+                @Override
+                public Optional<Map<String, String>> onlineContexts(UUID uuid) {
+                    return steveId.equals(uuid) ? Optional.of(fullCtx) : Optional.empty();
+                }
+            };
+            StonyPermsVaultPermission perms = new StonyPermsVaultPermission(
+                    plugin, roApi, lookup, p -> fullCtx,
+                    w -> w == null ? Map.of("server", "lobby") : Map.of("server", "lobby", "world", w));
+            StonyPermsVaultChat chat = new StonyPermsVaultChat(
+                    perms, roApi, lookup,
+                    w -> w == null ? Map.of("server", "lobby") : Map.of("server", "lobby", "world", w));
+
+            // Matching world (explicit or null) uses full online context including gamemode/dimension-type
+            assertTrue(perms.playerHas("hub", "Steve", "vault.gamemode"));
+            assertTrue(perms.playerHas((String) null, "Steve", "vault.gamemode"));
+            assertEquals("&a[VIP] ", chat.getPlayerPrefix("hub", "Steve"));
+            assertEquals("pro", chat.getPlayerInfoString((String) null, "Steve", "rank", "none"));
+
+            // Different world falls back to {server, world} instead of reusing hub's gamemode context
+            assertFalse(perms.playerHas("nether", "Steve", "vault.gamemode"));
+            assertFalse(cache.lookup(new SnapshotCache.Key(steveId, Contexts.key(otherWorldCtx)), System.currentTimeMillis()).present());
+        } finally {
+            exec.shutdownNow();
+        }
+    }
 }

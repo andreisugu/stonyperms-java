@@ -393,9 +393,10 @@ public final class VelocityConfig {
             String envVar, String inline, Path file, String label) throws ConfigException {
         String fromEnv = System.getenv(envVar);
         if (fromEnv != null && !fromEnv.isBlank()) {
-            validateRawTokenNoWhitespace(fromEnv, label);
             String token = HttpServerConfig.parseFirstTokenLine(fromEnv);
-            validateTokenFormat(token, label);
+            if (!token.isEmpty()) {
+                validateTokenFormat(token, label);
+            }
             return token;
         }
         if (file != null) {
@@ -411,21 +412,13 @@ public final class VelocityConfig {
             }
         }
         if (inline != null && !inline.isBlank()) {
-            validateRawTokenNoWhitespace(inline, label);
-            String token = inline.trim();
-            validateTokenFormat(token, label);
+            String token = HttpServerConfig.parseFirstTokenLine(inline);
+            if (!token.isEmpty()) {
+                validateTokenFormat(token, label);
+            }
             return token;
         }
         return "";
-    }
-
-    private static void validateRawTokenNoWhitespace(String raw, String label) throws ConfigException {
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (c <= 0x20 || c == 0x7F) {
-                throw new ConfigException(label + " must not contain whitespace or control characters");
-            }
-        }
     }
 
     private static Path resolvePath(Path baseDir, String raw) throws ConfigException {
@@ -574,6 +567,10 @@ public final class VelocityConfig {
 
     public HttpServerConfig httpServerConfig() {
         return httpServerConfig;
+    }
+
+    public boolean isRemotePlainHttp() {
+        return !isStandalone() && HttpServerConfig.isRemotePlainHttp(bridgeUrl);
     }
 
     public URI bridgeUrl() {

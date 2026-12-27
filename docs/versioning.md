@@ -179,7 +179,8 @@ interpolated into a shell, and a `|` in it is escaped so the table survives.
 ## Two numbers that are not this one
 
 The **spec schema** (`spec/SPEC.md`, `schemaVersion = 1`, mirrored in
-`core/src/test/resources/spec/`) and Gate's **config schema** (`CurrentConfigVersion`, `4`,
-in `stonyperms.toml`) are data-contract versions. They move when the wire format or the
-config file changes, on their own schedule, and no build or check compares them with the
-product version. A `0.4.0` release still speaks schema `1`.
+`core/src/test/resources/spec/`), Gate's **config schema** (`CurrentConfigVersion`, `5`,
+in `stonyperms.toml`), and Java adapter **config schema** (`config_version = 3` in
+Fabric/Quilt/NeoForge `stonyperms.toml`) are data-contract versions. They move when the
+wire format or the config file changes, on their own schedule, and no build or check
+compares them with the product version. A `0.4.0` release still speaks schema `1`.

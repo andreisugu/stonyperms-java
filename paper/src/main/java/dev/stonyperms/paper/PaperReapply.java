@@ -29,7 +29,11 @@ public final class PaperReapply {
         long earliestExpiry = Long.MAX_VALUE;
         for (Node node : snapshot.nodes()) {
             if (node.expiry() > 0) {
-                earliestExpiry = Math.min(earliestExpiry, node.expiry() * 1000L);
+                long expiryMillis = node.expiry() * 1000L;
+                // Ignore already-expired nodes so stale snapshots do not thrash at 20 Hz (1 tick).
+                if (expiryMillis > nowMillis) {
+                    earliestExpiry = Math.min(earliestExpiry, expiryMillis);
+                }
             }
         }
         long deadline = Math.min(usableUntil, Math.min(earliestExpiry, nowMillis + Math.max(1, capMillis)));

@@ -503,4 +503,106 @@ class StonyPermsHttpServerTest {
             assertTrue(resp.body().contains("\"ok\""));
         }
     }
+
+    @Test
+    void doesNotSetMaxRspTimeAndPreservesPlusInPathAndValidatesBatchAndReturnsBatchEtag(@TempDir Path tempDir)
+            throws Exception {
+        HttpServerConfig cfg = new HttpServerConfig(
+                "127.0.0.1:0", false, List.of(READ_TOKEN), true, List.of(WRITE_TOKEN),
+                null, null, 30, "default", -1, -1, -1, -1, true, 8, "", "0.4.0");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir.resolve("hub")), null);
+             StonyPermsHttpServer srv = new StonyPermsHttpServer(mgr, cfg, WebAssetProvider.empty())) {
+            srv.start();
+            org.junit.jupiter.api.Assertions.assertNull(
+                    System.getProperty("sun.net.httpserver.maxRspTime"),
+                    "maxRspTime must not be set globally because it kills SSE streams at 15s");
+
+            URI base = URI.create("http://127.0.0.1:" + srv.boundPort());
+            HttpClient http = HttpClient.newHttpClient();
+
+            // Literal '+' in group name must not be converted to space by path decoder
+            HttpResponse<String> createPlus = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/groups"))
+                            .header("Authorization", "Bearer " + WRITE_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"vip+\",\"weight\":55}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(201, createPlus.statusCode(), createPlus.body());
+            HttpResponse<String> getPlus = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/groups/vip+"))
+                            .header("Authorization", "Bearer " + READ_TOKEN)
+                            .GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, getPlus.statusCode(), getPlus.body());
+            assertTrue(getPlus.body().contains("\"vip+\""));
+
+            // POST /v1/players/batch returns X-StonyPerms-Generation and ETag
+            UUID uid = UUID.randomUUID();
+            HttpResponse<String> batchResp = http.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v1/players/batch"))
+                            .header("Authorization", "Bearer " + READ_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"uuids\":[\"" + uid + "\"]}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, batchResp.statusCode(), batchResp.body());
+            assertTrue(batchResp.headers().firstValue("X-StonyPerms-Generation").isPresent());
+            assertTrue(batchResp.headers().firstValue("ETag").orElse("").startsWith("\"sp-"));
+
+            // Strict batchUser validations
+            String baseUserPath = base + "/v1/users/" + uid + "/batch";
+            HttpResponse<String> badBool = http.send(
+                    HttpRequest.newBuilder(URI.create(baseUserPath))
+                            .header("Authorization", "Bearer " + WRITE_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(
+                                    "{\"operations\":[{\"op\":\"permission_set\",\"key\":\"test.perm\",\"value\":\"yes\"}]}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, badBool.statusCode(), badBool.body());
+            assertTrue(badBool.body().contains("invalid_batch"));
+
+            HttpResponse<String> badMeta = http.send(
+                    HttpRequest.newBuilder(URI.create(baseUserPath))
+                            .header("Authorization", "Bearer " + WRITE_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(
+                                    "{\"operations\":[{\"op\":\"meta_set\",\"key\":\"score\",\"value\":42}]}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, badMeta.statusCode(), badMeta.body());
+            assertTrue(badMeta.body().contains("invalid_meta_value"));
+
+            HttpResponse<String> badExpiry = http.send(
+                    HttpRequest.newBuilder(URI.create(baseUserPath))
+                            .header("Authorization", "Bearer " + WRITE_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(
+                                    "{\"operations\":[{\"op\":\"permission_set\",\"key\":\"test.perm\",\"value\":true,\"durationSeconds\":-5}]}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, badExpiry.statusCode(), badExpiry.body());
+            assertTrue(badExpiry.body().contains("invalid_expiry"));
+
+            // Context-scoped parent_set leaves global parent & primaryGroup intact; primary_group_set adds global parent
+            mgr.createGroup("builder", 20, "", "admin");
+            HttpResponse<String> goodBatch = http.send(
+                    HttpRequest.newBuilder(URI.create(baseUserPath))
+                            .header("Authorization", "Bearer " + WRITE_TOKEN)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("""
+                                    {"operations":[
+                                      {"op":"primary_group_set","group":"vip+"},
+                                      {"op":"parent_set","group":"builder","contexts":{"server":"creative"}}
+                                    ]}"""))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, goodBatch.statusCode(), goodBatch.body());
+            var updated = mgr.fetchUser(uid.toString());
+            assertEquals("vip+", updated.primaryGroup());
+            assertTrue(updated.parents().stream().anyMatch(p -> p.group().equals("vip+") && p.contexts().isEmpty()));
+            assertTrue(updated.parents().stream().anyMatch(p -> p.group().equals("builder") && "creative".equals(p.contexts().get("server"))));
+        }
+    }
 }

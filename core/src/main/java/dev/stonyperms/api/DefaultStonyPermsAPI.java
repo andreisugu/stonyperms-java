@@ -189,10 +189,11 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
         Map<String, String> ctx = safeContexts(contexts);
         String ctxKey = Contexts.key(ctx);
         return supplyAsync(() -> {
-            Map<UUID, Snapshot> result = client.fetchSnapshotsBatch(uuids, ctx);
+            StonyPermsBackend.BatchFetchResult batch = client.fetchSnapshotsBatchWithEtag(uuids, ctx);
+            Map<UUID, Snapshot> result = batch.snapshots();
             long now = System.currentTimeMillis();
             for (Map.Entry<UUID, Snapshot> entry : result.entrySet()) {
-                service.cache().put(new SnapshotCache.Key(entry.getKey(), ctxKey), entry.getValue(), null, now);
+                service.cache().put(new SnapshotCache.Key(entry.getKey(), ctxKey), entry.getValue(), batch.etag(), now);
                 notifyUserUpdated(entry.getKey(), entry.getValue());
             }
             return result;

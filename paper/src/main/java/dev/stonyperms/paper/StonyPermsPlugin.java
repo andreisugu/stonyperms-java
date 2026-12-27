@@ -384,6 +384,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                     newConfig.sseReconnectMinMs(),
                     newConfig.sseReconnectMaxMs(),
                     this::handleChangeEvent);
+            stream.setOnHandshake(handshake -> cache.noteHubHandshake(handshake.generation(), handshake.revision()));
             stream.setOnConnect(() -> {
                 reportCatalog();
                 refreshAllAsync();
@@ -465,7 +466,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 && cfg.integrationsVault()
                 && isPluginOrProviderEnabled("Vault")) {
             vaultCleanup = VaultRegistrar.register(
-                    this, targetApi, this::safePlayerContexts, this::worldContexts, this::cachedOnlineWorld);
+                    this, targetApi, this::safePlayerContexts, this::worldContexts,
+                    this::cachedOnlineWorld, this::cachedOnlineContexts);
             vaultRegistered = true;
         }
     }
@@ -962,16 +964,36 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         Map<String, String> contexts = contexts(player, gameModeOverride);
         SnapshotCache.Key key = new SnapshotCache.Key(id, Contexts.key(contexts));
         SnapshotCache.Lookup lookup = service.lookup(id, contexts);
-        if (!lookup.present() || (lookup.state() == SnapshotCache.State.STALE && !paperConfig.useStaleOnError())) {
+        boolean exactUsable = lookup.present()
+                && (lookup.state() != SnapshotCache.State.STALE || paperConfig.useStaleOnError());
+        SnapshotCache.Lookup effectiveLookup = lookup;
+        boolean usingFallback = false;
+        if (!exactUsable && !paperConfig.isStandalone()) {
+            long now = System.currentTimeMillis();
+            SnapshotCache.Lookup fallback = service.cache().lookupMostRecent(id, now);
+            boolean fallbackUsable = fallback.present()
+                    && (fallback.state() != SnapshotCache.State.STALE || paperConfig.useStaleOnError());
+            if (fallbackUsable) {
+                effectiveLookup = fallback;
+                usingFallback = true;
+            }
+        }
+        if (!effectiveLookup.present() || (effectiveLookup.state() == SnapshotCache.State.STALE && !paperConfig.useStaleOnError())) {
             cancelReapply(id);
             appliedSnapshots.remove(id);
             applyUnavailable(player);
             return;
         }
 
-        Snapshot snapshot = lookup.snapshot();
+        if (usingFallback) {
+            refreshAsync(player, gameModeOverride);
+        }
+        Snapshot snapshot = effectiveLookup.snapshot();
         Set<String> permissions = PaperMaterialization.permissions(snapshot, universe.collect());
-        service.materialize(id, contexts, permissions).ifPresentOrElse(values -> {
+        java.util.Optional<Map<String, Boolean>> materialized = usingFallback
+                ? java.util.Optional.of(resolver.materialize(snapshot, permissions, contexts))
+                : service.materialize(id, contexts, permissions);
+        materialized.ifPresentOrElse(values -> {
             Map<String, Boolean> safe = PaperMaterialization.withoutConflictingParents(
                     values, universe.registered());
             managedKeys.put(id, Set.copyOf(values.keySet()));
@@ -1148,6 +1170,13 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             return cached;
         }
         return defaultContexts();
+    }
+
+    private Optional<Map<String, String>> cachedOnlineContexts(UUID uuid) {
+        if (uuid == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(cachedPlayerContexts.get(uuid));
     }
 
     private Optional<String> cachedOnlineWorld(UUID uuid) {

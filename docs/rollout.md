@@ -13,7 +13,7 @@ No live changes are part of the PRs. This is the staged path for the owner.
 
 On a staging Gate:
 
-1. Deploy the API-enabled StonyPerms build with `api_enabled = false` first;
+1. Deploy the API-enabled StonyPerms build with `[http_api] enabled = false` first;
    verify normal Gate behavior and existing `/sp` commands.
 2. Enable the API on `127.0.0.1:8737`, create a token, restart.
 3. From the Gate host, verify `/v1/health`, `/v1/revision`, a known user
@@ -24,10 +24,11 @@ On a staging Gate:
    - a user in multiple groups with different weights,
    - a temporary node,
    - a context-scoped node (`server=lobby` vs `hub`).
-5. Check that the token never appears in logs and that `/healthz` is the only
-   unauthenticated route.
+5. Check that the token never appears in logs and that only `/healthz`,
+   embedded StonyPermsWeb static/SPA routes, and token-addressed
+   `/v1/{editor,verbose,tree}/sessions/{token}` routes are unauthenticated.
 
-Rollback for the proxy API: set `api_enabled = false` and restart Gate. This
+Rollback for the proxy API: set `[http_api] enabled = false` and restart Gate. This
 is not a backend rollback: if adapters remain installed with fail-closed on,
 they eventually deny bridge-managed permissions. Remove/disable the backend
 adapters to restore their pre-bridge behavior. No data migration exists.
@@ -51,8 +52,8 @@ on disable; no persistent state is written by the bridge.
 
 ## Phase 3 — one Fabric staging server
 
-1. Install Fabric API + fabric-permissions-api 0.7.0 + the bridge jar.
-2. Configure a different `serverName` matching Gate's backend name.
+1. Install Fabric API + the StonyPerms Fabric jar (`fabric-permissions-api` is bundled via Jar-in-Jar).
+2. Configure a different `server_name` in `config/stonyperms.toml` matching Gate's backend name.
 3. Verify a mod that uses `Permissions.check` (or a small test mod) sees
    StonyPerms values, including a wildcard and a context-scoped node.
 4. Verify `/stonyperms status` on console and as an op.

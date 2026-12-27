@@ -187,12 +187,13 @@ public final class SqlLocalStorage implements LocalStorage {
         String clean = raw == null || raw.isBlank() ? "prefer" : raw.trim().toLowerCase(Locale.ROOT);
         return switch (clean) {
             case "disable", "false", "none" -> "disable";
-            case "prefer", "preferred", "trust", "skip-verify" -> "trust";
+            case "prefer", "preferred" -> "preferred";
+            case "skip-verify" -> "trust";
             case "require", "true", "verify-ca" -> "verify-ca";
             case "verify-full" -> "verify-full";
             default -> throw new IllegalArgumentException(
                     "Unsupported database ssl_mode '" + raw
-                            + "' (expected disable, prefer, trust, skip-verify, require, verify-ca, or verify-full)");
+                            + "' (expected disable, prefer, skip-verify, require, verify-ca, or verify-full)");
         };
     }
 
@@ -202,12 +203,12 @@ public final class SqlLocalStorage implements LocalStorage {
             case "disable", "false", "none" -> "disable";
             case "prefer", "preferred" -> "prefer";
             case "allow" -> "allow";
-            case "trust", "skip-verify" -> "require";
-            case "require", "true", "verify-ca" -> "verify-ca";
-            case "verify-full" -> "verify-full";
+            case "skip-verify" -> "require";
+            case "require", "true", "verify-full" -> "verify-full";
+            case "verify-ca" -> "verify-ca";
             default -> throw new IllegalArgumentException(
                     "Unsupported database ssl_mode '" + raw
-                            + "' (expected disable, prefer, allow, trust, skip-verify, require, verify-ca, or verify-full)");
+                            + "' (expected disable, prefer, allow, skip-verify, require, verify-ca, or verify-full)");
         };
     }
 

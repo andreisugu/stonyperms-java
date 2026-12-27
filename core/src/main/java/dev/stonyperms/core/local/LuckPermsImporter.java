@@ -92,6 +92,13 @@ public final class LuckPermsImporter {
     }
 
     public static ExportBundle convert(byte[] jsonBytes) throws ApiException {
+        return convert(jsonBytes, "default");
+    }
+
+    public static ExportBundle convert(byte[] jsonBytes, String defaultGroup) throws ApiException {
+        String fallbackPrimary = (defaultGroup == null || defaultGroup.isBlank())
+                ? "default"
+                : defaultGroup.trim().toLowerCase(Locale.ROOT);
         JsonObject root;
         try {
             JsonElement parsed = JsonParser.parseString(new String(jsonBytes, StandardCharsets.UTF_8));
@@ -173,7 +180,7 @@ public final class LuckPermsImporter {
                 if (parsedId.getMostSignificantBits() == 0L && parsedId.getLeastSignificantBits() == 0L) {
                     continue;
                 }
-                users.add(convertUser(parsedId, entry.getValue()));
+                users.add(convertUser(parsedId, entry.getValue(), fallbackPrimary));
             }
         }
 
@@ -291,11 +298,11 @@ public final class LuckPermsImporter {
         return new GroupRecord(name, displayName, weight, parents, nodes, meta, prefixes, suffixes, metaEntries);
     }
 
-    private static UserRecord convertUser(UUID id, JsonObject obj) {
+    private static UserRecord convertUser(UUID id, JsonObject obj, String defaultGroup) {
         String username = nodeString(obj, "username").trim();
         String primaryGroup = nodeString(obj, "primaryGroup").trim().toLowerCase(Locale.ROOT);
         if (primaryGroup.isEmpty()) {
-            primaryGroup = "default";
+            primaryGroup = (defaultGroup == null || defaultGroup.isBlank()) ? "default" : defaultGroup;
         }
         List<ParentEntry> parents = new ArrayList<>();
         List<Node> nodes = new ArrayList<>();

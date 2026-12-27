@@ -332,14 +332,44 @@ final class HttpCodec {
         return names;
     }
 
-    static List<String> splitPathSegments(String rawPath) {
+    static List<String> splitPathSegments(String rawPath) throws ApiException {
         List<String> out = new ArrayList<>();
         for (String seg : rawPath.split("/")) {
             if (!seg.isEmpty()) {
-                out.add(URLDecoder.decode(seg, StandardCharsets.UTF_8));
+                out.add(decodePathSegment(seg));
             }
         }
         return out;
+    }
+
+    /**
+     * Percent-decodes a URL path segment (RFC 3986) without translating literal {@code '+'}
+     * into a space, so group and track names such as {@code vip+} round-trip intact.
+     */
+    static String decodePathSegment(String raw) throws ApiException {
+        if (raw == null || raw.indexOf('%') < 0) {
+            return raw == null ? "" : raw;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '%') {
+                if (i + 2 >= raw.length()) {
+                    throw new ApiException(400, "invalid_request", "invalid percent-encoding in path");
+                }
+                int hi = Character.digit(raw.charAt(i + 1), 16);
+                int lo = Character.digit(raw.charAt(i + 2), 16);
+                if (hi < 0 || lo < 0) {
+                    throw new ApiException(400, "invalid_request", "invalid percent-encoding in path");
+                }
+                out.write((hi << 4) | lo);
+                i += 2;
+            } else {
+                byte[] utf8 = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                out.write(utf8, 0, utf8.length);
+            }
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     static Map<String, String> parseQueryParams(HttpExchange exchange) {
@@ -484,6 +514,62 @@ final class HttpCodec {
         }
         JsonElement el = obj.get(key);
         return el.isJsonPrimitive() ? el.getAsString() : "";
+    }
+
+    static String optionalStrictString(JsonObject obj, String key, String errorCode) throws ApiException {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+            throw new ApiException(400, errorCode, key + " must be a string");
+        }
+        return el.getAsString();
+    }
+
+    static Integer optionalStrictInt(JsonObject obj, String key, String errorCode) throws ApiException {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new ApiException(400, errorCode, key + " must be an integer");
+        }
+        try {
+            double d = el.getAsDouble();
+            if (!Double.isFinite(d) || d != Math.rint(d) || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) {
+                throw new ApiException(400, errorCode, key + " must be an integer");
+            }
+            return el.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException error) {
+            throw new ApiException(400, errorCode, key + " must be an integer");
+        }
+    }
+
+    static Long optionalStrictLong(JsonObject obj, String key, String errorCode) throws ApiException {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new ApiException(400, errorCode, key + " must be an integer");
+        }
+        try {
+            return el.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException error) {
+            throw new ApiException(400, errorCode, key + " must be an integer");
+        }
+    }
+
+    static Boolean optionalStrictBoolean(JsonObject obj, String key, String errorCode) throws ApiException {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isBoolean()) {
+            throw new ApiException(400, errorCode, key + " must be a boolean");
+        }
+        return el.getAsBoolean();
     }
 
     static boolean getBoolean(JsonObject obj, String key, boolean def) throws ApiException {

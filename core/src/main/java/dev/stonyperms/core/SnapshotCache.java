@@ -32,11 +32,55 @@ public final class SnapshotCache {
         }
     }
 
+    public static final int DEFAULT_MAX_ENTRIES = 4096;
+
     private final ConcurrentHashMap<Key, Entry> entries = new ConcurrentHashMap<>();
     private final long staleGraceMillis;
+    private final int maxEntries;
+    private final Object generationLock = new Object();
+    private String lastHubGeneration = "";
+    private long lastHubRevision = -1L;
 
     public SnapshotCache(long staleGraceMillis) {
+        this(staleGraceMillis, DEFAULT_MAX_ENTRIES);
+    }
+
+    public SnapshotCache(long staleGraceMillis, int maxEntries) {
         this.staleGraceMillis = Math.max(0, staleGraceMillis);
+        this.maxEntries = maxEntries <= 0 ? DEFAULT_MAX_ENTRIES : maxEntries;
+    }
+
+    public int maxEntries() {
+        return maxEntries;
+    }
+
+    /**
+     * Records a hub SSE {@code connected} handshake. If the hub process generation changed
+     * or its revision regressed, clears cached entries so the reset revision floor cannot
+     * block refreshed snapshots from the restarted hub.
+     *
+     * @return {@code true} if the cache was reset due to a hub restart or revision regression
+     */
+    public boolean noteHubHandshake(String generation, long revision) {
+        String cleanGen = generation == null ? "" : generation.trim();
+        synchronized (generationLock) {
+            boolean genChanged = !cleanGen.isEmpty() && !lastHubGeneration.isEmpty()
+                    && !cleanGen.equals(lastHubGeneration);
+            boolean revRegressed = revision >= 0L && lastHubRevision >= 0L && revision < lastHubRevision;
+            if (genChanged || revRegressed) {
+                entries.clear();
+                lastHubGeneration = cleanGen;
+                lastHubRevision = revision;
+                return true;
+            }
+            if (!cleanGen.isEmpty()) {
+                lastHubGeneration = cleanGen;
+            }
+            if (revision >= 0L) {
+                lastHubRevision = Math.max(lastHubRevision, revision);
+            }
+            return false;
+        }
     }
 
     public Lookup lookup(Key key, long nowMillis) {
@@ -90,6 +134,32 @@ public final class SnapshotCache {
         return lookup(bestKey, nowMillis);
     }
 
+    /**
+     * Returns the most recently fetched cached snapshot for {@code uuid} regardless of contexts,
+     * used for brief continuity across transient context switches while a refresh runs.
+     */
+    public Lookup lookupMostRecent(UUID uuid, long nowMillis) {
+        if (uuid == null) {
+            return Lookup.missing();
+        }
+        Key bestKey = null;
+        Entry bestEntry = null;
+        for (var mapEntry : entries.entrySet()) {
+            if (!uuid.equals(mapEntry.getKey().uuid())) {
+                continue;
+            }
+            Entry entry = mapEntry.getValue();
+            if (bestEntry == null || entry.fetchedAtMillis() > bestEntry.fetchedAtMillis()) {
+                bestKey = mapEntry.getKey();
+                bestEntry = entry;
+            }
+        }
+        if (bestEntry == null) {
+            return Lookup.missing();
+        }
+        return lookup(bestKey, nowMillis);
+    }
+
     private static String stripSegment(String contextKey, String keyName) {
         if (contextKey == null || contextKey.isEmpty()) {
             return "";
@@ -121,6 +191,9 @@ public final class SnapshotCache {
         if (snapshot == null) {
             return;
         }
+        if (!entries.containsKey(key) && entries.size() >= maxEntries) {
+            evictToCapacity(nowMillis);
+        }
         String incomingGen = etagGeneration(etag);
         entries.compute(key, (ignored, existing) -> {
             if (existing != null && existing.snapshot().revision() > snapshot.revision()) {
@@ -133,6 +206,28 @@ public final class SnapshotCache {
             }
             return new Entry(snapshot, etag, nowMillis);
         });
+    }
+
+    private synchronized void evictToCapacity(long nowMillis) {
+        if (entries.size() < maxEntries) {
+            return;
+        }
+        evictExpired(nowMillis);
+        while (entries.size() >= maxEntries) {
+            Key oldestKey = null;
+            Entry oldestEntry = null;
+            for (var mapEntry : entries.entrySet()) {
+                Entry entry = mapEntry.getValue();
+                if (oldestEntry == null || entry.fetchedAtMillis() < oldestEntry.fetchedAtMillis()) {
+                    oldestKey = mapEntry.getKey();
+                    oldestEntry = entry;
+                }
+            }
+            if (oldestKey == null) {
+                break;
+            }
+            entries.remove(oldestKey, oldestEntry);
+        }
     }
 
     /** Extracts the process generation token from a {@code "sp-<gen>-<rev>..."} ETag, or null. */

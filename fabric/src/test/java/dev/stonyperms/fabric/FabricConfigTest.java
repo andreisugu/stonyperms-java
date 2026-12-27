@@ -226,13 +226,25 @@ class FabricConfigTest {
                 database = "fabric_perms"
                 username = "sp"
                 table_prefix = "sp_fab_"
-                ssl_mode = "trust"
+                ssl_mode = "skip-verify"
                 """);
         FabricConfig cfg = FabricConfig.load(configDir, null, null);
         assertEquals("mariadb", cfg.standalone().storageType());
         assertEquals("db.internal", cfg.standalone().database().host());
         assertEquals(3307, cfg.standalone().database().port());
         assertEquals("sp_fab_", cfg.standalone().database().tablePrefix());
+
+        // "trust" is rejected per SPEC.md §10.2 (use "skip-verify" instead)
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                config_version = 3
+                mode = "standalone"
+                [standalone]
+                storage_type = "mariadb"
+                [standalone.database]
+                ssl_mode = "trust"
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
 
         Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
                 mode = "standalone"

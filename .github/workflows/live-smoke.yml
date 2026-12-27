@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "core/src/main/**"
+      - "core/build.gradle.kts"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
       - "paper/**"
       - "fabric/**"
       - "neoforge/**"
@@ -16,6 +20,10 @@ on:
     branches: [main]
     paths:
       - "core/src/main/**"
+      - "core/build.gradle.kts"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
       - "paper/**"
       - "fabric/**"
       - "neoforge/**"

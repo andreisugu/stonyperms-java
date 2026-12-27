@@ -119,16 +119,25 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
 
     @Override
     public Map<UUID, Snapshot> fetchSnapshotsBatch(List<UUID> uuids, Map<String, String> contexts) {
+        return fetchSnapshotsBatchWithEtag(uuids, contexts).snapshots();
+    }
+
+    @Override
+    public BatchFetchResult fetchSnapshotsBatchWithEtag(List<UUID> uuids, Map<String, String> contexts) {
         if (uuids == null || uuids.isEmpty()) {
-            return Map.of();
+            return new BatchFetchResult(Map.of(), null);
         }
         Map<UUID, Snapshot> out = new LinkedHashMap<>(uuids.size());
+        long rev = 0L;
         for (UUID id : uuids) {
             if (id != null && !out.containsKey(id)) {
-                out.put(id, manager.effectiveSnapshot(id, contexts));
+                Snapshot snap = manager.effectiveSnapshot(id, contexts);
+                out.put(id, snap);
+                rev = Math.max(rev, snap.revision());
             }
         }
-        return Map.copyOf(out);
+        String etag = "\"sp-" + manager.generation() + "-" + rev + "-batch\"";
+        return new BatchFetchResult(Map.copyOf(out), etag);
     }
 
     @Override

@@ -324,26 +324,54 @@ final class WriteHandlers {
                     throw new ApiException(400, "invalid_batch", "unknown batch field \"" + field + "\"");
                 }
             }
-            String op = getString(o, "op");
-            String group = o.has("group") && !o.get("group").isJsonNull() ? o.get("group").getAsString() : null;
-            String key = o.has("key") && !o.get("key").isJsonNull() ? o.get("key").getAsString() : null;
+            String op = getString(o, "op").trim().toLowerCase(Locale.ROOT);
+            String group = optionalStrictString(o, "group", "invalid_batch");
+            String key = optionalStrictString(o, "key", "invalid_batch");
             Object val = null;
-            if (o.has("value") && !o.get("value").isJsonNull()) {
+            boolean hasValue = o.has("value") && !o.get("value").isJsonNull();
+            if (hasValue) {
                 JsonElement ve = o.get("value");
-                if (ve.isJsonPrimitive()) {
-                    var prim = ve.getAsJsonPrimitive();
-                    if (prim.isBoolean()) val = prim.getAsBoolean();
-                    else if (prim.isString()) val = prim.getAsString();
-                    else if (prim.isNumber()) val = prim.getAsNumber();
+                if (!ve.isJsonPrimitive()) {
+                    throw new ApiException(400, "invalid_batch", "batch value must be a JSON primitive");
+                }
+                var prim = ve.getAsJsonPrimitive();
+                if (prim.isBoolean()) val = prim.getAsBoolean();
+                else if (prim.isString()) val = prim.getAsString();
+                else if (prim.isNumber()) val = prim.getAsNumber();
+            }
+            switch (op) {
+                case "parent_add", "parent_set", "parent_accumulate", "parent_replace", "parent_deny" -> {
+                    if (hasValue) {
+                        throw new ApiException(400, "invalid_batch", op + " does not accept value");
+                    }
+                }
+                case "permission_set" -> {
+                    if (hasValue && !(val instanceof Boolean)) {
+                        throw new ApiException(400, "invalid_batch", "permission_set value must be a boolean");
+                    }
+                }
+                case "meta_set" -> {
+                    if (!hasValue || !(val instanceof String)) {
+                        throw new ApiException(400, "invalid_meta_value", "meta_set requires a string value");
+                    }
+                }
+                case "prefix_set", "suffix_set" -> {
+                    if (!hasValue || !(val instanceof String)) {
+                        throw new ApiException(400, "invalid_affix", op + " requires a string value");
+                    }
+                }
+                default -> {
                 }
             }
-            Integer priority = o.has("priority") && !o.get("priority").isJsonNull() ? o.get("priority").getAsInt() : null;
-            Long duration = o.has("durationSeconds") && !o.get("durationSeconds").isJsonNull()
-                    ? o.get("durationSeconds").getAsLong() : null;
-            Long expiry = o.has("expiry") && !o.get("expiry").isJsonNull() ? o.get("expiry").getAsLong() : null;
+            Integer priority = optionalStrictInt(o, "priority", "invalid_priority");
+            Long duration = optionalStrictLong(o, "durationSeconds", "invalid_expiry");
+            Long expiry = optionalStrictLong(o, "expiry", "invalid_expiry");
             Map<String, String> contexts = parseContextsObject(o.get("contexts"));
-            Boolean setPrimary = o.has("setPrimary") && !o.get("setPrimary").isJsonNull()
-                    ? o.get("setPrimary").getAsBoolean() : null;
+            Boolean setPrimary = optionalStrictBoolean(o, "setPrimary", "invalid_batch");
+            validateExpiryArgs(
+                    duration == null ? 0L : duration,
+                    expiry == null ? 0L : expiry,
+                    "parent_accumulate".equals(op));
             ops.add(new BatchOp(op, group, key, val, priority, duration, expiry, contexts, setPrimary));
         }
         MutationResult res = manager.batchUser(id, ops, actor, true);

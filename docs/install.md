@@ -40,7 +40,7 @@ On the Gate host:
    ```
 
 If the API is remote, bind the tailnet address and set
-`api_allow_remote = true`, or terminate TLS in front of it. Never expose it to
+`[http_api] allow_remote = true`, or terminate TLS in front of it. Never expose it to
 the public internet.
 
 ## 2. Paper / Folia
@@ -257,4 +257,4 @@ If `/stonyperms status` shows a last error, check in this order:
 | Backend | Gate | 25565/tcp | existing player traffic |
 
 Do not open 8737 to the internet. If you must cross an untrusted network, set
-`api_tls_cert`/`api_tls_key` and use `https://`.
+`[http_api] tls_cert` / `tls_key` and use `https://`.

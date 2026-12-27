@@ -386,8 +386,18 @@ public final class StonyPermsVaultChat extends Chat {
     }
 
     private Map<String, String> resolveContexts(String world, UUID uuid) {
+        Optional<Map<String, String>> onlineCtx = playerLookup.onlineContexts(uuid);
         if (world != null && !world.isBlank()) {
+            if (onlineCtx.isPresent()) {
+                String cachedWorld = onlineCtx.get().get("world");
+                if (cachedWorld != null && world.equalsIgnoreCase(cachedWorld)) {
+                    return onlineCtx.get();
+                }
+            }
             return worldContexts.apply(world);
+        }
+        if (onlineCtx.isPresent()) {
+            return onlineCtx.get();
         }
         return playerLookup.onlineWorld(uuid)
                 .map(worldContexts)

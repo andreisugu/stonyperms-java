@@ -20,8 +20,16 @@ public interface StonyPermsBackend extends SnapshotSource, AutoCloseable {
 
     HealthInfo fetchHealth() throws IOException, InterruptedException;
 
+    record BatchFetchResult(Map<UUID, Snapshot> snapshots, String etag) {
+    }
+
     Map<UUID, Snapshot> fetchSnapshotsBatch(List<UUID> uuids, Map<String, String> contexts)
             throws IOException, InterruptedException;
+
+    default BatchFetchResult fetchSnapshotsBatchWithEtag(List<UUID> uuids, Map<String, String> contexts)
+            throws IOException, InterruptedException {
+        return new BatchFetchResult(fetchSnapshotsBatch(uuids, contexts), null);
+    }
 
     UsersPage listUsers(String groupFilter, int offset, int limit)
             throws IOException, InterruptedException;

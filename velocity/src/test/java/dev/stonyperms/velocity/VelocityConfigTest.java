@@ -396,4 +396,32 @@ class VelocityConfigTest {
                     """.formatted(bad, READ_TOKEN), dataDir, "0.5.0"), "Expected failure for bridge.url=" + bad);
         }
     }
+
+    @Test
+    void parsesInlineBridgeTokenWithTrailingNewlineAndChecksLoopbackUrls() throws Exception {
+        VelocityConfig cfg = VelocityConfig.parse("""
+                mode = "bridge"
+                [bridge]
+                url = "http://[::1]:8737"
+                token = "%s\\n"
+                """.formatted(READ_TOKEN), dataDir, "0.5.0");
+        assertEquals(READ_TOKEN, cfg.bridgeToken());
+        assertFalse(cfg.isRemotePlainHttp());
+
+        VelocityConfig remote = VelocityConfig.parse("""
+                mode = "bridge"
+                [bridge]
+                url = "http://10.0.0.5:8737"
+                token = "%s"
+                """.formatted(READ_TOKEN), dataDir, "0.5.0");
+        assertTrue(remote.isRemotePlainHttp());
+
+        VelocityConfig loopRange = VelocityConfig.parse("""
+                mode = "bridge"
+                [bridge]
+                url = "http://127.0.0.42:8737"
+                token = "%s"
+                """.formatted(READ_TOKEN), dataDir, "0.5.0");
+        assertFalse(loopRange.isRemotePlainHttp());
+    }
 }

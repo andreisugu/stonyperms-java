@@ -34,6 +34,16 @@ final class VaultRegistrar {
             Function<Player, Map<String, String>> playerContexts,
             Function<String, Map<String, String>> worldContexts,
             Function<UUID, Optional<String>> onlineWorldLookup) {
+        return register(plugin, api, playerContexts, worldContexts, onlineWorldLookup, uuid -> Optional.empty());
+    }
+
+    static Runnable register(
+            Plugin plugin,
+            StonyPermsAPI api,
+            Function<Player, Map<String, String>> playerContexts,
+            Function<String, Map<String, String>> worldContexts,
+            Function<UUID, Optional<String>> onlineWorldLookup,
+            Function<UUID, Optional<Map<String, String>>> onlineContextsLookup) {
         VaultPlayerLookup lookup = new VaultPlayerLookup() {
             @Override
             public Optional<UUID> findUuidByName(String name) {
@@ -56,6 +66,11 @@ final class VaultRegistrar {
             @Override
             public Optional<String> onlineWorld(UUID uuid) {
                 return onlineWorldLookup.apply(uuid);
+            }
+
+            @Override
+            public Optional<Map<String, String>> onlineContexts(UUID uuid) {
+                return onlineContextsLookup.apply(uuid);
             }
         };
 

@@ -500,4 +500,112 @@ class LocalPermissionManagerTest {
             assertEquals(baseline + 1, backend.manager().queryLogs(100, "", "", "").size());
         }
     }
+
+    @Test
+    void cascadesDeletedGroupsAndRejectsCyclesAndSymlinksAndBoundsCatalogs(@TempDir Path tempDir) throws Exception {
+        StandaloneConfig cfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "member", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 0L);
+        try (LocalPermissionManager mgr = new LocalPermissionManager(cfg, null)) {
+            mgr.createGroup("member", 0, "", "admin");
+            mgr.createGroup("alpha", 10, "", "admin");
+            mgr.createGroup("beta", 20, "", "admin");
+            mgr.createGroup("gone", 30, "", "admin");
+            mgr.addGroupParent("beta", "gone", ParentMode.ADD, 0L, 0L, Map.of(), "admin");
+            mgr.createTrack("rank", List.of("member", "gone", "beta"), "admin");
+            UUID uid = UUID.randomUUID();
+            mgr.resolveOrCreateUser(uid, "Carol", "gone", true, "admin");
+            mgr.setParent(uid.toString(), "gone", ParentMode.ADD, 0L, 0L, Map.of(), false, "admin");
+
+            // applyEditorPayload cascades deletedGroups across surviving groups, tracks, and users
+            var delPayload = new PortableWebCodec.EditorSavePayload();
+            delPayload.deletedGroups = List.of("gone");
+            var delResult = mgr.applyEditorPayload("web", delPayload);
+            assertEquals(1, delResult.groupsDeleted());
+            assertFalse(mgr.fetchGroup("beta").parents().stream().anyMatch(p -> p.group().equals("gone")));
+            assertFalse(mgr.fetchTrack("rank").groups().contains("gone"));
+            assertEquals("member", mgr.fetchUser(uid.toString()).primaryGroup());
+            assertFalse(mgr.fetchUser(uid.toString()).parents().stream().anyMatch(p -> p.group().equals("gone")));
+
+            // Transitive inheritance cycle rejected in applyEditorPayload
+            var gA = JsonLocalStorage.toStoredGroup(mgr.fetchGroup("alpha"));
+            var pBeta = new JsonLocalStorage.StoredParent();
+            pBeta.group = "beta";
+            gA.parents = List.of(pBeta);
+            var gB = JsonLocalStorage.toStoredGroup(mgr.fetchGroup("beta"));
+            var pAlpha = new JsonLocalStorage.StoredParent();
+            pAlpha.group = "alpha";
+            gB.parents = List.of(pAlpha);
+            var cyclePayload = new PortableWebCodec.EditorSavePayload();
+            cyclePayload.groups = List.of(gA, gB);
+            ApiException cycleErr = assertThrows(ApiException.class, () -> mgr.applyEditorPayload("web", cyclePayload));
+            assertEquals("inheritance_cycle", cycleErr.errorCode());
+
+            // Export symlink rejected (even intra-directory symlink)
+            Path exports = tempDir.resolve("exports");
+            Files.createDirectories(exports);
+            Path realFile = exports.resolve("real.json");
+            Files.writeString(realFile, "{\"schemaVersion\":1,\"groups\":[],\"tracks\":[],\"users\":[]}");
+            Path linkFile = exports.resolve("link.json");
+            try {
+                Files.createSymbolicLink(linkFile, realFile);
+                ApiException symErr = assertThrows(ApiException.class, () -> mgr.importFromFile("link.json", "", false, "admin"));
+                assertEquals("invalid_request", symErr.errorCode());
+            } catch (UnsupportedOperationException ignored) {
+                // Skip symlink assertion on filesystems that disallow symlinks
+            }
+
+            // 256-byte affix accepted during import & omitted LuckPerms primaryGroup uses configured defaultGroup
+            String longPrefix = "A".repeat(200);
+            String lpJson = "{\"groups\":{\"member\":{\"nodes\":[]}},\"users\":{\"" + UUID.randomUUID()
+                    + "\":{\"username\":\"LpUser\",\"nodes\":[{\"key\":\"prefix.10." + longPrefix + "\",\"value\":true}]}}}";
+            Files.writeString(exports.resolve("lp.json"), lpJson);
+            mgr.importFromFile("lp.json", "luckperms", false, "admin");
+            assertEquals("member", mgr.fetchUser("LpUser").primaryGroup());
+            assertEquals(longPrefix, mgr.fetchUser("LpUser").prefixes().getFirst().value());
+
+            // meta & metaEntries stay case-deduped and synced on perm/temp writes and deletes
+            mgr.setMeta(uid.toString(), "RankTag", "first", 0L, 0L, Map.of(), null, "admin");
+            mgr.setMeta(uid.toString(), "ranktag", "second", 0L, 0L, Map.of(), null, "admin");
+            var uMeta = mgr.fetchUser(uid.toString());
+            assertEquals(1, uMeta.meta().size());
+            assertEquals("second", uMeta.meta().get("ranktag"));
+            assertEquals(1, uMeta.metaEntries().size());
+            mgr.setMeta(uid.toString(), "RANKTAG", "temp", 60L, 0L, Map.of(), null, "admin");
+            uMeta = mgr.fetchUser(uid.toString());
+            assertEquals(1, uMeta.meta().size());
+            assertEquals("temp", uMeta.meta().get("RANKTAG"));
+            assertEquals(1, uMeta.metaEntries().size());
+            assertEquals("temp", uMeta.metaEntries().getFirst().value());
+            mgr.setMeta(uid.toString(), "TempOnly", "ephemeral", 60L, 0L, Map.of(), null, "admin");
+            assertFalse(mgr.fetchUser(uid.toString()).meta().containsKey("TempOnly"));
+            mgr.unsetMeta(uid.toString(), "temponly", Map.of(), true, "admin");
+            mgr.unsetMeta(uid.toString(), "ranktag", Map.of(), false, "admin");
+            assertTrue(mgr.fetchUser(uid.toString()).meta().isEmpty());
+            assertTrue(mgr.fetchUser(uid.toString()).metaEntries().isEmpty());
+
+            // Global parent_set updates primaryGroup
+            mgr.setParent(uid.toString(), "beta", ParentMode.SET, 0L, 0L, Map.of(), false, "admin");
+            assertEquals("beta", mgr.fetchUser(uid.toString()).primaryGroup());
+
+            // backendCatalogs bounded to 64 servers and 64 context keys per server
+            Map<String, List<String>> manyCtx = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < 80; i++) {
+                manyCtx.put("k" + i, List.of("v" + i));
+            }
+            for (int i = 0; i < 75; i++) {
+                mgr.registerBackendCatalog("srv-" + i, List.of("p." + i), manyCtx);
+            }
+            var catSnap = mgr.backendCatalogSnapshot();
+            assertEquals(64, catSnap.permissions().size());
+            assertEquals(64, catSnap.contexts().size());
+
+            // Atomic bulkUpdate
+            mgr.setPermission(uid.toString(), "old.perm", true, 0L, 0L, Map.of(), null, "admin");
+            var bulk = mgr.bulkUpdate("users", "update", "permission", "new.perm",
+                    List.of(new dev.stonyperms.core.BulkConstraintRecord("permission", "==", "old.perm")), false, "admin");
+            assertEquals(1, bulk.usersChanged());
+            assertTrue(mgr.fetchUser(uid.toString()).nodes().stream().anyMatch(n -> n.key().equals("new.perm")));
+        }
+    }
 }

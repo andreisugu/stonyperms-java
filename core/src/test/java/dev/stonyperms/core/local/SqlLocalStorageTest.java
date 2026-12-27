@@ -109,8 +109,20 @@ class SqlLocalStorageTest {
         SqlLocalStorage.TargetSpec pgSpec = SqlLocalStorage.buildTargetSpec(
                 SqlLocalStorage.Dialect.POSTGRESQL, tempDir, inline);
         assertTrue(pgSpec.jdbcUrl().startsWith("jdbc:postgresql://db.internal:5432/perms"));
-        assertTrue(pgSpec.jdbcUrl().contains("sslmode=verify-ca"));
+        assertTrue(pgSpec.jdbcUrl().contains("sslmode=verify-full"));
         assertFalse(pgSpec.redactedTarget().contains("super-secret-pw"));
+
+        assertEquals("verify-full", SqlLocalStorage.mapPostgresSslMode("require"));
+        assertEquals("verify-full", SqlLocalStorage.mapPostgresSslMode("true"));
+        assertEquals("require", SqlLocalStorage.mapPostgresSslMode("skip-verify"));
+        assertEquals("preferred", SqlLocalStorage.mapMariaSslMode("prefer"));
+        assertEquals("preferred", SqlLocalStorage.mapMariaSslMode("preferred"));
+        assertEquals("trust", SqlLocalStorage.mapMariaSslMode("skip-verify"));
+        assertEquals("verify-ca", SqlLocalStorage.mapMariaSslMode("require"));
+        assertThrows(IllegalArgumentException.class, () -> SqlLocalStorage.mapPostgresSslMode("trust"));
+        assertThrows(IllegalArgumentException.class, () -> SqlLocalStorage.mapMariaSslMode("trust"));
+        assertThrows(IllegalArgumentException.class, () -> new DatabaseConfig(
+                "", "db.internal", 0, "perms", "spuser", "", "", "sp_", "trust", 10, 5, 1800L, 5));
 
         List<String> pgDdl = SqlLocalStorage.ddlStatements(SqlLocalStorage.Dialect.POSTGRESQL, "sp_");
         assertTrue(pgDdl.stream().anyMatch(s -> s.contains("BIGSERIAL PRIMARY KEY")));

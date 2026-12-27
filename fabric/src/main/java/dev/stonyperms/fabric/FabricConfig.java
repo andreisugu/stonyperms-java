@@ -4,6 +4,7 @@ import dev.stonyperms.core.DisplayFormat;
 import dev.stonyperms.core.LegacyPathMigration;
 import dev.stonyperms.core.config.CanonicalAdapterConfig;
 import dev.stonyperms.core.local.StandaloneConfig;
+import dev.stonyperms.core.server.HttpServerConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -200,17 +201,7 @@ public record FabricConfig(
     }
 
     public boolean isRemotePlainHttp() {
-        if (isStandalone() || apiUrl == null) {
-            return false;
-        }
-        if (apiUrl.getScheme() == null || !apiUrl.getScheme().equalsIgnoreCase("http")) {
-            return false;
-        }
-        String host = apiUrl.getHost();
-        if (host == null) {
-            return true;
-        }
-        return !(host.equals("127.0.0.1") || host.equals("::1") || host.equalsIgnoreCase("localhost"));
+        return !isStandalone() && HttpServerConfig.isRemotePlainHttp(apiUrl);
     }
 
     public static final class ConfigException extends Exception {

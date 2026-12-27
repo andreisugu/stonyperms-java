@@ -91,11 +91,14 @@ public final class LocalPermissionManager implements AutoCloseable {
     private static final int MAX_EDITOR_CONTEXTS = 16;
     private static final long MAX_IMPORT_BYTES = 16L * 1024L * 1024L;
     private static final int MAX_EDITOR_TEXT_LEN = 128;
+    private static final int MAX_AFFIX_VALUE_BYTES = 256;
     private static final int MAX_EDITOR_PERM_LEN = 256;
     private static final long WEB_SESSION_TTL_MS = 2L * 3600L * 1000L;
     private static final long APPLY_CODE_TTL_MS = 3600L * 1000L;
     private static final int MAX_WEB_SESSIONS = 128;
     private static final int MAX_APPLY_CODES = 128;
+    private static final int MAX_BACKEND_SERVERS = 64;
+    private static final int MAX_BACKEND_CONTEXT_KEYS = 64;
     private static final int MAX_BACKEND_PERMISSIONS = 20_000;
     private static final int MAX_BACKEND_CONTEXT_VALUES = 5_000;
     private static final long MAX_BACKEND_CATALOG_AGE_SECONDS = 30L * 60L;
@@ -334,12 +337,31 @@ public final class LocalPermissionManager implements AutoCloseable {
                 }
                 if (!vals.isEmpty()) {
                     ctxOut.put(key, List.copyOf(vals));
+                    if (ctxOut.size() >= MAX_BACKEND_CONTEXT_KEYS) {
+                        break;
+                    }
                 }
             }
         }
         List<String> sortedPerms = List.copyOf(permSet);
+        long now = nowEpoch();
+        long cutoff = now - MAX_BACKEND_CATALOG_AGE_SECONDS;
         synchronized (webStateLock) {
-            backendCatalogs.put(name, new BackendCatalog(name, sortedPerms, Map.copyOf(ctxOut), nowEpoch()));
+            backendCatalogs.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
+            if (!backendCatalogs.containsKey(name) && backendCatalogs.size() >= MAX_BACKEND_SERVERS) {
+                String oldestKey = null;
+                long oldestTs = Long.MAX_VALUE;
+                for (Map.Entry<String, BackendCatalog> e : backendCatalogs.entrySet()) {
+                    if (e.getValue().updatedAt() < oldestTs) {
+                        oldestTs = e.getValue().updatedAt();
+                        oldestKey = e.getKey();
+                    }
+                }
+                if (oldestKey != null) {
+                    backendCatalogs.remove(oldestKey);
+                }
+            }
+            backendCatalogs.put(name, new BackendCatalog(name, sortedPerms, Map.copyOf(ctxOut), now));
         }
         return new int[]{sortedPerms.size(), ctxOut.size()};
     }
@@ -928,7 +950,9 @@ public final class LocalPermissionManager implements AutoCloseable {
             List<ParentEntry> base = baseParentsForMode(u.parents(), effectiveMode, cleanCtx);
             List<ParentEntry> updatedParents = addParentWithModifier(
                     base, new ParentEntry(cleanGroup, effExpiry, cleanCtx), tempMod, now);
-            String primary = setPrimary ? cleanGroup : u.primaryGroup();
+            String primary = (setPrimary || (effectiveMode == ParentMode.SET && cleanCtx.isEmpty()))
+                    ? cleanGroup
+                    : u.primaryGroup();
             out.next = new UserRecord(
                     u.uuid(), u.username(), primary, updatedParents, u.nodes(),
                     u.meta(), u.prefixes(), u.suffixes(), u.metaEntries());
@@ -1327,37 +1351,66 @@ public final class LocalPermissionManager implements AutoCloseable {
                 String name = op.op().trim().toLowerCase(Locale.ROOT);
                 switch (name) {
                     case "parent_add", "parent_accumulate", "parent_replace", "parent_deny", "parent_set" -> {
+                        if (op.value() != null) {
+                            throw new ApiException(400, "invalid_batch", name + " does not accept value");
+                        }
                         String g = requireEntityKey(op.group(), "group");
                         if (!groups.containsKey(g)) {
                             throw new ApiException(404, "group_not_found", "group not found: " + g);
                         }
                         if ("parent_set".equals(name)) {
-                            parents.clear();
-                        }
-                        String mod = switch (name) {
-                            case "parent_accumulate" -> "accumulate";
-                            case "parent_deny" -> "deny";
-                            default -> "replace";
-                        };
-                        parents = new ArrayList<>(addParentWithModifier(parents, new ParentEntry(g, exp, ctx), mod, now));
-                        if (Boolean.TRUE.equals(op.setPrimary())) {
-                            primary = g;
+                            parents = new ArrayList<>(baseParentsForMode(parents, ParentMode.SET, ctx));
+                            parents.add(new ParentEntry(g, exp, ctx));
+                            if (ctx.isEmpty()) {
+                                primary = g;
+                            }
+                        } else {
+                            String mod = switch (name) {
+                                case "parent_accumulate" -> "accumulate";
+                                case "parent_deny" -> "deny";
+                                default -> "replace";
+                            };
+                            parents = new ArrayList<>(addParentWithModifier(parents, new ParentEntry(g, exp, ctx), mod, now));
+                            if (Boolean.TRUE.equals(op.setPrimary())) {
+                                primary = g;
+                            }
                         }
                     }
                     case "parent_remove" -> {
                         String g = requireEntityKey(op.group(), "group");
-                        parents = new ArrayList<>(removeParentList(parents, g, ctx, false).list);
+                        RemoveListResult<ParentEntry> removed = removeParentList(parents, g, ctx, false);
+                        parents = new ArrayList<>(removed.list);
+                        if (removed.removed && primary.equalsIgnoreCase(g)) {
+                            primary = config.defaultGroup();
+                        }
                     }
                     case "primary_group_set" -> {
                         String g = requireEntityKey(op.group(), "group");
                         if (!groups.containsKey(g)) {
                             throw new ApiException(404, "group_not_found", "group not found: " + g);
                         }
+                        boolean hasGlobalParent = false;
+                        for (ParentEntry p : parents) {
+                            if (p.group().equalsIgnoreCase(g) && p.contexts().isEmpty() && !p.isExpired(now)) {
+                                hasGlobalParent = true;
+                                break;
+                            }
+                        }
+                        if (!hasGlobalParent) {
+                            parents.add(new ParentEntry(g, 0L, Map.of()));
+                        }
                         primary = g;
                     }
                     case "permission_set" -> {
                         String permKey = normalizePermKey(op.key());
-                        boolean val = !(op.value() instanceof Boolean b) || b;
+                        boolean val;
+                        if (op.value() == null) {
+                            val = true;
+                        } else if (op.value() instanceof Boolean b) {
+                            val = b;
+                        } else {
+                            throw new ApiException(400, "invalid_batch", "permission_set value must be a boolean");
+                        }
                         nodes = new ArrayList<>(addNodeWithModifier(
                                 nodes, new Node(permKey, val, ctx, exp, "user", 0, true), "replace", now));
                     }
@@ -1367,7 +1420,9 @@ public final class LocalPermissionManager implements AutoCloseable {
                     }
                     case "meta_set" -> {
                         String mk = requireNonBlank(op.key(), "meta key");
-                        String mv = op.value() == null ? "" : String.valueOf(op.value());
+                        if (!(op.value() instanceof String mv)) {
+                            throw new ApiException(400, "invalid_meta_value", "meta_set requires a string value");
+                        }
                         MetaMutationResult mm = setMetaEntryList(meta, metaEntries, new MetaEntry(mk, mv, 0, exp, ctx), "replace", now);
                         meta = new LinkedHashMap<>(mm.meta);
                         metaEntries = new ArrayList<>(mm.entries);
@@ -1379,24 +1434,36 @@ public final class LocalPermissionManager implements AutoCloseable {
                         metaEntries = new ArrayList<>(mm.entries);
                     }
                     case "prefix_set" -> {
-                        int prio = op.priority() == null ? 0 : op.priority();
-                        String pv = op.value() == null ? "" : String.valueOf(op.value());
+                        if (op.priority() == null) {
+                            throw new ApiException(400, "invalid_priority", "prefix_set requires priority");
+                        }
+                        if (!(op.value() instanceof String pv)) {
+                            throw new ApiException(400, "invalid_affix", "prefix_set requires a string value");
+                        }
                         prefixes = new ArrayList<>(addAffixWithModifierList(
-                                prefixes, new PriorityMeta(prio, pv, exp, ctx), "replace", now));
+                                prefixes, new PriorityMeta(op.priority(), pv, exp, ctx), "replace", now));
                     }
                     case "prefix_remove" -> {
-                        int prio = op.priority() == null ? 0 : op.priority();
-                        prefixes = new ArrayList<>(removeAffixList(prefixes, prio, "", ctx, false).list);
+                        if (op.priority() == null) {
+                            throw new ApiException(400, "invalid_priority", "prefix_remove requires priority");
+                        }
+                        prefixes = new ArrayList<>(removeAffixList(prefixes, op.priority(), "", ctx, false).list);
                     }
                     case "suffix_set" -> {
-                        int prio = op.priority() == null ? 0 : op.priority();
-                        String sv = op.value() == null ? "" : String.valueOf(op.value());
+                        if (op.priority() == null) {
+                            throw new ApiException(400, "invalid_priority", "suffix_set requires priority");
+                        }
+                        if (!(op.value() instanceof String sv)) {
+                            throw new ApiException(400, "invalid_affix", "suffix_set requires a string value");
+                        }
                         suffixes = new ArrayList<>(addAffixWithModifierList(
-                                suffixes, new PriorityMeta(prio, sv, exp, ctx), "replace", now));
+                                suffixes, new PriorityMeta(op.priority(), sv, exp, ctx), "replace", now));
                     }
                     case "suffix_remove" -> {
-                        int prio = op.priority() == null ? 0 : op.priority();
-                        suffixes = new ArrayList<>(removeAffixList(suffixes, prio, "", ctx, false).list);
+                        if (op.priority() == null) {
+                            throw new ApiException(400, "invalid_priority", "suffix_remove requires priority");
+                        }
+                        suffixes = new ArrayList<>(removeAffixList(suffixes, op.priority(), "", ctx, false).list);
                     }
                     default -> throw new ApiException(400, "invalid_batch_op", "Unsupported batch op: " + op.op());
                 }
@@ -2329,12 +2396,14 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (dryRun || (nextGroups.isEmpty() && nextUsers.isEmpty())) {
                 return new BulkUpdateSummaryRecord(dryRun, groupsChanged, usersChanged, nodesAffected, rev);
             }
+            LocalStorage.Batch batch = new LocalStorage.Batch();
             for (GroupRecord g : nextGroups) {
-                storage.saveGroup(g);
+                batch.saveGroup(g);
             }
             for (UserRecord u : nextUsers) {
-                storage.saveUser(u);
+                batch.saveUser(u);
             }
+            storage.applyBatch(batch);
             for (GroupRecord g : nextGroups) {
                 groups.put(g.name(), g);
             }
@@ -2759,6 +2828,56 @@ public final class LocalPermissionManager implements AutoCloseable {
                 usersDeleted++;
             }
 
+            if (groupsDeleted > 0) {
+                String fallbackPrimary = config.defaultGroup();
+                for (String delName : delGroupSet) {
+                    for (Map.Entry<String, GroupRecord> entry : new ArrayList<>(nextGroups.entrySet())) {
+                        GroupRecord g = entry.getValue();
+                        if (!hasParentRef(g.parents(), delName)) {
+                            continue;
+                        }
+                        GroupRecord cleaned = new GroupRecord(
+                                g.name(), g.displayName(), g.weight(),
+                                removeParentRefs(g.parents(), delName),
+                                g.nodes(), g.meta(), g.prefixes(), g.suffixes(), g.metaEntries());
+                        batch.saveGroup(cleaned);
+                        nextGroups.put(cleaned.name(), cleaned);
+                    }
+                    for (Map.Entry<String, TrackRecord> entry : new ArrayList<>(nextTracks.entrySet())) {
+                        TrackRecord t = entry.getValue();
+                        if (!hasTrackGroupRef(t.groups(), delName)) {
+                            continue;
+                        }
+                        List<String> kept = new ArrayList<>(t.groups().size());
+                        for (String gn : t.groups()) {
+                            if (!gn.equalsIgnoreCase(delName)) {
+                                kept.add(gn);
+                            }
+                        }
+                        TrackRecord cleaned = new TrackRecord(t.name(), kept);
+                        batch.saveTrack(cleaned);
+                        nextTracks.put(cleaned.name(), cleaned);
+                    }
+                    for (Map.Entry<UUID, UserRecord> entry : new ArrayList<>(nextUsers.entrySet())) {
+                        UserRecord u = entry.getValue();
+                        boolean parentMatch = hasParentRef(u.parents(), delName);
+                        boolean primaryMatch = u.primaryGroup().equalsIgnoreCase(delName);
+                        if (!parentMatch && !primaryMatch) {
+                            continue;
+                        }
+                        UserRecord cleaned = new UserRecord(
+                                u.uuid(), u.username(),
+                                primaryMatch ? fallbackPrimary : u.primaryGroup(),
+                                parentMatch ? removeParentRefs(u.parents(), delName) : u.parents(),
+                                u.nodes(), u.meta(), u.prefixes(), u.suffixes(), u.metaEntries());
+                        batch.saveUser(cleaned);
+                        nextUsers.put(cleaned.uuid(), cleaned);
+                    }
+                }
+            }
+
+            validateNoInheritanceCycles(nextGroups);
+
             int totalChanges = groupsUpdated + groupsDeleted + tracksUpdated + tracksDeleted + usersUpdated + usersDeleted;
             if (totalChanges == 0) {
                 return new EditorApplyResult(true, revision.get(), 0, 0, 0, 0, 0, 0);
@@ -2976,10 +3095,13 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (!realDir.equals(candidate.getParent())) {
                 throw new ApiException(400, "invalid_request", "filename escapes the exports directory");
             }
+            if (Files.isSymbolicLink(candidate)) {
+                throw new ApiException(400, "invalid_request", "symlinks are not permitted in the exports directory");
+            }
             if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
                 Path real;
                 try {
-                    real = candidate.toRealPath();
+                    real = candidate.toRealPath(LinkOption.NOFOLLOW_LINKS);
                 } catch (IOException error) {
                     throw new ApiException(400, "invalid_request", "export path is invalid or unreadable");
                 }
@@ -3000,10 +3122,13 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (!realDir.equals(p.getParent())) {
                 continue;
             }
-            if (Files.isRegularFile(p)) {
+            if (Files.isSymbolicLink(p)) {
+                throw new ApiException(400, "invalid_request", "symlinks are not permitted in the exports directory");
+            }
+            if (Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
                 Path real;
                 try {
-                    real = p.toRealPath();
+                    real = p.toRealPath(LinkOption.NOFOLLOW_LINKS);
                 } catch (IOException error) {
                     throw new ApiException(400, "invalid_request", "export path is invalid or unreadable");
                 }
@@ -3096,7 +3221,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         boolean useLuckPerms = "luckperms".equalsIgnoreCase(forcedFormat)
                 || ((forcedFormat == null || forcedFormat.isBlank()) && LuckPermsImporter.isLuckPermsExport(data));
         if (useLuckPerms) {
-            LuckPermsImporter.ExportBundle converted = LuckPermsImporter.convert(data);
+            LuckPermsImporter.ExportBundle converted = LuckPermsImporter.convert(data, config.defaultGroup());
             format = "luckperms";
             importGroups = converted.groups();
             importTracks = converted.tracks();
@@ -3231,6 +3356,7 @@ public final class LocalPermissionManager implements AutoCloseable {
                 importedUsers++;
             }
 
+            validateNoInheritanceCycles(nextGroups);
             storage.applyBatch(batch);
 
             groups.clear();
@@ -3586,42 +3712,64 @@ public final class LocalPermissionManager implements AutoCloseable {
         List<MetaEntry> entries = new ArrayList<>(rawEntries == null ? List.of() : rawEntries);
         Map<String, String> normCtx = MetaEntry.normalizeContexts(rawEntry.contexts());
         MetaEntry entry = new MetaEntry(rawEntry.key(), rawEntry.value(), rawEntry.priority(), rawEntry.expiry(), normCtx);
+        String entryKey = entry.key();
         String cleanMod = normalizeModifier(mod);
 
         if (entry.expiry() <= 0 && entry.contexts().isEmpty()) {
-            meta.put(entry.key(), entry.value());
-            for (int i = 0; i < entries.size(); i++) {
-                MetaEntry existing = entries.get(i);
-                if (existing.key().equalsIgnoreCase(entry.key())
-                        && existing.contexts().isEmpty()
-                        && existing.expiry() <= 0) {
-                    entries.set(i, entry);
-                    return new MetaMutationResult(meta, entries, true, entry);
+            meta.keySet().removeIf(k -> k.equalsIgnoreCase(entryKey));
+            meta.put(entryKey, entry.value());
+            List<MetaEntry> deduped = new ArrayList<>(entries.size() + 1);
+            boolean replaced = false;
+            for (MetaEntry existing : entries) {
+                if (existing.key().equalsIgnoreCase(entryKey) && existing.contexts().isEmpty()) {
+                    if (!replaced) {
+                        deduped.add(entry);
+                        replaced = true;
+                    }
+                    continue;
                 }
+                deduped.add(existing);
             }
-            entries.add(entry);
-            return new MetaMutationResult(meta, entries, true, entry);
+            if (!replaced) {
+                deduped.add(entry);
+            }
+            return new MetaMutationResult(meta, deduped, true, entry);
         }
 
-        for (int i = 0; i < entries.size(); i++) {
-            MetaEntry existing = entries.get(i);
-            if (existing.key().equalsIgnoreCase(entry.key())
+        List<MetaEntry> deduped = new ArrayList<>(entries.size() + 1);
+        boolean matched = false;
+        for (MetaEntry existing : entries) {
+            if (existing.key().equalsIgnoreCase(entryKey)
                     && MetaEntry.sameContexts(existing.contexts(), entry.contexts())) {
-                if (entry.expiry() > 0) {
-                    boolean expired = existing.isExpired(nowEpochSeconds);
-                    if (existing.expiry() <= 0 && !expired && "deny".equals(cleanMod)) {
-                        throw new ApiException(409, "temp_entry_exists", "matching temporary entry already exists");
+                if (!matched) {
+                    MetaEntry nextEntry = entry;
+                    if (entry.expiry() > 0) {
+                        boolean expired = existing.isExpired(nowEpochSeconds);
+                        if (existing.expiry() <= 0 && !expired && "deny".equals(cleanMod)) {
+                            throw new ApiException(409, "temp_entry_exists", "matching temporary entry already exists");
+                        }
+                        long exp = resolveExpiryWithModifier(
+                                existing.expiry(), entry.expiry(), expired, cleanMod, nowEpochSeconds);
+                        nextEntry = new MetaEntry(entryKey, entry.value(), entry.priority(), exp, normCtx);
+                        if (entry.contexts().isEmpty()) {
+                            meta.keySet().removeIf(k -> k.equalsIgnoreCase(entryKey));
+                            if (exp <= 0) {
+                                meta.put(entryKey, entry.value());
+                            }
+                        }
                     }
-                    long exp = resolveExpiryWithModifier(
-                            existing.expiry(), entry.expiry(), expired, cleanMod, nowEpochSeconds);
-                    entry = new MetaEntry(entry.key(), entry.value(), entry.priority(), exp, normCtx);
+                    entry = nextEntry;
+                    deduped.add(nextEntry);
+                    matched = true;
                 }
-                entries.set(i, entry);
-                return new MetaMutationResult(meta, entries, true, entry);
+                continue;
             }
+            deduped.add(existing);
         }
-        entries.add(entry);
-        return new MetaMutationResult(meta, entries, true, entry);
+        if (!matched) {
+            deduped.add(entry);
+        }
+        return new MetaMutationResult(meta, deduped, true, entry);
     }
 
     public record MetaMutationResult(
@@ -3918,20 +4066,8 @@ public final class LocalPermissionManager implements AutoCloseable {
         Map<String, String> meta = new LinkedHashMap<>(rawMeta == null ? Map.of() : rawMeta);
         boolean removed = false;
         if (!tempOnly && contexts.isEmpty()) {
-            if (meta.remove(key) != null) {
+            if (meta.keySet().removeIf(k -> k.equalsIgnoreCase(key))) {
                 removed = true;
-            } else {
-                String matchKey = null;
-                for (String k : meta.keySet()) {
-                    if (k.equalsIgnoreCase(key)) {
-                        matchKey = k;
-                        break;
-                    }
-                }
-                if (matchKey != null) {
-                    meta.remove(matchKey);
-                    removed = true;
-                }
             }
         }
         List<MetaEntry> kept = new ArrayList<>(rawEntries.size());
@@ -4480,7 +4616,7 @@ public final class LocalPermissionManager implements AutoCloseable {
                 continue;
             }
             String v = pm.value == null ? "" : pm.value;
-            validateEditorText(v, "affix value");
+            validateEditorUtf8Bytes(v, MAX_AFFIX_VALUE_BYTES, "affix value");
             Map<String, String> ctx = sanitizeEditorContexts(pm.contexts);
             long exp = pm.expiry == null || pm.expiry < 0 ? 0L : pm.expiry;
             out.add(new PriorityMeta(pm.priority, v, exp, ctx));
@@ -4514,6 +4650,41 @@ public final class LocalPermissionManager implements AutoCloseable {
         if (s != null && (s.length() > MAX_EDITOR_TEXT_LEN || hasControlChars(s))) {
             throw new ApiException(400, "invalid_editor_payload", "invalid " + what);
         }
+    }
+
+    private static void validateEditorUtf8Bytes(String s, int maxBytes, String what) throws ApiException {
+        if (s != null && (s.getBytes(StandardCharsets.UTF_8).length > maxBytes || hasControlChars(s))) {
+            throw new ApiException(400, "invalid_editor_payload", "invalid " + what);
+        }
+    }
+
+    private static void validateNoInheritanceCycles(Map<String, GroupRecord> allGroups) throws ApiException {
+        Map<String, Integer> state = new HashMap<>(allGroups.size());
+        for (String name : allGroups.keySet()) {
+            if (state.getOrDefault(name, 0) == 0) {
+                detectCycleDfs(name, allGroups, state);
+            }
+        }
+    }
+
+    private static void detectCycleDfs(
+            String current, Map<String, GroupRecord> allGroups, Map<String, Integer> state) throws ApiException {
+        state.put(current, 1);
+        GroupRecord group = allGroups.get(current);
+        if (group != null) {
+            for (ParentEntry parent : group.parents()) {
+                String next = parent.group().trim().toLowerCase(Locale.ROOT);
+                int nextState = state.getOrDefault(next, 0);
+                if (nextState == 1) {
+                    throw new ApiException(400, "inheritance_cycle",
+                            "group inheritance cycle detected involving '" + current + "' -> '" + next + "'");
+                }
+                if (nextState == 0 && allGroups.containsKey(next)) {
+                    detectCycleDfs(next, allGroups, state);
+                }
+            }
+        }
+        state.put(current, 2);
     }
 
     private static boolean hasControlChars(String s) {
@@ -4617,14 +4788,21 @@ public final class LocalPermissionManager implements AutoCloseable {
         return -1;
     }
 
-    private static long resolveExpiry(long durationSeconds, long expiry, long nowEpoch) {
-        if (durationSeconds > 0) {
-            if (durationSeconds > DurationParser.MAX_DURATION_SECONDS) {
-                throw new IllegalArgumentException("Duration exceeds maximum allowed range");
-            }
+    private static long resolveExpiry(long durationSeconds, long expiry, long nowEpoch) throws ApiException {
+        if (durationSeconds < 0L || durationSeconds > DurationParser.MAX_DURATION_SECONDS) {
+            throw new ApiException(400, "invalid_expiry",
+                    "durationSeconds must be between 0 and " + DurationParser.MAX_DURATION_SECONDS);
+        }
+        if (expiry < 0L) {
+            throw new ApiException(400, "invalid_expiry", "expiry must not be negative");
+        }
+        if (durationSeconds > 0L && expiry > 0L) {
+            throw new ApiException(400, "invalid_expiry", "cannot specify both durationSeconds and expiry");
+        }
+        if (durationSeconds > 0L) {
             return nowEpoch + durationSeconds;
         }
-        return Math.max(0L, expiry);
+        return expiry;
     }
 
     private static String normalizePermKey(String key) throws ApiException {

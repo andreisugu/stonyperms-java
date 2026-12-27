@@ -280,8 +280,13 @@ public final class StonyPermsVelocityPlugin {
         StonyPermsHttpServer newHttp = null;
 
         if (newConfig.isStandalone()) {
+            java.util.concurrent.atomic.AtomicBoolean listenerActive = new java.util.concurrent.atomic.AtomicBoolean(false);
             try {
-                newLocal = LocalStonyPermsBackend.create(newConfig.standalone(), this::handleChangeEvent);
+                newLocal = LocalStonyPermsBackend.create(newConfig.standalone(), event -> {
+                    if (listenerActive.get()) {
+                        handleChangeEvent(event);
+                    }
+                });
                 newLocal.manager().setWebRuntimeHints(registeredServerNames(), collectKnownPermissions());
             } catch (IOException error) {
                 logger.error("Failed to initialize StonyPerms standalone storage: {}", error.getMessage(), error);
@@ -293,6 +298,7 @@ public final class StonyPermsVelocityPlugin {
                 newHttp = new StonyPermsHttpServer(newLocal.manager(), newConfig.httpServerConfig(), assets);
             }
             newBackend = newLocal;
+            return finishReloadCutover(newConfig, newBackend, newLocal, newHttp, listenerActive);
         } else {
             newBackend = new StonyPermsClient(
                     newConfig.bridgeUrl(),
@@ -300,8 +306,16 @@ public final class StonyPermsVelocityPlugin {
                     newConfig.bridgeWriteToken(),
                     Duration.ofMillis(newConfig.bridgeConnectTimeoutMs()),
                     Duration.ofMillis(newConfig.bridgeRequestTimeoutMs()));
+            return finishReloadCutover(newConfig, newBackend, null, null, null);
         }
+    }
 
+    private boolean finishReloadCutover(
+            VelocityConfig newConfig,
+            StonyPermsBackend newBackend,
+            LocalStonyPermsBackend newLocal,
+            StonyPermsHttpServer newHttp,
+            java.util.concurrent.atomic.AtomicBoolean listenerActive) {
         SnapshotCache cache = new SnapshotCache(newConfig.staleGraceSeconds() * 1000L);
         PermissionService newService = new PermissionService(
                 newBackend, cache, resolver, newConfig.failClosed(), newConfig.useStaleOnError());
@@ -311,11 +325,12 @@ public final class StonyPermsVelocityPlugin {
                     capture.recordResolvedCheck(uuid, perm, dec.value().name().toLowerCase(Locale.ROOT), dec.source()));
         }
 
-        // Start the replacement backend/HTTP hub before tearing down the live runtime so
-        // a bind or TLS failure never leaves the proxy pointing at a closed backend.
+        // Start the replacement HTTP hub before swapping live fields so a bind or TLS failure
+        // never leaves the proxy pointing at a closed backend.
         StonyPermsHttpServer oldHttp = this.httpServer;
         VelocityConfig oldConfig = this.config;
         LocalStonyPermsBackend oldLocal = this.localBackend;
+        boolean oldHttpStopped = false;
 
         if (newHttp != null) {
             try {
@@ -325,7 +340,8 @@ public final class StonyPermsVelocityPlugin {
                         && oldHttp != null && oldConfig != null && oldConfig.httpApiEnabled()
                         && sameListenConfig(oldConfig.httpServerConfig(), newConfig.httpServerConfig());
                 if (samePortConflict) {
-                    stopHttpServer();
+                    closeQuietly(oldHttp);
+                    oldHttpStopped = true;
                     try {
                         newHttp.start();
                     } catch (IOException retryError) {
@@ -346,18 +362,13 @@ public final class StonyPermsVelocityPlugin {
             }
         }
 
-        // Cut over: stop old runtime components after the replacement is live.
-        stopRefreshTask();
-        stopHttpServer();
-        stopEventStream();
-        closeBackend();
-
-        this.config = newConfig;
-        this.backend = newBackend;
-        this.localBackend = newLocal;
-        this.service = newService;
-        this.httpServer = newHttp;
-        this.lastError = "";
+        // Capture old runtime handles, atomically swap live fields first, activate new listener,
+        // and only then tear down old components so no in-flight call or listener hits a closed backend.
+        ScheduledFuture<?> oldRefreshTask = this.refreshTask;
+        this.refreshTask = null;
+        StonyPermsEventStream oldStream = this.eventStream;
+        this.eventStream = null;
+        StonyPermsBackend oldBackend = this.backend;
 
         boolean writeEnabled = newConfig.isStandalone() ? newConfig.standaloneWriteEnabled() : newConfig.bridgeWriteEnabled();
         DefaultStonyPermsAPI newApi = new DefaultStonyPermsAPI(
@@ -368,9 +379,34 @@ public final class StonyPermsVelocityPlugin {
                 newConfig.effectiveDefaultActor(),
                 this::refreshPlayerByUuid,
                 this::refreshAllOnline);
+        CommandHandler newCommandHandler = new CommandHandler(newApi, new VelocityCommandPlatform(proxy, this));
+
+        this.config = newConfig;
+        this.backend = newBackend;
+        this.localBackend = newLocal;
+        this.service = newService;
+        this.httpServer = newHttp;
         this.api = newApi;
         activeApi = newApi;
-        this.commandHandler = new CommandHandler(newApi, new VelocityCommandPlatform(proxy, this));
+        this.commandHandler = newCommandHandler;
+        this.lastError = "";
+
+        if (listenerActive != null) {
+            listenerActive.set(true);
+        }
+
+        if (oldRefreshTask != null) {
+            oldRefreshTask.cancel(false);
+        }
+        if (!oldHttpStopped) {
+            closeQuietly(oldHttp);
+        }
+        closeQuietly(oldStream);
+        closeQuietly(oldBackend);
+
+        if (newConfig.isRemotePlainHttp()) {
+            logger.warn("[bridge].url uses plain HTTP to a non-loopback host; prefer TLS or a private network");
+        }
 
         if (!newConfig.isStandalone() && newConfig.bridgeSseEnabled()) {
             StonyPermsEventStream stream = new StonyPermsEventStream(
@@ -380,6 +416,11 @@ public final class StonyPermsVelocityPlugin {
                     newConfig.bridgeSseReconnectMinMs(),
                     newConfig.bridgeSseReconnectMaxMs(),
                     this::handleChangeEvent);
+            stream.setOnHandshake(handshake -> {
+                cache.noteHubHandshake(handshake.generation(), handshake.revision());
+                refreshAllOnline();
+            });
+            stream.setOnConnect(this::refreshAllOnline);
             this.eventStream = stream;
             stream.start();
         }
@@ -639,6 +680,15 @@ public final class StonyPermsVelocityPlugin {
             logger.warn("Restored previous StonyPerms HTTP hub on {}", restored.publicBaseUrl());
         } catch (Exception restoreError) {
             logger.error("Failed to restore previous StonyPerms HTTP hub: {}", restoreError.getMessage(), restoreError);
+        }
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable != null) {
+            try {
+                closeable.close();
+            } catch (Exception ignored) {
+            }
         }
     }
 

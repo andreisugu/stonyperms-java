@@ -44,13 +44,13 @@ In a proxy network, StonyPerms on Gate or Velocity retains exclusive ownership o
 
 ### Proxy Side (`stonyperms-gate`)
 
-`api.Server` starts when `api_enabled = true`. `api_write_enabled` defaults to `false`; if `api_write_enabled = true` and write-token loading fails, Gate disables the write tier instead of falling back to read tokens. Overlapping tokens between read and write tiers are rejected by `api.New`. Per-IP token buckets (`api_rate_limit_*`, `api_write_rate_limit_*`) protect both tiers, and `GET /v1/events` fans out typed `ChangeEvent` records from `manager.EventBus`.
+`api.Server` starts when `[http_api] enabled = true`. `[http_api] write_enabled` defaults to `false`; if `write_enabled = true` and write-token loading fails, Gate disables the write tier instead of falling back to read tokens. Overlapping tokens between read and write tiers are rejected by `api.New`. Per-IP token buckets (`[http_api] rate_limit_*`, `write_rate_limit_*`) protect both tiers, and `GET /v1/events` fans out typed `ChangeEvent` records from `manager.EventBus`.
 
 ### Core (`core`)
 
 - `StonyPermsClient`: JDK `HttpClient`, Gson, read bearer token + optional write bearer token, `connectTimeoutMs` (default 1500 ms) / `requestTimeoutMs` (default 2500 ms), no redirects (`Redirect.NEVER`), `ETag` (`If-None-Match`), `X-StonyPerms-Actor`, `Idempotency-Key`, and `X-Idempotency-Replayed` inspection. Never exposes tokens or response bodies in exception messages.
 - `StonyPermsEventStream`: Daemon SSE client for `GET /v1/events` with no request read timeout on the stream itself and exponential backoff between `reconnectMinMs` (default 1000 ms) and `reconnectMaxMs` (default 30000 ms).
-- `SnapshotCache`: Keyed by `(uuid, contextKey)` with fresh TTL (`ttlSeconds`) and grace window (`staleGraceSeconds`). Enforces monotonic revision ordering (ignores stale revisions) and refreshes freshness cleanly on HTTP `304`.
+- `SnapshotCache`: Bounded cache (default 4096 entries, evicting expired then oldest) keyed by `(uuid, contextKey)` with fresh TTL (`ttlSeconds`) and grace window (`staleGraceSeconds`). Enforces monotonic revision ordering (ignores stale revisions), resets on hub generation changes or revision regressions from `connected` SSE handshakes, and refreshes freshness cleanly on HTTP `304`.
 - `PermissionResolver`: Exact port of `engine.Evaluate` precedence:
   1. Direct user nodes (`user: true`) first.
   2. Inherited groups in snapshot array order (descending weight).
@@ -93,5 +93,5 @@ In a proxy network, StonyPerms on Gate or Velocity retains exclusive ownership o
 | API down, no cache, `fail-closed=true` | Deny bridge-managed permissions (`Tri.FALSE` / empty attachment); platform defaults for unmanaged nodes |
 | API down, cache within `stale-grace-seconds` | Serve cached snapshot when `use-stale-on-error=true` |
 | API down, cache past `stale-grace-seconds` | Deny if `fail-closed=true`, else fall back to platform defaults |
-| `write.enabled=false` or missing write token | Write API methods and mutating `/stonyperms` subcommands fail closed without issuing HTTP writes |
+| `bridge.write_enabled = false` / `bridge.write-enabled: false` or missing write token | Write API methods and mutating `/stonyperms` subcommands fail closed without issuing HTTP writes |
 | Missing read token on startup | Adapter logs a clear error and disables itself cleanly without crashing the server |

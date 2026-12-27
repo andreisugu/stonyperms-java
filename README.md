@@ -215,7 +215,7 @@ ssl_mode = "prefer"
 ```text
 Gate + stonyperms-gate (single source of truth)
         │  Bearer HTTP/JSON + GET /v1/events SSE (read tier)
-        │  Opt-in write tier (write.enabled: false by default)
+        │  Opt-in write tier (bridge.write_enabled = false by default)
         ├──────────────► Paper / Folia plugin ──► PermissionAttachment / Vault / PAPI / ServicesManager
         └──────────────► Fabric / Quilt mod    ──► fabric-permissions-api / StonyPermsFabricMod.api()
 ```
@@ -255,10 +255,10 @@ Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-jav
      http://127.0.0.1:8737/v1/health
    ```
 
-3. Supply the **single-line** `0600` read token on each backend via `STONYPERMS_TOKEN`, `api.token`, or `api.token-file` (`tokenFile` on Fabric / Quilt). Set `server-name` (`serverName` on Fabric / Quilt) to match the Gate backend name used in StonyPerms contexts.
+3. Supply the `0600` read token on each backend via `STONYPERMS_TOKEN`, `bridge.token_file` (`bridge.token-file` on Paper), or inline `bridge.token`. Set `server_name` (`server-name` on Paper) to match the Gate/Velocity backend name used in StonyPerms contexts.
 
-- **Near-real-time propagation:** With `sse.enabled: true` (default), backends subscribe to `GET /v1/events` (`text/event-stream`) with exponential backoff (`1000ms`–`30000ms`), while `ETag` / `If-None-Match` polling (`refresh-seconds: 30`) provides self-healing fallback.
-- **Opt-in write capability:** Disabled (`write.enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `api.write-token`, `api.write-token-file`) unlocks `/stonyperms` mutations, `/stonyperms log`, `/stonyperms reload remote`, `StonyPermsAPI` writes, and Vault write calls.
+- **Near-real-time propagation:** With `bridge.sse_enabled = true` (`bridge.sse-enabled: true` on Paper; default), backends subscribe to `GET /v1/events` (`text/event-stream`) with exponential backoff (`1000ms`–`30000ms`), while `ETag` / `If-None-Match` polling (`refresh_seconds = 30`) provides self-healing fallback.
+- **Opt-in write capability:** Disabled (`bridge.write_enabled = false` / `bridge.write-enabled: false`) by default in `bridge` mode. Supplying a separate write token (`STONYPERMS_WRITE_TOKEN`, `bridge.write_token_file` / `bridge.write-token-file`, or `bridge.write_token`) unlocks `/stonyperms` mutations, `/stonyperms log`, `/stonyperms reload remote`, `StonyPermsAPI` writes, and Vault write calls.
 
 ### Modules
 
@@ -357,7 +357,7 @@ Outputs:
 
 | Project | Role | Stack |
 | :--- | :--- | :--- |
-| [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | Context-aware permissions, SQL/JSON storage, Web UI & v0.2 HTTP + SSE API | `Go 1.26` |
+| [`stonyperms-gate`](https://github.com/andreisugu/stonyperms-gate) | Context-aware permissions, SQL/JSON storage, Web UI & HTTP + SSE API | `Go 1.26` |
 | **[`stonyperms-java`](https://github.com/andreisugu/stonyperms-java)** *(this repo)* | Paper / Folia, Fabric / Quilt, NeoForge & Velocity standalone/bridge permissions, SQL/JSON, `/stonyperms` & `/sp`, Vault & PAPI | `Java 25` |
 | [`stonyperms-pumpkin`](https://github.com/andreisugu/stonyperms-pumpkin) | PumpkinMC WASM bridge/standalone permissions, JSON/SQLite | `Rust` |
 | [`gate-bettertab`](https://github.com/andreisugu/gate-bettertab) | Animated RGB / MiniMessage TAB lists, 1.21.2+ sorting, `/nick` & StonyPerms roles | `Go 1.26` |

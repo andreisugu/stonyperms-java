@@ -324,15 +324,29 @@ public final class StonyPermsVaultPermission extends Permission {
     }
 
     private Map<String, String> resolveContexts(String world, OfflinePlayer player) {
-        if ((world == null || world.isBlank()) && player instanceof Player online) {
-            return playerContexts.apply(online);
+        if (player instanceof Player online) {
+            String onlineWorldName = online.getWorld() != null ? online.getWorld().getName() : null;
+            if (world == null || world.isBlank()
+                    || (onlineWorldName != null && world.equalsIgnoreCase(onlineWorldName))) {
+                return playerContexts.apply(online);
+            }
         }
         return resolveContexts(world, player.getUniqueId());
     }
 
     private Map<String, String> resolveContexts(String world, UUID uuid) {
+        Optional<Map<String, String>> onlineCtx = playerLookup.onlineContexts(uuid);
         if (world != null && !world.isBlank()) {
+            if (onlineCtx.isPresent()) {
+                String cachedWorld = onlineCtx.get().get("world");
+                if (cachedWorld != null && world.equalsIgnoreCase(cachedWorld)) {
+                    return onlineCtx.get();
+                }
+            }
             return worldContexts.apply(world);
+        }
+        if (onlineCtx.isPresent()) {
+            return onlineCtx.get();
         }
         return playerLookup.onlineWorld(uuid)
                 .map(worldContexts)

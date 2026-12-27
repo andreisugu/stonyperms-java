@@ -69,4 +69,71 @@ public interface CommandPlatform {
     default void sendUrlMessage(Object sender, String prefix, String buttonLabel, String url, String hoverHint) {
         sendUrlMessage(sender, prefix, url, hoverHint);
     }
+
+    /** Returns true when {@code sender} is an in-game player capable of clicking chat components. */
+    default boolean isPlayer(Object sender) {
+        return false;
+    }
+
+    /**
+     * Sends a command help/example line. Players receive a clickable command (run immediately when
+     * {@code executeOnClick} is true, otherwise suggested into the chat box) with a hover tooltip;
+     * console and non-player senders receive clean plain text without bracketed button labels.
+     */
+    default void sendCommandLine(
+            Object sender,
+            String displaySyntax,
+            String command,
+            String description,
+            boolean executeOnClick) {
+        String safeSyntax = displaySyntax == null ? "" : displaySyntax;
+        if (description == null || description.isBlank()) {
+            sendMessage(sender, "  " + safeSyntax);
+        } else {
+            sendMessage(sender, "  " + safeSyntax + " - " + description);
+        }
+    }
+
+    /**
+     * Describes one clickable button in a horizontal bar (topic strip, pagination footer, action
+     * chip such as {@code [Confirm]}, or error help chip). When {@code command} is null or blank
+     * the button renders as disabled; {@code active} marks the current page or topic.
+     */
+    record ChatButton(String label, String command, String hoverText, boolean executeOnClick, boolean active) {
+        public static ChatButton run(String label, String command, String hoverText) {
+            return new ChatButton(label, command, hoverText, true, false);
+        }
+
+        public static ChatButton suggest(String label, String command, String hoverText) {
+            return new ChatButton(label, command, hoverText, false, false);
+        }
+
+        public static ChatButton disabled(String label, boolean active) {
+            return new ChatButton(label, null, "", false, active);
+        }
+    }
+
+    /**
+     * Sends an optional prefix followed by an inline row of buttons (pagination footers, topic
+     * strips, confirmation bars, or error help chips). The default fallback emits {@code
+     * consoleFallback} when present, otherwise the prefix, so console output stays plain.
+     */
+    default void sendButtonRow(
+            Object sender, String prefix, List<ChatButton> buttons, String consoleFallback) {
+        if (consoleFallback != null && !consoleFallback.isBlank()) {
+            sendMessage(sender, consoleFallback);
+        } else if (prefix != null && !prefix.isBlank()) {
+            sendMessage(sender, prefix);
+        }
+    }
+
+    /** Optional cached group names for non-blocking tab completion (never perform network I/O). */
+    default List<String> knownGroupNames() {
+        return List.of();
+    }
+
+    /** Optional cached track names for non-blocking tab completion (never perform network I/O). */
+    default List<String> knownTrackNames() {
+        return List.of();
+    }
 }

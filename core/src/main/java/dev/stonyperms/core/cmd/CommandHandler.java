@@ -64,6 +64,8 @@ public final class CommandHandler {
     private static final int INFO_PER_PAGE = 15;
     private static final Set<String> MODIFIERS = Set.of("accumulate", "replace", "deny");
     private static final Set<String> BULK_OPERATORS = Set.of("==", "!=", "~~", "!~");
+    private static final List<String> META_COMMON_KEYS = List.of("prefix", "suffix", "display-name", "color");
+    private static final List<String> PRIORITY_HINTS = List.of("10", "50", "100", "500");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final StonyPermsAPI api;
@@ -82,7 +84,7 @@ public final class CommandHandler {
                 platform.sendMessage(sender, "You do not have permission to use /" + label + ".");
                 return true;
             }
-            sendUsage(sender, label);
+            sendHelp(sender, label, List.of());
             return true;
         }
 
@@ -92,7 +94,7 @@ public final class CommandHandler {
                 if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
                     platform.sendMessage(sender, "You do not have permission to use /" + label + ".");
                 } else {
-                    sendUsage(sender, label);
+                    sendHelp(sender, label, args);
                 }
                 return true;
             }
@@ -144,7 +146,7 @@ public final class CommandHandler {
             }
             case "listgroups", "groups" -> {
                 if (!requireAdmin(sender)) return true;
-                handleListGroups(sender);
+                handleListGroups(sender, label);
                 return true;
             }
             case "createtrack" -> {
@@ -159,7 +161,7 @@ public final class CommandHandler {
             }
             case "listtracks", "tracks" -> {
                 if (!requireAdmin(sender)) return true;
-                handleListTracks(sender);
+                handleListTracks(sender, label);
                 return true;
             }
             case "user", "u" -> {
@@ -213,7 +215,7 @@ public final class CommandHandler {
                 if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
                     platform.sendMessage(sender, "You do not have permission to use /" + label + ".");
                 } else {
-                    sendUsage(sender, label);
+                    sendHelp(sender, label, List.of());
                 }
                 return true;
             }
@@ -341,6 +343,7 @@ public final class CommandHandler {
                 String ctx = h.contexts().isEmpty() ? "" : " " + h.contexts();
                 platform.sendMessage(sender, "  " + tag + " -> " + sign + h.nodeKey() + exp + ctx);
             }
+            sendPagination(sender, "/" + label + " search " + result.query(), page, totalPages);
         });
     }
 
@@ -352,7 +355,8 @@ public final class CommandHandler {
         String actor = platform.actorName(sender);
         if (args.get(1).equalsIgnoreCase("confirm")) {
             if (args.size() < 3) {
-                platform.sendMessage(sender, "Usage: /" + label + " bulkupdate confirm <code>");
+                sendErrorWithHint(sender, label, "Usage: /" + label + " bulkupdate confirm <code>",
+                        "bulkupdate", BULK_EXAMPLES);
                 return;
             }
             PendingBulk entry = takePendingBulk(args.get(2), actor);
@@ -371,12 +375,14 @@ public final class CommandHandler {
         }
         String scope = args.get(1).toLowerCase(Locale.ROOT);
         if (!scope.equals("all") && !scope.equals("users") && !scope.equals("groups")) {
-            platform.sendMessage(sender, "Invalid scope '" + args.get(1) + "'. Expected all|users|groups");
+            sendErrorWithHint(sender, label, "Invalid scope '" + args.get(1) + "'. Expected all|users|groups",
+                    "bulkupdate", BULK_EXAMPLES);
             return;
         }
         String action = args.get(2).toLowerCase(Locale.ROOT);
         if (!action.equals("update") && !action.equals("delete")) {
-            platform.sendMessage(sender, "Invalid action '" + args.get(2) + "'. Expected update|delete");
+            sendErrorWithHint(sender, label, "Invalid action '" + args.get(2) + "'. Expected update|delete",
+                    "bulkupdate", BULK_EXAMPLES);
             return;
         }
 
@@ -396,7 +402,9 @@ public final class CommandHandler {
         int constraintStart = 0;
         if (action.equals("update")) {
             if (filtered.size() < 2) {
-                platform.sendMessage(sender, "Usage: /" + label + " bulkupdate <all|users|groups> update <field> <value> [where <constraints...>] [--confirm]");
+                sendErrorWithHint(sender, label,
+                        "Usage: /" + label + " bulkupdate <all|users|groups> update <field> <value> [where <constraints...>] [--confirm]",
+                        "bulkupdate", BULK_EXAMPLES);
                 return;
             }
             field = filtered.get(0);
@@ -408,7 +416,8 @@ public final class CommandHandler {
         try {
             constraints = parseBulkConstraints(filtered.subList(constraintStart, filtered.size()));
         } catch (IllegalArgumentException error) {
-            platform.sendMessage(sender, "Invalid bulkupdate constraint: " + error.getMessage());
+            sendErrorWithHint(sender, label, "Invalid bulkupdate constraint: " + error.getMessage(),
+                    "bulkupdate", BULK_EXAMPLES);
             return;
         }
 
@@ -434,7 +443,12 @@ public final class CommandHandler {
                     platform.sendMessage(sender, String.format(
                             "Bulk update preview (expires in 60s): %d groups, %d users, %d nodes matched.",
                             preview.groupsChanged(), preview.usersChanged(), preview.nodesAffected()));
-                    platform.sendMessage(sender, "Run /" + label + " bulkupdate confirm " + code + " to apply.");
+                    String confirmCommand = "/" + label + " bulkupdate confirm " + code;
+                    platform.sendButtonRow(sender, "Confirm:",
+                            List.of(CommandPlatform.ChatButton.run(
+                                    "[Confirm Bulk Update]", confirmCommand,
+                                    "Run " + confirmCommand + " within 60s to apply.")),
+                            "Run " + confirmCommand + " to apply.");
                 });
     }
 
@@ -449,8 +463,9 @@ public final class CommandHandler {
     }
 
     private void sendBulkUsage(Object sender, String label) {
-        platform.sendMessage(sender,
-                "Usage: /" + label + " bulkupdate <all|users|groups> <update <field> <value>|delete> [where <field> <==|!=|~~|!~> <pattern>...] [--confirm] | confirm <code>");
+        sendErrorWithHint(sender, label,
+                "Usage: /" + label + " bulkupdate <all|users|groups> <update <field> <value>|delete> [where <field> <==|!=|~~|!~> <pattern>...] [--confirm] | confirm <code>",
+                "bulkupdate", BULK_EXAMPLES);
     }
 
     private String storePendingBulk(
@@ -479,7 +494,7 @@ public final class CommandHandler {
         }
         String code;
         do {
-            byte[] bytes = new byte[8];
+            byte[] bytes = new byte[4];
             RANDOM.nextBytes(bytes);
             code = HexFormat.of().formatHex(bytes);
         } while (pendingBulkUpdates.containsKey(code));
@@ -582,7 +597,7 @@ public final class CommandHandler {
                 handleParentAction(sender, label, true, target, args);
                 return;
             }
-            case "permission", "perm", "permissions", "p" -> {
+            case "permission", "perm", "permissions", "perms", "p" -> {
                 handlePermissionAction(sender, label, true, target, args);
                 return;
             }
@@ -677,7 +692,7 @@ public final class CommandHandler {
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
             if (!requireAdmin(sender)) return;
-            handleListGroups(sender);
+            handleListGroups(sender, label);
             return;
         }
 
@@ -704,7 +719,7 @@ public final class CommandHandler {
                 platform.sendMessage(sender, "Members of '" + group + "' (" + members.size() + "):");
                 for (GroupMember m : members) {
                     String name = m.username().isEmpty() ? m.uuid().toString() : m.username();
-                    String dur = m.permanent() ? "permanent" : "expires@" + m.expiry();
+                    String dur = m.permanent() ? "permanent" : DurationParser.formatRemaining(m.expiry());
                     platform.sendMessage(sender, "  " + name + " [" + dur + "]"
                             + (m.contexts().isEmpty() ? "" : " " + m.contexts()));
                 }
@@ -718,7 +733,7 @@ public final class CommandHandler {
         }
 
         switch (action) {
-            case "permission", "perm", "permissions", "p" -> {
+            case "permission", "perm", "permissions", "perms", "p" -> {
                 handlePermissionAction(sender, label, false, group, args);
                 return;
             }
@@ -818,7 +833,8 @@ public final class CommandHandler {
                     if (err != null) {
                         platform.sendMessage(sender, "User lookup failed: " + formatError(err));
                     } else {
-                        sendPermissionInfo(sender, "User '" + user.username() + "'", user.nodes(), page);
+                        sendPermissionInfo(sender, "/" + label + " user " + target + " permission info",
+                                "User '" + user.username() + "'", user.nodes(), page);
                     }
                 });
             } else {
@@ -826,7 +842,8 @@ public final class CommandHandler {
                     if (err != null) {
                         platform.sendMessage(sender, "Group lookup failed: " + formatError(err));
                     } else {
-                        sendPermissionInfo(sender, "Group '" + group.name() + "'", group.nodes(), page);
+                        sendPermissionInfo(sender, "/" + label + " group " + target + " permission info",
+                                "Group '" + group.name() + "'", group.nodes(), page);
                     }
                 });
             }
@@ -964,7 +981,8 @@ public final class CommandHandler {
                         "Unknown permission action '" + sub + "'. Expected info|set|settemp|unset|unsettemp");
             }
         } catch (IllegalArgumentException error) {
-            platform.sendMessage(sender, "Invalid argument: " + error.getMessage());
+            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(),
+                    "contexts", PERM_EXAMPLES);
         }
     }
 
@@ -1014,8 +1032,10 @@ public final class CommandHandler {
 
         if (!requireWrite(sender)) return;
         if (args.size() < 5) {
-            platform.sendMessage(sender,
-                    "Usage: /" + label + " " + kind + target + " parent " + sub + " <group|track> ...");
+            boolean trackSub = sub.equals("settrack") || sub.equals("cleartrack");
+            sendErrorWithHint(sender, label,
+                    "Usage: /" + label + " " + kind + target + " parent " + sub + " <group|track> ...",
+                    trackSub ? "track" : "contexts", trackSub ? TRACK_EXAMPLES : PARENT_EXAMPLES);
             return;
         }
         String actor = platform.actorName(sender);
@@ -1032,7 +1052,9 @@ public final class CommandHandler {
                 }
                 case "settrack" -> {
                     if (args.size() < 6) {
-                        platform.sendMessage(sender, "Usage: /" + label + " " + kind + target + " parent settrack <track> <group> [contexts...]");
+                        sendErrorWithHint(sender, label,
+                                "Usage: /" + label + " " + kind + target + " parent settrack <track> <group> [contexts...]",
+                                "track", TRACK_EXAMPLES);
                         return;
                     }
                     String track = firstArg;
@@ -1101,7 +1123,8 @@ public final class CommandHandler {
                         "Unknown parent action '" + sub + "'. Expected info|add|addtemp|accumulate|replace|deny|set|remove|removetemp|settrack|cleartrack");
             }
         } catch (IllegalArgumentException error) {
-            platform.sendMessage(sender, "Invalid argument: " + error.getMessage());
+            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(),
+                    "contexts", PARENT_EXAMPLES);
         }
     }
 
@@ -1233,8 +1256,10 @@ public final class CommandHandler {
                 case "setprefix", "addprefix", "settempprefix", "addtempprefix",
                         "setsuffix", "addsuffix", "settempsuffix", "addtempsuffix" -> {
                     if (args.size() < 6) {
-                        platform.sendMessage(sender, "Usage: /" + label + " " + kind + target + " meta " + sub
-                                + " <priority> <value> [duration] [accumulate|replace|deny] [contexts...]");
+                        sendErrorWithHint(sender, label,
+                                "Usage: /" + label + " " + kind + target + " meta " + sub
+                                        + " <priority> <value> [duration] [accumulate|replace|deny] [contexts...]",
+                                "meta", META_EXAMPLES);
                         return;
                     }
                     boolean isPrefix = sub.contains("prefix");
@@ -1251,9 +1276,9 @@ public final class CommandHandler {
                         "Unknown meta action '" + sub + "'. Expected set|settemp|unset|unsettemp|setprefix|addprefix|settempprefix|addtempprefix|removeprefix|removetempprefix|setsuffix|addsuffix|settempsuffix|addtempsuffix|removesuffix|removetempsuffix");
             }
         } catch (NumberFormatException error) {
-            platform.sendMessage(sender, "Priority must be an integer");
+            sendErrorWithHint(sender, label, "Priority must be an integer", "meta", META_EXAMPLES);
         } catch (IllegalArgumentException error) {
-            platform.sendMessage(sender, "Invalid argument: " + error.getMessage());
+            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(), "meta", META_EXAMPLES);
         }
     }
 
@@ -1261,16 +1286,17 @@ public final class CommandHandler {
             Object sender, String label, String group, boolean isPrefix, String actor, List<String> args) {
         String noun = isPrefix ? "prefix" : "suffix";
         if (args.size() < 5) {
-            platform.sendMessage(sender, "Usage: /" + label + " group " + group + " "
-                    + noun + " <set|add|settemp|addtemp|remove|removetemp> <priority> ...");
+            sendErrorWithHint(sender, label, "Usage: /" + label + " group " + group + " "
+                    + noun + " <set|add|settemp|addtemp|remove|removetemp> <priority> ...", "meta", META_EXAMPLES);
             return;
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         switch (sub) {
             case "set", "add", "settemp", "addtemp" -> {
                 if (args.size() < 6) {
-                    platform.sendMessage(sender, "Usage: /" + label + " group " + group + " "
-                            + noun + " " + sub + " <priority> <value> [duration] [accumulate|replace|deny] [contexts...]");
+                    sendErrorWithHint(sender, label, "Usage: /" + label + " group " + group + " "
+                            + noun + " " + sub + " <priority> <value> [duration] [accumulate|replace|deny] [contexts...]",
+                            "meta", META_EXAMPLES);
                     return;
                 }
                 String mode = sub.startsWith("add") ? "add" : "set";
@@ -1361,16 +1387,7 @@ public final class CommandHandler {
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
             if (!requireAdmin(sender)) return;
-            api.fetchTracks().whenComplete((tracks, error) -> {
-                if (error != null) {
-                    platform.sendMessage(sender, "Failed to list tracks: " + formatError(error));
-                    return;
-                }
-                platform.sendMessage(sender, "StonyPerms tracks (" + tracks.size() + "):");
-                for (TrackRecord t : tracks) {
-                    platform.sendMessage(sender, "  " + t.name() + ": " + String.join(" -> ", t.groups()));
-                }
-            });
+            handleListTracks(sender, label);
             return;
         }
 
@@ -1630,7 +1647,7 @@ public final class CommandHandler {
     // Top-level LuckPerms shortcuts & entity helpers (clone, clear, showtracks, meta info)
     // -------------------------------------------------------------------------
 
-    private void handleListGroups(Object sender) {
+    private void handleListGroups(Object sender, String label) {
         api.fetchAllGroups().whenComplete((groups, error) -> {
             if (error != null) {
                 platform.sendMessage(sender, "Failed to list groups: " + formatError(error));
@@ -1639,8 +1656,17 @@ public final class CommandHandler {
             platform.sendMessage(sender, "StonyPerms groups (" + groups.size() + "):");
             groups.stream()
                     .sorted((a, b) -> Integer.compare(b.weight(), a.weight()))
-                    .forEach(g -> platform.sendMessage(sender,
-                            "  " + g.name() + " (weight=" + g.weight() + ", display=" + g.effectiveDisplayName() + ")"));
+                    .forEach(g -> {
+                        platform.sendMessage(sender,
+                                "  " + g.name() + " (weight=" + g.weight() + ", display=" + g.effectiveDisplayName() + ")");
+                        platform.sendButtonRow(sender, "", List.of(
+                                CommandPlatform.ChatButton.run("[Info]",
+                                        "/" + label + " group " + g.name() + " info",
+                                        "View info for group '" + g.name() + "'"),
+                                CommandPlatform.ChatButton.run("[Members]",
+                                        "/" + label + " group " + g.name() + " listmembers",
+                                        "View members of group '" + g.name() + "'")), "");
+                    });
         });
     }
 
@@ -1677,7 +1703,7 @@ public final class CommandHandler {
                 .whenComplete((res, err) -> reportMutation(sender, "Deleted group '" + name + "'", res, err));
     }
 
-    private void handleListTracks(Object sender) {
+    private void handleListTracks(Object sender, String label) {
         api.fetchTracks().whenComplete((tracks, error) -> {
             if (error != null) {
                 platform.sendMessage(sender, "Failed to list tracks: " + formatError(error));
@@ -1685,7 +1711,8 @@ public final class CommandHandler {
             }
             platform.sendMessage(sender, "StonyPerms tracks (" + tracks.size() + "):");
             for (TrackRecord t : tracks) {
-                platform.sendMessage(sender, "  " + t.name() + ": " + String.join(" -> ", t.groups()));
+                platform.sendCommandLine(sender, t.name() + ": " + String.join(" -> ", t.groups()),
+                        "/" + label + " track " + t.name() + " info", "", true);
             }
         });
     }
@@ -2001,39 +2028,26 @@ public final class CommandHandler {
         String current = args.getLast();
         int idx = args.size() - 1;
 
+        if ((root.equals("help") || root.equals("?")) && idx >= 1) {
+            return filter(HELP_SUGGESTIONS, current);
+        }
         if ((root.equals("refresh") || root.equals("check")) && idx == 1 && canAdmin) {
             return filter(platform.onlinePlayerNames(), current);
+        }
+        if (root.equals("check") && idx == 2 && canAdmin) {
+            return filter(platform.collectKnownPermissions(), current);
         }
         if (root.equals("reload") && idx == 1 && canWrite) {
             return filter(List.of("remote"), current);
         }
         if (root.equals("bulkupdate") && canWrite) {
-            if (idx == 1) {
-                return filter(List.of("all", "users", "groups", "confirm"), current);
-            }
-            if (idx == 2 && !args.get(1).equalsIgnoreCase("confirm")) {
-                return filter(List.of("update", "delete"), current);
-            }
-            String action = args.get(2).toLowerCase(Locale.ROOT);
-            if (action.equals("update")) {
-                if (idx == 3) {
-                    return filter(List.of("permission", "server", "world"), current);
-                }
-                if (idx == 5) {
-                    return filter(List.of("where", "--confirm"), current);
-                }
-            } else if (action.equals("delete") && idx == 3) {
-                return filter(List.of("where", "--confirm"), current);
-            }
-            if (idx >= 4) {
-                String prev = args.get(idx - 1).toLowerCase(Locale.ROOT);
-                if (prev.equals("where") || prev.equals("and")) {
-                    return filter(List.of("permission", "value", "server", "world"), current);
-                }
-                if (prev.equals("permission") || prev.equals("value") || prev.equals("server") || prev.equals("world")) {
-                    return filter(List.of("==", "!=", "~~", "!~"), current);
-                }
-            }
+            return tabCompleteBulkUpdate(args, idx, current);
+        }
+        if (root.equals("deletegroup") && canWrite && idx == 1) {
+            return filter(platform.knownGroupNames(), current);
+        }
+        if (root.equals("deletetrack") && canWrite && idx == 1) {
+            return filter(platform.knownTrackNames(), current);
         }
         if (root.equals("user") || root.equals("u")) {
             if (idx == 1) {
@@ -2048,13 +2062,15 @@ public final class CommandHandler {
             if (idx == 3) {
                 return tabCompleteEntitySub(true, args.get(2).toLowerCase(Locale.ROOT), canAdmin, canWrite, current);
             }
-            if (canWrite && idx >= 5) {
+            if (canWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("group") || root.equals("g")) {
             if (idx == 1 && canAdmin) {
-                return filter(List.of("list"), current);
+                List<String> opts = new ArrayList<>(List.of("list"));
+                opts.addAll(platform.knownGroupNames());
+                return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>();
@@ -2065,13 +2081,15 @@ public final class CommandHandler {
             if (idx == 3) {
                 return tabCompleteEntitySub(false, args.get(2).toLowerCase(Locale.ROOT), canAdmin, canWrite, current);
             }
-            if (canWrite && idx >= 5) {
+            if (canWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("track") || root.equals("t")) {
             if (idx == 1 && canAdmin) {
-                return filter(List.of("list"), current);
+                List<String> opts = new ArrayList<>(List.of("list"));
+                opts.addAll(platform.knownTrackNames());
+                return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>();
@@ -2082,10 +2100,11 @@ public final class CommandHandler {
         }
         if (root.equals("log") || root.equals("logs") || root.equals("history")) {
             if (canDiagnostic && idx == 1) {
-                return filter(List.of("recent", "search", "userhistory", "grouphistory", "trackhistory", "notify", "20", "50", "targetType=user", "targetType=group"), current);
+                return filter(List.of("recent", "search", "userhistory", "grouphistory", "trackhistory", "notify",
+                        "10", "20", "50", "targetType=user", "targetType=group"), current);
             }
-            if (canDiagnostic && idx > 1) {
-                return filter(List.of("20", "50", "targetType=user", "targetType=group", "target=", "actor="), current);
+            if (canDiagnostic && idx >= 2) {
+                return tabCompleteLogArgs(args, idx, current);
             }
         }
         if (root.equals("tree") && canDiagnostic) {
@@ -2096,6 +2115,9 @@ public final class CommandHandler {
                 return filter(platform.onlinePlayerNames(), current);
             }
         }
+        if (root.equals("export") && canWrite && idx == 1) {
+            return filter(List.of("backup.json", "backup.json.gz"), current);
+        }
         if (root.equals("import") && canWrite) {
             if (idx == 1) {
                 return filter(List.of("luckperms"), current);
@@ -2104,16 +2126,103 @@ public final class CommandHandler {
                 return filter(List.of("--replace"), current);
             }
         }
-        if (root.equals("verbose") && canDiagnostic && idx == 1) {
-            List<String> opts = api.isStandalone()
-                    ? List.of("record", "stop", "paste", "upload")
-                    : List.of("paste", "upload");
-            return filter(opts, current);
+        if (root.equals("verbose") && canDiagnostic) {
+            if (idx == 1) {
+                List<String> opts = api.isStandalone()
+                        ? List.of("record", "stop", "paste", "upload", "on", "off")
+                        : List.of("paste", "upload");
+                return filter(opts, current);
+            }
+            if (idx == 2 && args.get(1).equalsIgnoreCase("record")) {
+                return filter(platform.onlinePlayerNames(), current);
+            }
         }
         return List.of();
     }
 
-    private static List<String> tabCompleteEntitySub(
+    private List<String> tabCompleteBulkUpdate(List<String> args, int idx, String current) {
+        if (idx == 1) {
+            return filter(List.of("all", "users", "groups", "confirm"), current);
+        }
+        if (args.get(1).equalsIgnoreCase("confirm")) {
+            return List.of();
+        }
+        if (idx == 2) {
+            return filter(List.of("update", "delete"), current);
+        }
+        String action = args.get(2).toLowerCase(Locale.ROOT);
+        if (!action.equals("update") && !action.equals("delete")) {
+            return List.of();
+        }
+        int constraintStart;
+        if (action.equals("update")) {
+            if (idx == 3) {
+                return filter(List.of("permission", "server", "world"), current);
+            }
+            if (idx == 4) {
+                String field = args.get(3).toLowerCase(Locale.ROOT);
+                if (field.equals("server") || field.equals("world")) {
+                    List<String> values = platform.collectExtraContexts().get(field);
+                    return values == null ? List.of() : filter(values, current);
+                }
+                return List.of();
+            }
+            constraintStart = 5;
+        } else {
+            constraintStart = 3;
+        }
+        if (idx < constraintStart) {
+            return List.of();
+        }
+        List<String> done = new ArrayList<>();
+        for (int i = constraintStart; i < idx; i++) {
+            String tok = args.get(i);
+            if (!tok.equalsIgnoreCase("--confirm")) {
+                done.add(tok);
+            }
+        }
+        if (done.isEmpty()) {
+            return filter(List.of("where", "--confirm"), current);
+        }
+        String last = done.getLast().toLowerCase(Locale.ROOT);
+        if (last.equals("where") || last.equals("and")) {
+            return filter(List.of("permission", "value", "server", "world"), current);
+        }
+        int sinceKeyword = 0;
+        for (int i = done.size() - 1; i >= 0; i--) {
+            String tok = done.get(i).toLowerCase(Locale.ROOT);
+            if (tok.equals("where") || tok.equals("and")) {
+                break;
+            }
+            sinceKeyword++;
+        }
+        return switch (sinceKeyword) {
+            case 1 -> filter(List.of("==", "!=", "~~", "!~"), current);
+            case 2 -> List.of();
+            default -> filter(List.of("and", "permission", "value", "server", "world", "--confirm"), current);
+        };
+    }
+
+    private List<String> tabCompleteLogArgs(List<String> args, int idx, String current) {
+        String sub = args.get(1).toLowerCase(Locale.ROOT);
+        return switch (sub) {
+            case "userhistory", "user" -> idx == 2
+                    ? filter(platform.onlinePlayerNames(), current)
+                    : filter(List.of("10", "20", "50"), current);
+            case "grouphistory", "group" -> idx == 2
+                    ? filter(platform.knownGroupNames(), current)
+                    : filter(List.of("10", "20", "50"), current);
+            case "trackhistory", "track" -> idx == 2
+                    ? filter(platform.knownTrackNames(), current)
+                    : filter(List.of("10", "20", "50"), current);
+            case "notify" -> filter(List.of("on", "off", "status"), current);
+            case "recent" -> filter(List.of("10", "20", "50"), current);
+            case "search" -> List.of();
+            default -> filter(List.of("20", "50", "targetType=user", "targetType=group", "target=", "actor="), current);
+        };
+    }
+
+    private List<String> tabCompleteEntitySub(
             boolean isUser, String sub2, boolean canAdmin, boolean canWrite, String current) {
         List<String> out = new ArrayList<>();
         switch (sub2) {
@@ -2125,7 +2234,7 @@ public final class CommandHandler {
                     if (isUser) out.add("switchprimarygroup");
                 }
             }
-            case "permission", "perm", "permissions", "p" -> {
+            case "permission", "perm", "permissions", "perms", "p" -> {
                 if (canAdmin) out.addAll(List.of("info", "check"));
                 if (canWrite) out.addAll(List.of("set", "settemp", "unset", "unsettemp", "clear"));
             }
@@ -2147,50 +2256,117 @@ public final class CommandHandler {
                     out.addAll(List.of("all", "permissions", "parents", "meta"));
                 }
             }
+            case "promote", "demote" -> {
+                if (canWrite) {
+                    return filter(platform.knownTrackNames(), current);
+                }
+            }
+            case "clone" -> {
+                if (canWrite) {
+                    return filter(isUser ? platform.onlinePlayerNames() : platform.knownGroupNames(), current);
+                }
+            }
             default -> {
             }
         }
         return filter(out, current);
     }
 
-    private static List<String> tabCompleteEntityArgs(List<String> args, int idx, String current) {
+    private List<String> tabCompleteEntityArgs(List<String> args, int idx, String current) {
         String sub2 = args.get(2).toLowerCase(Locale.ROOT);
         String sub3 = args.get(3).toLowerCase(Locale.ROOT);
+        boolean isPerm = sub2.equals("permission") || sub2.equals("perm") || sub2.equals("permissions")
+                || sub2.equals("perms") || sub2.equals("p");
+        boolean isParent = sub2.equals("group") || sub2.equals("groups")
+                || sub2.equals("parent") || sub2.equals("parents");
+        boolean isMeta = sub2.equals("meta") || sub2.equals("m");
+        boolean isAffixShorthand = sub2.equals("prefix") || sub2.equals("suffix");
+        boolean isTempMeta = isMeta
+                && (sub3.equals("settemp") || sub3.contains("tempprefix") || sub3.contains("tempsuffix"));
+        boolean isTempAffixShorthand = isAffixShorthand
+                && (sub3.equals("settemp") || sub3.equals("addtemp"));
+
+        if (idx == 4) {
+            if (isParent && (sub3.equals("add") || sub3.equals("addtemp") || sub3.equals("accumulate")
+                    || sub3.equals("replace") || sub3.equals("deny") || sub3.equals("set")
+                    || sub3.equals("remove") || sub3.equals("removetemp") || sub3.equals("switchprimarygroup"))) {
+                return filter(platform.knownGroupNames(), current);
+            }
+            if (isParent && (sub3.equals("settrack") || sub3.equals("cleartrack"))) {
+                return filter(platform.knownTrackNames(), current);
+            }
+            if (isPerm && (sub3.equals("set") || sub3.equals("settemp") || sub3.equals("check")
+                    || sub3.equals("unset") || sub3.equals("unsettemp"))) {
+                return filter(platform.collectKnownPermissions(), current);
+            }
+            if (isMeta && (sub3.equals("set") || sub3.equals("settemp")
+                    || sub3.equals("unset") || sub3.equals("unsettemp"))) {
+                return filter(META_COMMON_KEYS, current);
+            }
+            boolean affixVerb = (isMeta && (sub3.startsWith("setprefix") || sub3.startsWith("addprefix")
+                    || sub3.startsWith("setsuffix") || sub3.startsWith("addsuffix")
+                    || sub3.startsWith("removeprefix") || sub3.startsWith("removesuffix")))
+                    || (isAffixShorthand && !sub3.equals("info"));
+            if (affixVerb) {
+                return filter(PRIORITY_HINTS, current);
+            }
+            return List.of();
+        }
         if (idx == 5) {
-            if ((sub2.equals("group") || sub2.equals("groups") || sub2.equals("parent") || sub2.equals("parents"))
-                    && (sub3.equals("add") || sub3.equals("addtemp") || sub3.equals("accumulate")
-                    || sub3.equals("replace") || sub3.equals("deny") || sub3.equals("set"))) {
+            if (isParent && sub3.equals("settrack")) {
+                return filter(platform.knownGroupNames(), current);
+            }
+            if (isParent && (sub3.equals("addtemp") || sub3.equals("accumulate")
+                    || sub3.equals("replace") || sub3.equals("deny"))) {
                 return filter(List.of("30d", "7d", "24h", "1h", "permanent"), current);
             }
-            if ((sub2.equals("permission") || sub2.equals("perm") || sub2.equals("permissions"))
-                    && (sub3.equals("set") || sub3.equals("settemp"))) {
+            if (isParent && (sub3.equals("add") || sub3.equals("remove")
+                    || sub3.equals("removetemp") || sub3.equals("cleartrack"))) {
+                return filter(contextKeyHints(), current);
+            }
+            if (isPerm && (sub3.equals("set") || sub3.equals("settemp"))) {
                 return filter(List.of("true", "false"), current);
             }
-        } else if (idx == 6) {
-            if ((sub2.equals("group") || sub2.equals("groups") || sub2.equals("parent") || sub2.equals("parents"))
-                    && (sub3.equals("add") || sub3.equals("addtemp"))) {
+            if (isPerm && (sub3.equals("unset") || sub3.equals("unsettemp"))) {
+                return filter(contextKeyHints(), current);
+            }
+            if (isTempMeta || isTempAffixShorthand) {
+                return filter(List.of("30d", "7d", "24h", "1h"), current);
+            }
+            return List.of();
+        }
+        if (idx == 6) {
+            if (isParent && (sub3.equals("addtemp") || sub3.equals("accumulate")
+                    || sub3.equals("replace") || sub3.equals("deny"))) {
                 return filter(List.of("accumulate", "replace", "deny"), current);
             }
-            if ((sub2.equals("permission") || sub2.equals("perm") || sub2.equals("permissions")) && sub3.equals("settemp")) {
+            if (isPerm && sub3.equals("settemp")) {
                 String tok5 = args.get(5).toLowerCase(Locale.ROOT);
                 return (tok5.equals("true") || tok5.equals("false"))
                         ? filter(List.of("30d", "7d", "24h", "1h"), current)
                         : filter(List.of("accumulate", "replace", "deny"), current);
             }
-            if ((sub2.equals("meta") && (sub3.equals("settemp") || sub3.contains("tempprefix") || sub3.contains("tempsuffix")))
-                    || ((sub2.equals("prefix") || sub2.equals("suffix")) && sub3.contains("temp"))) {
+            if (isTempMeta || isTempAffixShorthand) {
                 return filter(List.of("30d", "7d", "24h", "1h"), current);
             }
-        } else if (idx == 7) {
-            if ((sub2.equals("permission") || sub2.equals("perm") || sub2.equals("permissions")) && sub3.equals("settemp")) {
+            return List.of();
+        }
+        if (idx == 7) {
+            if (isPerm && sub3.equals("settemp")) {
                 return filter(List.of("accumulate", "replace", "deny"), current);
             }
-            if ((sub2.equals("meta") && (sub3.equals("settemp") || sub3.contains("prefix") || sub3.contains("suffix")))
-                    || ((sub2.equals("prefix") || sub2.equals("suffix")) && !sub3.startsWith("remove"))) {
+            if (isTempMeta || isTempAffixShorthand) {
                 return filter(List.of("accumulate", "replace", "deny"), current);
             }
+            return List.of();
         }
         return List.of();
+    }
+
+    private List<String> contextKeyHints() {
+        List<String> hints = new ArrayList<>();
+        platform.collectExtraContexts().forEach((key, values) -> hints.add(key + "="));
+        return hints;
     }
 
     // -------------------------------------------------------------------------
@@ -2235,7 +2411,7 @@ public final class CommandHandler {
         }
     }
 
-    private void sendPermissionInfo(Object sender, String subject, List<Node> nodes, int requestedPage) {
+    private void sendPermissionInfo(Object sender, String baseCmd, String subject, List<Node> nodes, int requestedPage) {
         int total = nodes.size();
         int totalPages = Math.max(1, (total + INFO_PER_PAGE - 1) / INFO_PER_PAGE);
         int page = Math.min(requestedPage, totalPages);
@@ -2253,6 +2429,7 @@ public final class CommandHandler {
             String ctx = n.contexts().isEmpty() ? "" : " " + n.contexts();
             platform.sendMessage(sender, "  " + n.key() + " = " + n.value() + exp + ctx);
         }
+        sendPagination(sender, baseCmd, page, totalPages);
     }
 
     private void sendParentInfo(Object sender, String subject, List<ParentEntry> parents) {
@@ -2308,7 +2485,7 @@ public final class CommandHandler {
         StringJoiner joiner = new StringJoiner(", ");
         for (ParentEntry p : parents) {
             StringBuilder sb = new StringBuilder(p.group());
-            if (!p.permanent()) sb.append("@").append(p.expiry());
+            if (!p.permanent()) sb.append(" (").append(DurationParser.formatRemaining(p.expiry())).append(")");
             if (!p.contexts().isEmpty()) sb.append(p.contexts());
             joiner.add(sb.toString());
         }
@@ -2324,7 +2501,7 @@ public final class CommandHandler {
         for (int i = 0; i < limit; i++) {
             Node n = nodes.get(i);
             StringBuilder sb = new StringBuilder(n.key()).append("=").append(n.value());
-            if (n.expiry() > 0) sb.append("@").append(n.expiry());
+            if (n.expiry() > 0) sb.append(" (").append(DurationParser.formatRemaining(n.expiry())).append(")");
             if (!n.contexts().isEmpty()) sb.append(n.contexts());
             joiner.add(sb.toString());
         }
@@ -2504,9 +2681,10 @@ public final class CommandHandler {
             }
         }
         if (!sub.equals("paste") && !sub.equals("upload")) {
-            platform.sendMessage(sender, api.isStandalone()
-                    ? "Usage: /" + label + " verbose <record [player] [filter]|stop|paste>"
-                    : "Usage: /" + label + " verbose paste (start Gate verbose capture via /sp verbose record on the proxy)");
+            sendErrorWithHint(sender, label, api.isStandalone()
+                            ? "Usage: /" + label + " verbose <record [player] [filter]|stop|paste>"
+                            : "Usage: /" + label + " verbose paste (start Gate verbose capture via /sp verbose record on the proxy)",
+                    "general", VERBOSE_EXAMPLES);
             return;
         }
         api.createVerboseSession(actor, label).whenComplete((VerboseSessionResult res, Throwable err) -> {
@@ -2528,7 +2706,8 @@ public final class CommandHandler {
             return;
         }
         if (args.size() < 2) {
-            platform.sendMessage(sender, "Usage: /" + label + " export <filename.json|filename.json.gz>");
+            sendErrorWithHint(sender, label, "Usage: /" + label + " export <filename.json|filename.json.gz>",
+                    "editor", EXPORT_EXAMPLES);
             return;
         }
         String actor = platform.actorName(sender);
@@ -2549,7 +2728,8 @@ public final class CommandHandler {
             return;
         }
         if (args.size() < 2) {
-            platform.sendMessage(sender, "Usage: /" + label + " import [luckperms] <filename> [--replace]");
+            sendErrorWithHint(sender, label, "Usage: /" + label + " import [luckperms] <filename> [--replace]",
+                    "editor", IMPORT_EXAMPLES);
             return;
         }
         boolean replace = false;
@@ -2567,7 +2747,8 @@ public final class CommandHandler {
             }
         }
         if (filename.isEmpty()) {
-            platform.sendMessage(sender, "Usage: /" + label + " import [luckperms] <filename> [--replace]");
+            sendErrorWithHint(sender, label, "Usage: /" + label + " import [luckperms] <filename> [--replace]",
+                    "editor", IMPORT_EXAMPLES);
             return;
         }
         String actor = platform.actorName(sender);
@@ -2584,9 +2765,361 @@ public final class CommandHandler {
         });
     }
 
-    private void sendUsage(Object sender, String label) {
-        platform.sendMessage(sender,
-                "Usage: /" + label + " <help|info|status|refresh|check|search|reload|sync|networksync|creategroup|deletegroup|listgroups|createtrack|deletetrack|listtracks|bulkupdate|user|group|track|log|editor|applyedits <code|file <name>>|tree|verbose|export|import>");
+    // -------------------------------------------------------------------------
+    // Rich help system (pages 1..4 + 9 named topics), pagination, error hints
+    // -------------------------------------------------------------------------
+
+    private static final List<String> HELP_TOPIC_KEYS =
+            List.of("general", "user", "group", "track", "meta", "bulkupdate", "editor", "log", "contexts");
+
+    private static final List<String> HELP_SUGGESTIONS = List.of(
+            "1", "2", "3", "4", "general", "user", "group", "track", "meta", "bulkupdate", "editor", "log", "contexts");
+
+    private static final List<String> BULK_EXAMPLES = List.of(
+            "bulkupdate groups update server survival where server == lobby",
+            "bulkupdate all delete where permission ~~ oldplugin.*");
+
+    private static final List<String> PERM_EXAMPLES = List.of(
+            "user Steve permission settemp fly.use true 1h",
+            "group vip permission settemp kit.vip true 7d accumulate server=survival");
+
+    private static final List<String> PARENT_EXAMPLES = List.of(
+            "user Steve parent addtemp vip 30d",
+            "user Steve parent addtemp vip 7d accumulate server=lobby");
+
+    private static final List<String> TRACK_EXAMPLES = List.of(
+            "user Steve parent settrack staff mod",
+            "user Steve parent settrack donors vip server=survival");
+
+    private static final List<String> META_EXAMPLES = List.of(
+            "group vip meta setprefix 100 \"&a[VIP] \"",
+            "user Steve meta addtempprefix 200 \"&e[EVENT] \" 2h replace");
+
+    private static final List<String> EXPORT_EXAMPLES = List.of(
+            "export backup.json",
+            "export backup.json.gz");
+
+    private static final List<String> IMPORT_EXAMPLES = List.of(
+            "import luckperms lp-export.json.gz --replace",
+            "import backup.json");
+
+    private static final List<String> VERBOSE_EXAMPLES = List.of(
+            "verbose record Steve fly.*",
+            "verbose paste");
+
+    /** One help entry line: display syntax, click/insert command, description, and run-on-click flag. */
+    private record HelpEntry(String syntax, String command, String description, boolean executeOnClick) {
+    }
+
+    /** Rendered help content for one page or topic. */
+    private record HelpContent(String title, int page, List<HelpEntry> entries, List<String> tips, List<String> examples) {
+    }
+
+    /** Resolves a raw help argument to a canonical topic key, or null when unknown. */
+    private static String resolveHelpTopic(String raw) {
+        String topic = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        return switch (topic) {
+            case "", "1", "general", "gen", "overview" -> "general";
+            case "2", "user", "users", "u" -> "user";
+            case "3", "group", "groups", "g" -> "group";
+            case "4", "track", "tracks", "t" -> "track";
+            case "meta", "affix", "affixes", "prefix", "suffix", "m" -> "meta";
+            case "bulkupdate", "bulk", "bu" -> "bulkupdate";
+            case "editor", "ed", "web", "applyedits", "tree" -> "editor";
+            case "log", "logs", "history", "audit" -> "log";
+            case "contexts", "context", "ctx", "duration", "temp" -> "contexts";
+            default -> null;
+        };
+    }
+
+    /**
+     * Sends the rich help system: numeric pages 1..4 (general/user/group/track) plus the named
+     * topics meta, bulkupdate, editor, log, and contexts. Players receive clickable command lines,
+     * a topic chip strip, and a pagination footer; console receives clean bracket-free plain text
+     * through the {@link CommandPlatform} plain-text fallbacks.
+     */
+    void sendHelp(Object sender, String label, List<String> args) {
+        String raw = args.size() >= 2 ? args.get(1) : "";
+        String topic = resolveHelpTopic(raw);
+        if (topic == null) {
+            String trimmed = raw == null ? "" : raw.trim();
+            platform.sendMessage(sender, "Unknown help topic '" + trimmed + "'. Valid topics: "
+                    + String.join(", ", HELP_TOPIC_KEYS) + " (or pages 1-4).");
+            platform.sendButtonRow(sender, "",
+                    List.of(CommandPlatform.ChatButton.run(
+                            "[Help Index]", "/" + label + " help", "Open the help index")),
+                    "See: /" + label + " help");
+            return;
+        }
+        HelpContent content = helpContent(label, topic);
+        String header = content.page() > 0
+                ? "=== StonyPerms Help: " + content.title() + " (Page " + content.page() + "/4) ==="
+                : "=== StonyPerms Help: " + content.title() + " ===";
+        platform.sendMessage(sender, header);
+        for (HelpEntry entry : content.entries()) {
+            platform.sendCommandLine(sender, entry.syntax(), entry.command(), entry.description(), entry.executeOnClick());
+        }
+        for (String tip : content.tips()) {
+            platform.sendMessage(sender, "  " + tip);
+        }
+        for (String example : content.examples()) {
+            String command = "/" + label + " " + example;
+            platform.sendCommandLine(sender, "Example: " + command, command, "", false);
+        }
+        sendTopicStrip(sender, label, topic);
+        if (content.page() > 0) {
+            String baseCmd = "/" + label + " help";
+            platform.sendButtonRow(sender, "Pages:",
+                    buildPaginationButtons(baseCmd, content.page(), 4),
+                    paginationFallback(baseCmd, content.page(), 4));
+        }
+    }
+
+    private void sendTopicStrip(Object sender, String label, String currentTopic) {
+        List<CommandPlatform.ChatButton> chips = new ArrayList<>(HELP_TOPIC_KEYS.size());
+        for (String key : HELP_TOPIC_KEYS) {
+            if (key.equals(currentTopic)) {
+                chips.add(CommandPlatform.ChatButton.disabled("[" + key + "]", true));
+            } else {
+                chips.add(CommandPlatform.ChatButton.run(
+                        "[" + key + "]", "/" + label + " help " + key, "Open help topic '" + key + "'"));
+            }
+        }
+        platform.sendButtonRow(sender, "Topics:", chips, "Topics: " + String.join(", ", HELP_TOPIC_KEYS));
+    }
+
+    /** Builds the pagination footer buttons; uses a compact window when {@code totalPages > 7}. */
+    static List<CommandPlatform.ChatButton> buildPaginationButtons(String baseCmd, int page, int totalPages) {
+        int safeTotal = Math.max(1, totalPages);
+        int safePage = Math.min(Math.max(1, page), safeTotal);
+        List<CommandPlatform.ChatButton> buttons = new ArrayList<>();
+        buttons.add(safePage > 1
+                ? CommandPlatform.ChatButton.run("[◀ Prev]", baseCmd + " " + (safePage - 1), "Go to page " + (safePage - 1))
+                : CommandPlatform.ChatButton.disabled("[◀ Prev]", false));
+        if (safeTotal <= 7) {
+            for (int p = 1; p <= safeTotal; p++) {
+                buttons.add(paginationPageButton(baseCmd, p, safePage));
+            }
+        } else {
+            buttons.add(paginationPageButton(baseCmd, 1, safePage));
+            if (safePage > 3) {
+                buttons.add(CommandPlatform.ChatButton.disabled("...", false));
+            }
+            int start = Math.max(2, safePage - 1);
+            int end = Math.min(safeTotal - 1, safePage + 1);
+            for (int p = start; p <= end; p++) {
+                buttons.add(paginationPageButton(baseCmd, p, safePage));
+            }
+            if (safePage < safeTotal - 2) {
+                buttons.add(CommandPlatform.ChatButton.disabled("...", false));
+            }
+            buttons.add(paginationPageButton(baseCmd, safeTotal, safePage));
+        }
+        buttons.add(safePage < safeTotal
+                ? CommandPlatform.ChatButton.run("[Next ▶]", baseCmd + " " + (safePage + 1), "Go to page " + (safePage + 1))
+                : CommandPlatform.ChatButton.disabled("[Next ▶]", false));
+        return buttons;
+    }
+
+    private static CommandPlatform.ChatButton paginationPageButton(String baseCmd, int page, int current) {
+        return page == current
+                ? CommandPlatform.ChatButton.disabled(String.valueOf(page), true)
+                : CommandPlatform.ChatButton.run(String.valueOf(page), baseCmd + " " + page, "Go to page " + page);
+    }
+
+    /** Plain console fallback for a pagination footer. */
+    static String paginationFallback(String baseCmd, int page, int totalPages) {
+        return "Page " + page + "/" + totalPages
+                + (page < totalPages ? " - run " + baseCmd + " " + (page + 1) + " for next page." : "");
+    }
+
+    /** Sends a pagination footer only when more than one page exists. */
+    private void sendPagination(Object sender, String baseCmd, int page, int totalPages) {
+        if (totalPages <= 1) {
+            return;
+        }
+        platform.sendButtonRow(sender, "", buildPaginationButtons(baseCmd, page, totalPages),
+                paginationFallback(baseCmd, page, totalPages));
+    }
+
+    /**
+     * Sends an error line followed by clickable example suggestions and a help-topic chip for
+     * players, or plain {@code Try:} / {@code See:} lines for console. The primary error message
+     * is always sent first so existing output-substring assertions keep matching.
+     */
+    void sendErrorWithHint(Object sender, String label, String errorMsg, String helpTopic, List<String> examples) {
+        platform.sendMessage(sender, errorMsg);
+        if (examples != null) {
+            for (String example : examples) {
+                String command = "/" + label + " " + example;
+                platform.sendCommandLine(sender, "Try: " + command, command, "", false);
+            }
+        }
+        String helpCommand = "/" + label + " help " + helpTopic;
+        platform.sendButtonRow(sender, "",
+                List.of(CommandPlatform.ChatButton.run(
+                        "[Help: " + helpTopic + "]", helpCommand, "Open help topic '" + helpTopic + "'")),
+                "  See: " + helpCommand);
+    }
+
+    private static HelpEntry entry(String label, String syntax, String description) {
+        String display = "/" + label + " " + syntax;
+        return new HelpEntry(display, display, description, false);
+    }
+
+    private static HelpEntry runEntry(String label, String syntax, String description) {
+        String command = "/" + label + " " + syntax;
+        return new HelpEntry(command, command, description, true);
+    }
+
+    private HelpContent helpContent(String label, String topic) {
+        return switch (topic) {
+            case "general" -> new HelpContent("General", 1, List.of(
+                    runEntry(label, "info", "Show system stats, mode, and write state"),
+                    runEntry(label, "listgroups", "List all groups with weights"),
+                    runEntry(label, "listtracks", "List all tracks and their group order"),
+                    entry(label, "user <player> [info|permission|parent|meta|promote|demote|...]",
+                            "Manage a player's permissions, parents, meta, and tracks"),
+                    entry(label, "group <name> [info|permission|parent|meta|rename|clone|...]",
+                            "Manage a group's permissions, parents, meta, and members"),
+                    entry(label, "track <name> [info|create|set|append|insert|remove|...]",
+                            "Manage promotion tracks"),
+                    entry(label, "check <player> <permission>", "Authoritative permission check against live data"),
+                    entry(label, "search <query>", "Search permission nodes across users and groups"),
+                    entry(label, "verbose [record|stop|paste]", "Record and inspect permission checks"),
+                    entry(label, "editor [filter]", "Open the web editor for users, groups, and tracks"),
+                    entry(label, "tree [root] [player]", "Open the permission tree viewer"),
+                    entry(label, "sync", "Force a proxy and local cache refresh"),
+                    entry(label, "reload | reloadconfig", "Reload configuration")),
+                    List.of(),
+                    List.of("help user", "help group", "help track", "help meta", "help bulkupdate",
+                            "help editor", "help log", "help contexts"));
+            case "user" -> new HelpContent("Users", 2, List.of(
+                    entry(label, "user <player> info", "Show a player's effective permissions, parents, and meta"),
+                    entry(label, "user <player> permission [info|set|settemp|unset|unsettemp|check|clear]",
+                            "Manage a player's permission nodes (aliases: perm, perms, p)"),
+                    entry(label, "user <player> parent [info|add|addtemp|set|remove|settrack|cleartrack|switchprimarygroup]",
+                            "Manage a player's group parents and track positions"),
+                    entry(label, "user <player> meta [info|set|settemp|unset|unsettemp|setprefix|addprefix|...|clear]",
+                            "Manage a player's meta entries, prefixes, and suffixes"),
+                    entry(label, "user <player> promote <track>", "Move a player up one track position"),
+                    entry(label, "user <player> demote <track>", "Move a player down one track position"),
+                    entry(label, "user <player> showtracks", "Show which tracks the player is on"),
+                    entry(label, "user <player> primarygroup <group>", "Set the player's primary group"),
+                    entry(label, "user <player> clone <targetUser>", "Copy all data to another player"),
+                    entry(label, "user <player> clear [all|permissions|parents|meta]", "Clear player data"),
+                    entry(label, "user <player> editor", "Open the web editor scoped to this player")),
+                    List.of(),
+                    List.of("user Steve permission settemp fly.use true 1h server=survival",
+                            "user Steve parent addtemp vip 30d"));
+            case "group" -> new HelpContent("Groups", 3, List.of(
+                    runEntry(label, "group list", "List all groups (alias of listgroups)"),
+                    entry(label, "group <name> info", "Show a group's weight, parents, nodes, and meta"),
+                    entry(label, "group <name> create [weight] [displayName]", "Create a new group"),
+                    entry(label, "group <name> delete", "Delete a group"),
+                    entry(label, "group <name> setweight <weight>", "Update the group inheritance weight"),
+                    entry(label, "group <name> setdisplayname <name>", "Update the chat display name"),
+                    entry(label, "group <name> permission [info|set|settemp|unset|unsettemp|check|clear]",
+                            "Manage the group's permission nodes (aliases: perm, perms, p)"),
+                    entry(label, "group <name> parent [info|add|addtemp|set|remove|settrack|cleartrack]",
+                            "Manage the group's parents and track positions"),
+                    entry(label, "group <name> meta [info|set|settemp|unset|unsettemp|setprefix|addprefix|...|clear]",
+                            "Manage the group's meta entries, prefixes, and suffixes"),
+                    entry(label, "group <name> rename <newName>", "Rename a group"),
+                    entry(label, "group <name> clone <newName>", "Clone a group"),
+                    entry(label, "group <name> listmembers", "List members of a group"),
+                    entry(label, "group <name> showtracks", "Show which tracks contain this group"),
+                    entry(label, "group <name> clear [all|permissions|parents|meta|prefixes|suffixes]", "Clear group data"),
+                    entry(label, "group <name> editor", "Open the web editor scoped to this group")),
+                    List.of(),
+                    List.of("group vip permission set kit.vip true",
+                            "group vip meta setprefix 100 \"&a[VIP] \""));
+            case "track" -> new HelpContent("Tracks", 4, List.of(
+                    runEntry(label, "track list", "List all tracks (alias of listtracks)"),
+                    entry(label, "track <name> info", "Show a track's group order"),
+                    entry(label, "track <name> create [group1 group2 ...]", "Create a promotion track"),
+                    entry(label, "track <name> delete", "Delete a track"),
+                    entry(label, "track <name> set <group1> [group2 ...]", "Replace the track's group order"),
+                    entry(label, "track <name> append <group>", "Add a group to the end of the track"),
+                    entry(label, "track <name> insert <group> <position>", "Insert a group at a 1-based position"),
+                    entry(label, "track <name> remove <group>", "Remove a group from the track"),
+                    entry(label, "track <name> rename <newName>", "Rename a track"),
+                    entry(label, "track <name> clone <newName>", "Clone a track"),
+                    entry(label, "track <name> clear", "Empty a track"),
+                    entry(label, "track <name> editor", "Open the web editor scoped to this track"),
+                    entry(label, "log trackhistory <name>", "Audit history for a track (see help log)")),
+                    List.of(),
+                    List.of("track ranks append vip", "user Steve parent settrack ranks vip"));
+            case "meta" -> new HelpContent("Meta & Affixes", 0, List.of(
+                    entry(label, "user <player> meta info | group <name> meta info",
+                            "Show prefixes, suffixes, and meta entries"),
+                    entry(label, "meta set <key> <value> [contexts...]", "Set a permanent meta entry"),
+                    entry(label, "meta settemp <key> <value> <duration> [accumulate|replace|deny] [contexts...]",
+                            "Set a temporary meta entry"),
+                    entry(label, "meta unset|unsettemp <key> [contexts...]", "Remove a meta entry"),
+                    entry(label, "meta setprefix|addprefix <priority> <value> [contexts...]",
+                            "Replace (set) or stack (add) a prefix"),
+                    entry(label, "meta settempprefix|addtempprefix <priority> <value> <duration> [modifier]",
+                            "Temporary prefix variants"),
+                    entry(label, "meta removeprefix|removetempprefix <priority> [value]", "Remove prefixes"),
+                    entry(label, "meta setsuffix|addsuffix|settempsuffix|addtempsuffix|removesuffix|removetempsuffix ...",
+                            "Suffix equivalents of every prefix verb"),
+                    entry(label, "group <name> prefix|suffix set|add|settemp|addtemp|remove|removetemp <priority> <value> ...",
+                            "Group prefix/suffix shorthand")),
+                    List.of("set* replaces existing affixes; add* stacks a new one at the same priority.",
+                            "Higher priority wins; use 10/50/100/500 bands.",
+                            "Temporary affixes need a positive duration (e.g. 2h, 7d) and an optional modifier."),
+                    List.of("group vip meta setprefix 100 \"&a[VIP] \"",
+                            "user Steve meta addtempprefix 200 \"&e[EVENT] \" 2h replace",
+                            "group vip prefix set 50 \"&6[VIP] \""));
+            case "bulkupdate" -> new HelpContent("Bulk Update", 0, List.of(
+                    entry(label, "bulkupdate <all|users|groups> update <permission|server|world> <value> [where <field> <==|!=|~~|!~> <pattern>...] [--confirm]",
+                            "Bulk-update matching nodes"),
+                    entry(label, "bulkupdate <all|users|groups> delete [where <field> <==|!=|~~|!~> <pattern>...] [--confirm]",
+                            "Bulk-delete matching nodes"),
+                    entry(label, "bulkupdate confirm <code>", "Apply a previewed bulk update within 60s")),
+                    List.of("Preview first, then run 'bulkupdate confirm <code>' within 60s, or append --confirm to apply immediately.",
+                            "Operators: == exact, != not-equal, ~~ contains, !~ not-contains.",
+                            "Chain constraints with 'where a == x and b ~~ y' (the 'and' keyword is optional)."),
+                    List.of("bulkupdate groups update server survival where server == lobby",
+                            "bulkupdate all delete where permission ~~ oldplugin.*",
+                            "bulkupdate users update world nether where world ~~ old --confirm"));
+            case "editor" -> new HelpContent("Web Editor", 0, List.of(
+                    entry(label, "editor [filter]", "Open the web editor for all data"),
+                    entry(label, "user <player> editor | group <name> editor | track <name> editor",
+                            "Open the web editor scoped to one entity"),
+                    entry(label, "applyedits <code>", "Apply portable web editor edits by code"),
+                    entry(label, "applyedits file <name>", "Apply edits from a .spedit file in the imports directory"),
+                    entry(label, "tree [root] [player]", "Open the permission tree viewer")),
+                    List.of("Live-save mode writes through the API as you edit; portable mode (#data=sp1_...) produces a zero-knowledge URL.",
+                            "Standalone servers store edits locally; bridge mode stores them on the Gate/Velocity hub."),
+                    List.of("editor fly.*", "applyedits file batch"));
+            case "log" -> new HelpContent("Audit Log", 0, List.of(
+                    entry(label, "log recent [limit]", "Show the most recent audit entries"),
+                    entry(label, "log search <query> [limit]", "Search audit entries by actor/target/action"),
+                    entry(label, "log userhistory <user> [limit]", "Audit history for one user"),
+                    entry(label, "log grouphistory <group> [limit]", "Audit history for one group"),
+                    entry(label, "log trackhistory <track> [limit]", "Audit history for one track"),
+                    entry(label, "log notify <on|off>", "Acknowledge the audit notify mode"),
+                    entry(label, "log type=<user|group|track> target=<name> actor=<name> limit=<n>",
+                            "Filter audit entries with key=value pairs")),
+                    List.of(),
+                    List.of("log userhistory Steve 50", "log search setprefix"));
+            case "contexts" -> new HelpContent("Contexts & Durations", 0, List.of(
+                    entry(label, "permission settemp <key> <value> <duration> [accumulate|replace|deny] [key=value...]",
+                            "Temporary permission nodes"),
+                    entry(label, "parent addtemp <group> <duration> [modifier] [key=value...]",
+                            "Temporary group parents"),
+                    entry(label, "meta settemp|settempprefix|settempsuffix <...> <duration> [modifier] [key=value...]",
+                            "Temporary meta and affixes")),
+                    List.of("Durations: 10m, 1h, 7d, 30d12h, 1y, or 'permanent'/'perm' (capped at 10 years).",
+                            "Modifiers: accumulate adds time, replace overwrites, deny blocks shorter-lived overrides.",
+                            "Contexts are key=value pairs (lowercase keys, up to 16 pairs, 128-byte values), e.g. server=survival."),
+                    List.of("user Steve permission settemp fly.use true 1h server=lobby",
+                            "group vip parent addtemp mod 30d accumulate server=survival",
+                            "user Steve meta settempprefix 100 \"&e[EVENT] \" 2h replace"));
+            default -> new HelpContent("General", 1, List.of(), List.of(), List.of());
+        };
     }
 
     private static boolean isModifierToken(String tok) {

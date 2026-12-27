@@ -15,6 +15,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -98,5 +99,83 @@ class VelocityHardeningTest {
         for (String forbidden : List.of("sp", "stonyperms", "perm", "perms", "spb", "spg", "stonypermsgate")) {
             assertFalse(all.contains(forbidden), "Velocity must not shadow /" + forbidden + ": " + all);
         }
+    }
+
+    @Test
+    void commandLineComponentUsesRunOrSuggestClicksForPlayersAndPlainForConsole() {
+        net.kyori.adventure.text.Component run = VelocityCommandPlatform.buildCommandLineComponent(
+                true, "/sp info", "/sp info", "Show system stats", true);
+        String runPlain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(run);
+        assertTrue(runPlain.contains("/sp info"), runPlain);
+        assertTrue(runPlain.contains("Show system stats"), runPlain);
+        assertNotNull(run.clickEvent());
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.runCommand("/sp info"), run.clickEvent());
+        assertNotNull(run.hoverEvent());
+
+        net.kyori.adventure.text.Component suggest = VelocityCommandPlatform.buildCommandLineComponent(
+                true, "/sp user <player> info", "/sp user Steve info", "Show user info", false);
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand("/sp user Steve info"),
+                suggest.clickEvent());
+
+        net.kyori.adventure.text.Component console = VelocityCommandPlatform.buildCommandLineComponent(
+                false, "/sp info", "/sp info", "Show system stats", true);
+        assertNull(console.clickEvent());
+        assertEquals("/sp info - Show system stats",
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(console));
+    }
+
+    @Test
+    void commandLineComponentPreservesLiteralAmpersandColorCodesInExamples() {
+        String syntax = "/spv group vip meta setprefix 100 \"&a[VIP] \"";
+
+        net.kyori.adventure.text.Component player = VelocityCommandPlatform.buildCommandLineComponent(
+                true, syntax, syntax, "", false);
+        String playerPlain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(player);
+        assertTrue(playerPlain.contains("&a[VIP] "), playerPlain);
+        assertTrue(playerPlain.contains(syntax), playerPlain);
+        assertEquals(net.kyori.adventure.text.format.NamedTextColor.AQUA, player.color());
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand(syntax), player.clickEvent());
+
+        net.kyori.adventure.text.Component console = VelocityCommandPlatform.buildCommandLineComponent(
+                false, syntax, syntax, "Set a green VIP prefix", false);
+        String consolePlain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(console);
+        assertTrue(consolePlain.contains("&a[VIP] "), consolePlain);
+        assertEquals(syntax + " - Set a green VIP prefix", consolePlain);
+        assertNull(console.clickEvent());
+    }
+
+    @Test
+    void buttonRowComponentRendersClickableChipsAndPlainFallback() {
+        List<dev.stonyperms.core.cmd.CommandPlatform.ChatButton> buttons = List.of(
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.run("[Prev]", "/sp help 1", "Go to page 1"),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.disabled("[2]", true),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.suggest("[Go]", "/sp help 3", "Insert page 3"),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.disabled("...", false));
+        net.kyori.adventure.text.Component row = VelocityCommandPlatform.buildButtonRowComponent(
+                true, "Pages:", buttons, "Page 2/4");
+        String plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(row);
+        assertTrue(plain.contains("Pages:"), plain);
+        assertTrue(plain.contains("[Prev]"), plain);
+        assertTrue(plain.contains("[2]"), plain);
+        assertTrue(plain.contains("[Go]"), plain);
+        assertTrue(plain.contains("..."), plain);
+        // Children interleave spaces between buttons: [space, Prev, space, [2], space, [Go], space, ...]
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.runCommand("/sp help 1"),
+                row.children().get(1).clickEvent());
+        assertNull(row.children().get(3).clickEvent());
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand("/sp help 3"),
+                row.children().get(5).clickEvent());
+        assertNull(row.children().get(7).clickEvent());
+
+        net.kyori.adventure.text.Component console = VelocityCommandPlatform.buildButtonRowComponent(
+                false, "Pages:", buttons, "Page 2/4 - run /sp help 3 for next page.");
+        assertNull(console.clickEvent());
+        assertTrue(console.children().isEmpty());
+        assertEquals("Page 2/4 - run /sp help 3 for next page.",
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(console));
     }
 }

@@ -602,6 +602,11 @@ public final class StonyPermsVelocityPlugin {
         return List.copyOf(perms);
     }
 
+    /** Returns the standalone backend when running standalone, else null (non-blocking, for tab completion). */
+    LocalStonyPermsBackend standaloneBackend() {
+        return this.localBackend;
+    }
+
     private List<String> registeredServerNames() {
         if (proxy == null) {
             return List.of();

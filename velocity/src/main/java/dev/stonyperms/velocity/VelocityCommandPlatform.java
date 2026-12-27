@@ -5,7 +5,10 @@ import com.velocitypowered.api.proxy.ConsoleCommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
+import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.TrackRecord;
 import dev.stonyperms.core.cmd.CommandPlatform;
+import dev.stonyperms.core.local.LocalStonyPermsBackend;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -182,5 +185,154 @@ final class VelocityCommandPlatform implements CommandPlatform {
             out.put("server", List.copyOf(servers));
         }
         return out;
+    }
+
+    @Override
+    public boolean isPlayer(Object sender) {
+        return sender instanceof Player;
+    }
+
+    @Override
+    public void sendCommandLine(
+            Object sender, String displaySyntax, String command, String description, boolean executeOnClick) {
+        if (!(sender instanceof CommandSource source)) {
+            return;
+        }
+        if (!isPlayer(sender) || command == null || command.isBlank()) {
+            // Mirror CommandPlatform.sendCommandLine's plain layout, but send a plain Component
+            // instead of routing through sendMessage(): Velocity's sendMessage() runs
+            // LEGACY.deserialize, which would eat literal &a/&e/&6 codes inside command examples.
+            String safeSyntax = displaySyntax == null ? "" : displaySyntax;
+            String plain = (description == null || description.isBlank())
+                    ? "  " + safeSyntax
+                    : "  " + safeSyntax + " - " + description;
+            source.sendMessage(Component.text(plain));
+            return;
+        }
+        source.sendMessage(buildCommandLineComponent(true, displaySyntax, command, description, executeOnClick));
+    }
+
+    @Override
+    public void sendButtonRow(
+            Object sender, String prefix, List<CommandPlatform.ChatButton> buttons, String consoleFallback) {
+        if (!(sender instanceof CommandSource source)) {
+            return;
+        }
+        if (!isPlayer(sender)) {
+            // Mirror CommandPlatform.sendButtonRow's fallback, but send a plain Component instead
+            // of routing through sendMessage() so literal & codes inside fallback command text
+            // (e.g. "Run /spv ... to apply.") stay literal on the console path.
+            String plain = (consoleFallback != null && !consoleFallback.isBlank())
+                    ? consoleFallback
+                    : (prefix == null ? "" : prefix);
+            if (!plain.isBlank()) {
+                source.sendMessage(Component.text(plain));
+            }
+            return;
+        }
+        source.sendMessage(buildButtonRowComponent(true, prefix, buttons, consoleFallback));
+    }
+
+    /**
+     * Builds a clickable help/example line for players; plain text for console. Syntax and
+     * description are built with {@link Component#text} plus explicit colors (never legacy
+     * deserialization) so literal {@code &a}/{@code &e}/{@code &6} codes inside command examples
+     * (e.g. {@code setprefix 100 "&a[VIP] "}) are never eaten on either path.
+     */
+    static Component buildCommandLineComponent(
+            boolean isPlayer, String displaySyntax, String command, String description, boolean executeOnClick) {
+        String safeSyntax = displaySyntax == null ? "" : displaySyntax;
+        String safeCommand = command == null ? "" : command;
+        String safeDescription = description == null ? "" : description;
+        if (!isPlayer || safeCommand.isBlank()) {
+            String plain = safeDescription.isBlank() ? safeSyntax : safeSyntax + " - " + safeDescription;
+            return Component.text(plain);
+        }
+        Component hover = Component.text(executeOnClick ? "Click to run" : "Click to insert", NamedTextColor.YELLOW)
+                .append(Component.newline())
+                .append(Component.text(safeCommand, NamedTextColor.GRAY));
+        if (!safeDescription.isBlank()) {
+            hover = hover.append(Component.newline()).append(Component.text(safeDescription, NamedTextColor.GRAY));
+        }
+        Component line = Component.text(safeSyntax, NamedTextColor.AQUA)
+                .decoration(TextDecoration.UNDERLINED, true)
+                .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
+                .hoverEvent(HoverEvent.showText(hover));
+        if (safeDescription.isBlank()) {
+            return line;
+        }
+        return line.append(Component.text(" - " + safeDescription, NamedTextColor.GRAY));
+    }
+
+    /** Builds an inline button row (topic strip, pagination, confirm bar) for players; plain text for console. */
+    static Component buildButtonRowComponent(
+            boolean isPlayer, String prefix, List<CommandPlatform.ChatButton> buttons, String consoleFallback) {
+        String safePrefix = prefix == null ? "" : prefix;
+        if (!isPlayer || buttons == null || buttons.isEmpty()) {
+            String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
+            return LEGACY.deserialize(plain);
+        }
+        Component row = safePrefix.isBlank()
+                ? Component.empty()
+                : LEGACY.deserialize(safePrefix).append(Component.space());
+        for (int i = 0; i < buttons.size(); i++) {
+            if (i > 0) {
+                row = row.append(Component.space());
+            }
+            row = row.append(buildChatButtonComponent(buttons.get(i)));
+        }
+        return row;
+    }
+
+    private static Component buildChatButtonComponent(CommandPlatform.ChatButton button) {
+        String label = button.label() == null ? "" : button.label();
+        if (button.active()) {
+            return LEGACY.deserialize(label)
+                    .colorIfAbsent(NamedTextColor.YELLOW)
+                    .decoration(TextDecoration.BOLD, true);
+        }
+        if (button.command() == null || button.command().isBlank()) {
+            return LEGACY.deserialize(label).colorIfAbsent(NamedTextColor.DARK_GRAY);
+        }
+        String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
+        return LEGACY.deserialize(label)
+                .colorIfAbsent(NamedTextColor.AQUA)
+                .decoration(TextDecoration.UNDERLINED, true)
+                .clickEvent(button.executeOnClick()
+                        ? ClickEvent.runCommand(button.command())
+                        : ClickEvent.suggestCommand(button.command()))
+                .hoverEvent(HoverEvent.showText(Component.text(hover, NamedTextColor.GRAY)));
+    }
+
+    @Override
+    public List<String> knownGroupNames() {
+        LocalStonyPermsBackend local = plugin.standaloneBackend();
+        if (local == null) {
+            return List.of();
+        }
+        try {
+            return local.manager().fetchGroups().stream()
+                    .map(GroupRecord::name)
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    @Override
+    public List<String> knownTrackNames() {
+        LocalStonyPermsBackend local = plugin.standaloneBackend();
+        if (local == null) {
+            return List.of();
+        }
+        try {
+            return local.manager().fetchTracks().stream()
+                    .map(TrackRecord::name)
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
     }
 }

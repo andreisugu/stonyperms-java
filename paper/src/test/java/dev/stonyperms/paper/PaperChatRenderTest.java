@@ -56,4 +56,70 @@ class PaperChatRenderTest {
                 false, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
         assertTrue(PlainTextComponentSerializer.plainText().serialize(consoleComp).contains(portable));
     }
+
+    @Test
+    void commandLineComponentUsesRunOrSuggestClicksForPlayersAndPlainForConsole() {
+        Component run = StonyPermsPlugin.buildPaperCommandLineComponent(
+                true, "/sp info", "/sp info", "Show system stats", true);
+        String runPlain = PlainTextComponentSerializer.plainText().serialize(run);
+        assertTrue(runPlain.contains("/sp info"), runPlain);
+        assertTrue(runPlain.contains("Show system stats"), runPlain);
+        assertEquals(ClickEvent.runCommand("/sp info"), run.clickEvent());
+
+        Component suggest = StonyPermsPlugin.buildPaperCommandLineComponent(
+                true, "/sp user <player> info", "/sp user Steve info", "Show user info", false);
+        assertEquals(ClickEvent.suggestCommand("/sp user Steve info"), suggest.clickEvent());
+
+        Component console = StonyPermsPlugin.buildPaperCommandLineComponent(
+                false, "/sp info", "/sp info", "Show system stats", true);
+        assertEquals(null, console.clickEvent());
+        assertEquals("/sp info - Show system stats", PlainTextComponentSerializer.plainText().serialize(console));
+    }
+
+    @Test
+    void commandLineComponentPreservesLiteralAmpersandColorCodesInExamples() {
+        String syntax = "/sp group vip meta setprefix 100 \"&a[VIP] \"";
+
+        Component player = StonyPermsPlugin.buildPaperCommandLineComponent(true, syntax, syntax, "", false);
+        String playerPlain = PlainTextComponentSerializer.plainText().serialize(player);
+        assertTrue(playerPlain.contains("&a[VIP] "), playerPlain);
+        assertTrue(playerPlain.contains(syntax), playerPlain);
+        assertEquals(NamedTextColor.AQUA, player.color());
+        assertEquals(ClickEvent.suggestCommand(syntax), player.clickEvent());
+
+        Component console = StonyPermsPlugin.buildPaperCommandLineComponent(
+                false, syntax, syntax, "Set a green VIP prefix", false);
+        String consolePlain = PlainTextComponentSerializer.plainText().serialize(console);
+        assertTrue(consolePlain.contains("&a[VIP] "), consolePlain);
+        assertEquals(syntax + " - Set a green VIP prefix", consolePlain);
+        assertEquals(null, console.clickEvent());
+    }
+
+    @Test
+    void buttonRowComponentRendersClickableChipsAndPlainFallback() {
+        var buttons = java.util.List.of(
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.run("[Prev]", "/sp help 1", "Go to page 1"),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.disabled("[2]", true),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.suggest("[Go]", "/sp help 3", "Insert page 3"),
+                dev.stonyperms.core.cmd.CommandPlatform.ChatButton.disabled("...", false));
+        Component row = StonyPermsPlugin.buildPaperButtonRowComponent(true, "Pages:", buttons, "Page 2/4");
+        String plain = PlainTextComponentSerializer.plainText().serialize(row);
+        assertTrue(plain.contains("Pages:"), plain);
+        assertTrue(plain.contains("[Prev]"), plain);
+        assertTrue(plain.contains("[2]"), plain);
+        assertTrue(plain.contains("[Go]"), plain);
+        assertTrue(plain.contains("..."), plain);
+        // Children interleave spaces between buttons: [space, Prev, space, [2], space, [Go], space, ...]
+        assertEquals(ClickEvent.runCommand("/sp help 1"), row.children().get(1).clickEvent());
+        assertEquals(null, row.children().get(3).clickEvent());
+        assertEquals(ClickEvent.suggestCommand("/sp help 3"), row.children().get(5).clickEvent());
+        assertEquals(null, row.children().get(7).clickEvent());
+
+        Component console = StonyPermsPlugin.buildPaperButtonRowComponent(
+                false, "Pages:", buttons, "Page 2/4 - run /sp help 3 for next page.");
+        assertEquals(null, console.clickEvent());
+        assertTrue(console.children().isEmpty());
+        assertEquals("Page 2/4 - run /sp help 3 for next page.",
+                PlainTextComponentSerializer.plainText().serialize(console));
+    }
 }

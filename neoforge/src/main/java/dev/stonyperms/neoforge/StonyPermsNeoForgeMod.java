@@ -5,11 +5,14 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.stonyperms.api.StonyPermsAPI;
 import dev.stonyperms.core.Decision;
+import dev.stonyperms.core.GroupRecord;
 import dev.stonyperms.core.Snapshot;
+import dev.stonyperms.core.TrackRecord;
 import dev.stonyperms.core.Tri;
 import dev.stonyperms.core.UserInfo;
 import dev.stonyperms.core.cmd.CommandHandler;
 import dev.stonyperms.core.cmd.CommandPlatform;
+import dev.stonyperms.core.local.LocalStonyPermsBackend;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -383,6 +386,16 @@ public final class StonyPermsNeoForgeMod {
     static LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(String cmdLabel) {
         return Commands.literal(cmdLabel)
                 .requires(REQUIRE_ADMIN_OR_WRITE)
+                .executes(context -> {
+                    NeoForgeRuntime current = runtime;
+                    if (current == null) {
+                        send(context.getSource(), "StonyPerms Java is not running");
+                        return 0;
+                    }
+                    current.commandHandler(context.getSource().getServer())
+                            .execute(context.getSource(), cmdLabel, new String[0]);
+                    return 1;
+                })
                 .then(Commands.literal("status")
                         .requires(REQUIRE_ADMIN)
                         .executes(context -> {
@@ -459,6 +472,7 @@ public final class StonyPermsNeoForgeMod {
                                 .requires(REQUIRE_WRITE)
                                 .executes(context -> dispatchShared(context, cmdLabel, "reload", "remote"))))
                 .then(sharedSubtree(cmdLabel, "help", false))
+                .then(sharedSubtree(cmdLabel, "?", false))
                 .then(sharedSubtree(cmdLabel, "search", false))
                 .then(sharedSubtree(cmdLabel, "reloadconfig", false))
                 .then(sharedSubtree(cmdLabel, "sync", true))
@@ -478,16 +492,18 @@ public final class StonyPermsNeoForgeMod {
                 .then(sharedSubtree(cmdLabel, "g", false))
                 .then(sharedSubtree(cmdLabel, "track", false))
                 .then(sharedSubtree(cmdLabel, "t", false))
-                .then(sharedSubtree(cmdLabel, "log", true))
-                .then(sharedSubtree(cmdLabel, "logs", true))
-                .then(sharedSubtree(cmdLabel, "history", true))
+                // Read-only diagnostics: Brigadier no longer blocks read-only standalone admins;
+                // CommandHandler.requireDiagnostic remains the single source of truth.
+                .then(sharedSubtree(cmdLabel, "log", false))
+                .then(sharedSubtree(cmdLabel, "logs", false))
+                .then(sharedSubtree(cmdLabel, "history", false))
                 .then(sharedSubtree(cmdLabel, "editor", true))
                 .then(sharedSubtree(cmdLabel, "ed", true))
                 .then(sharedSubtree(cmdLabel, "applyedits", true))
                 .then(sharedSubtree(cmdLabel, "applyedit", true))
-                .then(sharedSubtree(cmdLabel, "tree", true))
-                .then(sharedSubtree(cmdLabel, "verbose", true))
-                .then(sharedSubtree(cmdLabel, "v", true))
+                .then(sharedSubtree(cmdLabel, "tree", false))
+                .then(sharedSubtree(cmdLabel, "verbose", false))
+                .then(sharedSubtree(cmdLabel, "v", false))
                 .then(sharedSubtree(cmdLabel, "export", true))
                 .then(sharedSubtree(cmdLabel, "import", true));
     }
@@ -742,6 +758,74 @@ public final class StonyPermsNeoForgeMod {
         }
     }
 
+    private static void sendCommandLineComponent(
+            CommandSourceStack source, String displaySyntax, String command, String description,
+            boolean executeOnClick) {
+        String safeSyntax = displaySyntax == null ? "" : displaySyntax;
+        String safeCommand = command == null ? "" : command;
+        String safeDescription = description == null ? "" : description;
+        try {
+            String hover = (executeOnClick ? "Click to run" : "Click to insert") + "\n" + safeCommand
+                    + (safeDescription.isBlank() ? "" : "\n" + safeDescription);
+            Style style = Style.EMPTY
+                    .withColor(ChatFormatting.AQUA)
+                    .withUnderlined(true)
+                    .withClickEvent(executeOnClick
+                            ? new ClickEvent.RunCommand(safeCommand)
+                            : new ClickEvent.SuggestCommand(safeCommand))
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover)));
+            MutableComponent msg = Component.literal(safeSyntax).setStyle(style);
+            if (!safeDescription.isBlank()) {
+                msg.append(Component.literal(" - " + safeDescription));
+            }
+            source.sendSuccess(() -> msg, false);
+        } catch (RuntimeException ignored) {
+            send(source, safeDescription.isBlank() ? safeSyntax : safeSyntax + " - " + safeDescription);
+        }
+    }
+
+    private static void sendButtonRowComponent(
+            CommandSourceStack source, String prefix, List<CommandPlatform.ChatButton> buttons,
+            String consoleFallback) {
+        String safePrefix = prefix == null ? "" : prefix;
+        try {
+            MutableComponent msg = Component.empty();
+            if (!safePrefix.isEmpty()) {
+                msg.append(Component.literal(safePrefix + " "));
+            }
+            for (int i = 0; i < buttons.size(); i++) {
+                if (i > 0) {
+                    msg.append(Component.literal(" "));
+                }
+                msg.append(buildChatButtonComponent(buttons.get(i)));
+            }
+            source.sendSuccess(() -> msg, false);
+        } catch (RuntimeException ignored) {
+            String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
+            send(source, plain);
+        }
+    }
+
+    private static MutableComponent buildChatButtonComponent(CommandPlatform.ChatButton button) {
+        String label = button.label() == null ? "" : button.label();
+        if (button.active()) {
+            return Component.literal(label).setStyle(Style.EMPTY
+                    .withColor(ChatFormatting.YELLOW)
+                    .withBold(true));
+        }
+        if (button.command() == null || button.command().isBlank()) {
+            return Component.literal(label).setStyle(Style.EMPTY.withColor(ChatFormatting.DARK_GRAY));
+        }
+        String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
+        return Component.literal(label).setStyle(Style.EMPTY
+                .withColor(ChatFormatting.AQUA)
+                .withUnderlined(true)
+                .withClickEvent(button.executeOnClick()
+                        ? new ClickEvent.RunCommand(button.command())
+                        : new ClickEvent.SuggestCommand(button.command()))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover))));
+    }
+
     private static Throwable rootCause(Throwable error) {
         Throwable current = error;
         while (current.getCause() != null && current.getCause() != current) {
@@ -906,6 +990,78 @@ public final class StonyPermsNeoForgeMod {
                 out.put("world", worlds);
             }
             return out;
+        }
+
+        @Override
+        public boolean isPlayer(Object sender) {
+            return sender instanceof CommandSourceStack stack && stack.isPlayer();
+        }
+
+        @Override
+        public void sendCommandLine(
+                Object sender, String displaySyntax, String command, String description, boolean executeOnClick) {
+            if (!(sender instanceof CommandSourceStack stack)) {
+                return;
+            }
+            if (!isPlayer(sender) || command == null || command.isBlank()) {
+                CommandPlatform.super.sendCommandLine(sender, displaySyntax, command, description, executeOnClick);
+                return;
+            }
+            if (server.isSameThread()) {
+                sendCommandLineComponent(stack, displaySyntax, command, description, executeOnClick);
+            } else {
+                server.execute(() -> sendCommandLineComponent(
+                        stack, displaySyntax, command, description, executeOnClick));
+            }
+        }
+
+        @Override
+        public void sendButtonRow(
+                Object sender, String prefix, List<CommandPlatform.ChatButton> buttons, String consoleFallback) {
+            if (!(sender instanceof CommandSourceStack stack)) {
+                return;
+            }
+            if (!isPlayer(sender)) {
+                CommandPlatform.super.sendButtonRow(sender, prefix, buttons, consoleFallback);
+                return;
+            }
+            if (server.isSameThread()) {
+                sendButtonRowComponent(stack, prefix, buttons, consoleFallback);
+            } else {
+                server.execute(() -> sendButtonRowComponent(stack, prefix, buttons, consoleFallback));
+            }
+        }
+
+        @Override
+        public List<String> knownGroupNames() {
+            LocalStonyPermsBackend local = runtime.localBackend();
+            if (local == null) {
+                return List.of();
+            }
+            try {
+                return local.manager().fetchGroups().stream()
+                        .map(GroupRecord::name)
+                        .sorted(String.CASE_INSENSITIVE_ORDER)
+                        .toList();
+            } catch (RuntimeException ignored) {
+                return List.of();
+            }
+        }
+
+        @Override
+        public List<String> knownTrackNames() {
+            LocalStonyPermsBackend local = runtime.localBackend();
+            if (local == null) {
+                return List.of();
+            }
+            try {
+                return local.manager().fetchTracks().stream()
+                        .map(TrackRecord::name)
+                        .sorted(String.CASE_INSENSITIVE_ORDER)
+                        .toList();
+            } catch (RuntimeException ignored) {
+                return List.of();
+            }
         }
     }
 }

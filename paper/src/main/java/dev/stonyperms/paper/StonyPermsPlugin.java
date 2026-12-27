@@ -6,6 +6,8 @@ import dev.stonyperms.core.PermissionService;
 import dev.stonyperms.core.ChangeEvent;
 import dev.stonyperms.core.Contexts;
 import dev.stonyperms.core.DisplayFormat;
+import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.TrackRecord;
 import dev.stonyperms.core.LegacyPathMigration;
 import dev.stonyperms.core.PermissionResolver;
 import dev.stonyperms.core.Snapshot;
@@ -1399,6 +1401,83 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 scheduler.runGlobal(() -> cs.sendMessage(comp));
             }
         }
+
+        @Override
+        public boolean isPlayer(Object sender) {
+            return sender instanceof Player;
+        }
+
+        @Override
+        public void sendCommandLine(
+                Object sender, String displaySyntax, String command, String description, boolean executeOnClick) {
+            if (!(sender instanceof CommandSender cs)) {
+                return;
+            }
+            if (!isPlayer(sender) || command == null || command.isBlank()) {
+                CommandPlatform.super.sendCommandLine(sender, displaySyntax, command, description, executeOnClick);
+                return;
+            }
+            Component comp = buildPaperCommandLineComponent(true, displaySyntax, command, description, executeOnClick);
+            if (!isEnabled() || scheduler == null) {
+                cs.sendMessage(comp);
+            } else if (cs instanceof Player player) {
+                scheduler.runForPlayer(player, () -> player.sendMessage(comp));
+            } else {
+                scheduler.runGlobal(() -> cs.sendMessage(comp));
+            }
+        }
+
+        @Override
+        public void sendButtonRow(
+                Object sender, String prefix, List<CommandPlatform.ChatButton> buttons, String consoleFallback) {
+            if (!(sender instanceof CommandSender cs)) {
+                return;
+            }
+            if (!isPlayer(sender)) {
+                CommandPlatform.super.sendButtonRow(sender, prefix, buttons, consoleFallback);
+                return;
+            }
+            Component comp = buildPaperButtonRowComponent(true, prefix, buttons, consoleFallback);
+            if (!isEnabled() || scheduler == null) {
+                cs.sendMessage(comp);
+            } else if (cs instanceof Player player) {
+                scheduler.runForPlayer(player, () -> player.sendMessage(comp));
+            } else {
+                scheduler.runGlobal(() -> cs.sendMessage(comp));
+            }
+        }
+
+        @Override
+        public List<String> knownGroupNames() {
+            LocalStonyPermsBackend local = localBackend;
+            if (local == null) {
+                return List.of();
+            }
+            try {
+                return local.manager().fetchGroups().stream()
+                        .map(GroupRecord::name)
+                        .sorted(String.CASE_INSENSITIVE_ORDER)
+                        .toList();
+            } catch (RuntimeException ignored) {
+                return List.of();
+            }
+        }
+
+        @Override
+        public List<String> knownTrackNames() {
+            LocalStonyPermsBackend local = localBackend;
+            if (local == null) {
+                return List.of();
+            }
+            try {
+                return local.manager().fetchTracks().stream()
+                        .map(TrackRecord::name)
+                        .sorted(String.CASE_INSENSITIVE_ORDER)
+                        .toList();
+            } catch (RuntimeException ignored) {
+                return List.of();
+            }
+        }
     }
 
     static Component buildPaperUrlComponent(boolean isPlayer, String prefix, String buttonLabel, String url, String hoverHint) {
@@ -1427,5 +1506,78 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 .append(link)
                 .append(Component.space())
                 .append(copyBtn);
+    }
+
+    private static final LegacyComponentSerializer LEGACY_AMPERSAND = LegacyComponentSerializer.legacyAmpersand();
+
+    /**
+     * Builds a clickable help/example line for players; plain text for console. Syntax and
+     * description are built with {@link Component#text} plus explicit colors (never legacy
+     * deserialization) so literal {@code &a}/{@code &e}/{@code &6} codes inside command examples
+     * (e.g. {@code setprefix 100 "&a[VIP] "}) are never eaten on either path.
+     */
+    static Component buildPaperCommandLineComponent(
+            boolean isPlayer, String displaySyntax, String command, String description, boolean executeOnClick) {
+        String safeSyntax = displaySyntax == null ? "" : displaySyntax;
+        String safeCommand = command == null ? "" : command;
+        String safeDescription = description == null ? "" : description;
+        if (!isPlayer || safeCommand.isBlank()) {
+            String plain = safeDescription.isBlank() ? safeSyntax : safeSyntax + " - " + safeDescription;
+            return Component.text(plain);
+        }
+        Component hover = Component.text(executeOnClick ? "Click to run" : "Click to insert", NamedTextColor.YELLOW)
+                .append(Component.newline())
+                .append(Component.text(safeCommand, NamedTextColor.GRAY));
+        if (!safeDescription.isBlank()) {
+            hover = hover.append(Component.newline()).append(Component.text(safeDescription, NamedTextColor.GRAY));
+        }
+        Component line = Component.text(safeSyntax, NamedTextColor.AQUA)
+                .decoration(TextDecoration.UNDERLINED, true)
+                .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
+                .hoverEvent(HoverEvent.showText(hover));
+        if (safeDescription.isBlank()) {
+            return line;
+        }
+        return line.append(Component.text(" - " + safeDescription, NamedTextColor.GRAY));
+    }
+
+    /** Builds an inline button row (topic strip, pagination, confirm bar) for players; plain text for console. */
+    static Component buildPaperButtonRowComponent(
+            boolean isPlayer, String prefix, List<CommandPlatform.ChatButton> buttons, String consoleFallback) {
+        String safePrefix = prefix == null ? "" : prefix;
+        if (!isPlayer || buttons == null || buttons.isEmpty()) {
+            String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
+            return LEGACY_AMPERSAND.deserialize(plain);
+        }
+        Component row = safePrefix.isBlank()
+                ? Component.empty()
+                : LEGACY_AMPERSAND.deserialize(safePrefix).append(Component.space());
+        for (int i = 0; i < buttons.size(); i++) {
+            if (i > 0) {
+                row = row.append(Component.space());
+            }
+            row = row.append(buildPaperChatButtonComponent(buttons.get(i)));
+        }
+        return row;
+    }
+
+    private static Component buildPaperChatButtonComponent(CommandPlatform.ChatButton button) {
+        String label = button.label() == null ? "" : button.label();
+        if (button.active()) {
+            return LEGACY_AMPERSAND.deserialize(label)
+                    .colorIfAbsent(NamedTextColor.YELLOW)
+                    .decoration(TextDecoration.BOLD, true);
+        }
+        if (button.command() == null || button.command().isBlank()) {
+            return LEGACY_AMPERSAND.deserialize(label).colorIfAbsent(NamedTextColor.DARK_GRAY);
+        }
+        String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
+        return LEGACY_AMPERSAND.deserialize(label)
+                .colorIfAbsent(NamedTextColor.AQUA)
+                .decoration(TextDecoration.UNDERLINED, true)
+                .clickEvent(button.executeOnClick()
+                        ? ClickEvent.runCommand(button.command())
+                        : ClickEvent.suggestCommand(button.command()))
+                .hoverEvent(HoverEvent.showText(Component.text(hover, NamedTextColor.GRAY)));
     }
 }

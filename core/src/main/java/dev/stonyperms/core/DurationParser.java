@@ -1,5 +1,6 @@
 package dev.stonyperms.core;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -106,5 +107,17 @@ public final class DurationParser {
             out.append(rem).append("s");
         }
         return out.toString();
+    }
+
+    /**
+     * Humanizes an expiry timestamp (epoch seconds) as remaining time, e.g.
+     * {@code expires in 3d 4h}, or {@code expired} when the timestamp has passed.
+     */
+    public static String formatRemaining(long expiryEpochSeconds) {
+        long remaining = expiryEpochSeconds - Instant.now().getEpochSecond();
+        if (remaining <= 0) {
+            return "expired";
+        }
+        return "expires in " + formatDuration(remaining);
     }
 }

@@ -444,14 +444,66 @@ public final class SqlLocalStorage implements LocalStorage {
     @Override
     public JsonLocalStorage.DataBundle loadAll() throws IOException {
         try (Connection conn = dataSource.getConnection()) {
-            Map<String, GroupRecord> groups = loadGroups(conn);
-            Map<String, TrackRecord> tracks = loadTracks(conn);
-            Map<UUID, UserRecord> users = loadUsers(conn);
-            List<LogEntry> logs = loadLogs(conn, JsonLocalStorage.MAX_LOG_ENTRIES);
-            return new JsonLocalStorage.DataBundle(users, groups, tracks, logs);
+            boolean prevAuto = conn.getAutoCommit();
+            int prevIsolation = -1;
+            try {
+                prevIsolation = conn.getTransactionIsolation();
+            } catch (SQLException ignored) {
+            }
+            try {
+                if (dialect != Dialect.SQLITE) {
+                    try {
+                        conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+                    } catch (SQLException ignored) {
+                    }
+                }
+                conn.setAutoCommit(false);
+                Map<String, GroupRecord> groups = loadGroups(conn);
+                Map<String, TrackRecord> tracks = loadTracks(conn);
+                Map<UUID, UserRecord> users = loadUsers(conn);
+                List<LogEntry> logs = loadLogs(conn, JsonLocalStorage.MAX_LOG_ENTRIES);
+                conn.commit();
+                return new JsonLocalStorage.DataBundle(users, groups, tracks, logs);
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
+                throw error;
+            } finally {
+                try {
+                    conn.setAutoCommit(prevAuto);
+                } catch (SQLException ignored) {
+                }
+                if (prevIsolation >= 0) {
+                    try {
+                        conn.setTransactionIsolation(prevIsolation);
+                    } catch (SQLException ignored) {
+                    }
+                }
+            }
         } catch (SQLException error) {
             throw new IOException("SQL loadAll failed (" + target + "): " + error.getMessage(), error);
         }
+    }
+
+    @Override
+    public void applyBatch(LocalStorage.Batch batch) throws IOException {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        withWriteTx("applyBatch", conn -> {
+            for (LocalStorage.Batch.Entry entry : batch.entries()) {
+                switch (entry.kind()) {
+                    case SAVE_USER -> saveUserTx(conn, (UserRecord) entry.payload());
+                    case DELETE_USER -> deleteUserTx(conn, (UUID) entry.payload());
+                    case SAVE_GROUP -> saveGroupTx(conn, (GroupRecord) entry.payload());
+                    case DELETE_GROUP -> deleteGroupTx(conn, (String) entry.payload());
+                    case SAVE_TRACK -> saveTrackTx(conn, (TrackRecord) entry.payload());
+                    case DELETE_TRACK -> deleteTrackTx(conn, (String) entry.payload());
+                }
+            }
+        });
     }
 
     private Map<String, GroupRecord> loadGroups(Connection conn) throws SQLException {
@@ -735,14 +787,19 @@ public final class SqlLocalStorage implements LocalStorage {
         if (id == null) {
             return;
         }
-        withWriteTx("deleteUser", conn -> {
-            String uidStr = id.toString();
-            deleteUserChildrenTx(conn, uidStr);
-            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("users") + " WHERE uuid = ?")) {
-                ps.setString(1, uidStr);
-                ps.executeUpdate();
-            }
-        });
+        withWriteTx("deleteUser", conn -> deleteUserTx(conn, id));
+    }
+
+    private void deleteUserTx(Connection conn, UUID id) throws SQLException {
+        if (id == null) {
+            return;
+        }
+        String uidStr = id.toString();
+        deleteUserChildrenTx(conn, uidStr);
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("users") + " WHERE uuid = ?")) {
+            ps.setString(1, uidStr);
+            ps.executeUpdate();
+        }
     }
 
     private void deleteUserChildrenTx(Connection conn, String uidStr) throws SQLException {
@@ -796,13 +853,16 @@ public final class SqlLocalStorage implements LocalStorage {
     @Override
     public void deleteGroup(String name) throws IOException {
         String key = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
-        withWriteTx("deleteGroup", conn -> {
-            deleteGroupChildrenTx(conn, key);
-            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("groups") + " WHERE name = ?")) {
-                ps.setString(1, key);
-                ps.executeUpdate();
-            }
-        });
+        withWriteTx("deleteGroup", conn -> deleteGroupTx(conn, key));
+    }
+
+    private void deleteGroupTx(Connection conn, String rawName) throws SQLException {
+        String key = rawName == null ? "" : rawName.trim().toLowerCase(Locale.ROOT);
+        deleteGroupChildrenTx(conn, key);
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("groups") + " WHERE name = ?")) {
+            ps.setString(1, key);
+            ps.executeUpdate();
+        }
     }
 
     private void deleteGroupChildrenTx(Connection conn, String name) throws SQLException {
@@ -852,17 +912,19 @@ public final class SqlLocalStorage implements LocalStorage {
 
     @Override
     public void deleteTrack(String name) throws IOException {
-        String key = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
-        withWriteTx("deleteTrack", conn -> {
-            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("track_groups") + " WHERE track_name = ?")) {
-                ps.setString(1, key);
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("tracks") + " WHERE name = ?")) {
-                ps.setString(1, key);
-                ps.executeUpdate();
-            }
-        });
+        withWriteTx("deleteTrack", conn -> deleteTrackTx(conn, name));
+    }
+
+    private void deleteTrackTx(Connection conn, String rawName) throws SQLException {
+        String key = rawName == null ? "" : rawName.trim().toLowerCase(Locale.ROOT);
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("track_groups") + " WHERE track_name = ?")) {
+            ps.setString(1, key);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + tbl("tracks") + " WHERE name = ?")) {
+            ps.setString(1, key);
+            ps.executeUpdate();
+        }
     }
 
     @Override

@@ -44,6 +44,23 @@ import java.util.function.Consumer;
  */
 public interface StonyPermsAPI {
 
+    private static <T> CompletableFuture<T> unsupported(String operation) {
+        return CompletableFuture.failedFuture(
+                new UnsupportedOperationException(operation + " not implemented by this StonyPermsAPI"));
+    }
+
+    private static boolean hasEntries(Map<String, String> contexts) {
+        return contexts != null && !contexts.isEmpty();
+    }
+
+    private static boolean isDefaultModifier(String modifier) {
+        return modifier == null || modifier.isBlank() || "replace".equalsIgnoreCase(modifier.trim());
+    }
+
+    private static boolean isDefaultAffixMode(String mode) {
+        return mode == null || mode.isBlank() || "add".equalsIgnoreCase(mode.trim());
+    }
+
     // -------------------------------------------------------------------------
     // Cached synchronous reads (non-blocking)
     // -------------------------------------------------------------------------
@@ -168,7 +185,7 @@ public interface StonyPermsAPI {
     default CompletableFuture<MutationResult> removeParent(
             String idOrName, String group, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
         return tempOnly
-                ? CompletableFuture.failedFuture(new UnsupportedOperationException("tempOnly removeParent not implemented"))
+                ? unsupported("tempOnly removeParent")
                 : removeParent(idOrName, group, contexts, actor, idempotencyKey);
     }
 
@@ -203,13 +220,16 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultModifier(modifier)) {
+            return unsupported("setPermission with modifier");
+        }
         return setPermission(idOrName, key, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> unsetPermission(
             String idOrName, String key, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
         return tempOnly
-                ? CompletableFuture.failedFuture(new UnsupportedOperationException("tempOnly unsetPermission not implemented"))
+                ? unsupported("tempOnly unsetPermission")
                 : unsetPermission(idOrName, key, contexts, actor, idempotencyKey);
     }
 
@@ -238,11 +258,17 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (durationSeconds != 0L || expiry != 0L || hasEntries(contexts) || !isDefaultModifier(modifier)) {
+            return unsupported("setMeta with expiry, contexts, or modifier");
+        }
         return setMeta(idOrName, key, value, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> unsetMeta(
             String idOrName, String key, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts)) {
+            return unsupported("unsetMeta with contexts or tempOnly");
+        }
         return unsetMeta(idOrName, key, actor, idempotencyKey);
     }
 
@@ -305,11 +331,17 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultAffixMode(mode) || !isDefaultModifier(modifier)) {
+            return unsupported("setPrefix with mode or modifier");
+        }
         return setPrefix(idOrName, priority, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> removePrefix(
             String idOrName, int priority, String value, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts) || (value != null && !value.isEmpty())) {
+            return unsupported("removePrefix with value, contexts, or tempOnly");
+        }
         return removePrefix(idOrName, priority, actor, idempotencyKey);
     }
 
@@ -324,6 +356,9 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultAffixMode(mode) || !isDefaultModifier(modifier)) {
+            return unsupported("setSuffix with mode or modifier");
+        }
         return setSuffix(idOrName, priority, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
@@ -332,6 +367,9 @@ public interface StonyPermsAPI {
 
     default CompletableFuture<MutationResult> removeSuffix(
             String idOrName, int priority, String value, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts) || (value != null && !value.isEmpty())) {
+            return unsupported("removeSuffix with value, contexts, or tempOnly");
+        }
         return removeSuffix(idOrName, priority, actor, idempotencyKey);
     }
 
@@ -442,16 +480,25 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultModifier(modifier)) {
+            return unsupported("setGroupPermission with modifier");
+        }
         return setGroupPermission(name, key, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> unsetGroupPermission(
             String name, String key, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly) {
+            return unsupported("tempOnly unsetGroupPermission");
+        }
         return unsetGroupPermission(name, key, contexts, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> removeGroupParent(
             String name, String parentGroup, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly) {
+            return unsupported("tempOnly removeGroupParent");
+        }
         return removeGroupParent(name, parentGroup, contexts, actor, idempotencyKey);
     }
 
@@ -465,11 +512,17 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (durationSeconds != 0L || expiry != 0L || hasEntries(contexts) || !isDefaultModifier(modifier)) {
+            return unsupported("setGroupMeta with expiry, contexts, or modifier");
+        }
         return setGroupMeta(name, key, value, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> unsetGroupMeta(
             String name, String key, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts)) {
+            return unsupported("unsetGroupMeta with contexts or tempOnly");
+        }
         return unsetGroupMeta(name, key, actor, idempotencyKey);
     }
 
@@ -484,11 +537,17 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultAffixMode(mode) || !isDefaultModifier(modifier)) {
+            return unsupported("setGroupPrefix with mode or modifier");
+        }
         return setGroupPrefix(name, priority, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
     default CompletableFuture<MutationResult> removeGroupPrefix(
             String name, int priority, String value, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts) || (value != null && !value.isEmpty())) {
+            return unsupported("removeGroupPrefix with value, contexts, or tempOnly");
+        }
         return removeGroupPrefix(name, priority, actor, idempotencyKey);
     }
 
@@ -503,6 +562,9 @@ public interface StonyPermsAPI {
             String modifier,
             String actor,
             String idempotencyKey) {
+        if (!isDefaultAffixMode(mode) || !isDefaultModifier(modifier)) {
+            return unsupported("setGroupSuffix with mode or modifier");
+        }
         return setGroupSuffix(name, priority, value, durationSeconds, expiry, contexts, actor, idempotencyKey);
     }
 
@@ -511,6 +573,9 @@ public interface StonyPermsAPI {
 
     default CompletableFuture<MutationResult> removeGroupSuffix(
             String name, int priority, String value, Map<String, String> contexts, boolean tempOnly, String actor, String idempotencyKey) {
+        if (tempOnly || hasEntries(contexts) || (value != null && !value.isEmpty())) {
+            return unsupported("removeGroupSuffix with value, contexts, or tempOnly");
+        }
         return removeGroupSuffix(name, priority, actor, idempotencyKey);
     }
 
@@ -589,6 +654,9 @@ public interface StonyPermsAPI {
             List<String> extraPermissions,
             String targetPlayer,
             Map<String, String> contexts) {
+        if ((targetPlayer != null && !targetPlayer.isBlank()) || hasEntries(contexts)) {
+            return unsupported("createTreeSession with targetPlayer or contexts");
+        }
         return createTreeSession(root, actor, commandAlias, extraPermissions);
     }
 

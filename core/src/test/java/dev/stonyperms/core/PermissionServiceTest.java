@@ -81,9 +81,12 @@ class PermissionServiceTest {
         cache.put(new SnapshotCache.Key(id, ""), fixture.snapshot, null, System.currentTimeMillis());
         PermissionService service = new PermissionService(new FakeSource(), cache, new PermissionResolver(), true, true);
 
-        assertEquals("&aVIP ", service.option(id, Map.of(), "prefix").orElseThrow());
-        assertEquals("&r", service.option(id, Map.of(), "suffix").orElseThrow());
+        assertEquals("&aVIP ", service.prefix(id, Map.of()).orElseThrow());
+        assertEquals("&r", service.suffix(id, Map.of()).orElseThrow());
+        assertEquals("meta-prefix", service.option(id, Map.of(), "prefix").orElseThrow());
+        assertEquals("meta-suffix", service.option(id, Map.of(), "suffix").orElseThrow());
         assertEquals("gold", service.option(id, Map.of(), "rank").orElseThrow());
+        assertEquals("gold", service.option(id, Map.of(), "RANK").orElseThrow());
         assertFalse(service.option(id, Map.of(), "missing").isPresent());
     }
 
@@ -107,7 +110,8 @@ class PermissionServiceTest {
         private PermissionsSnapshotFixture(UUID id) {
             snapshot = new Snapshot(1, 1, "", 30,
                     new UserInfo(id.toString(), "Steve", "vip", false,
-                            Map.of("rank", "gold"), "&aVIP ", "&r"),
+                            Map.of("rank", "gold", "prefix", "meta-prefix", "Suffix", "meta-suffix"),
+                            "&aVIP ", "&r"),
                     List.of(new GroupRef("vip", "VIP", 50)), List.of());
         }
     }

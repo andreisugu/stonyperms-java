@@ -291,6 +291,10 @@ class CommandHandlerTest {
             assertTrue(bulkSender.awaitMessages(2, 5, TimeUnit.SECONDS));
             String confirmLine = bulkSender.messages.stream().filter(m -> m.contains("confirm ")).findFirst().orElseThrow();
             String code = confirmLine.replaceAll(".*confirm ([0-9a-f]+).*", "$1");
+            FakeSender otherAdmin = new FakeSender("OtherAdmin", true, true);
+            handler.execute(otherAdmin, "stonyperms", new String[]{"bulkupdate", "confirm", code});
+            assertTrue(otherAdmin.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(otherAdmin.messages.getLast().contains("Invalid or expired"));
             handler.execute(bulkSender, "stonyperms", new String[]{"bulkupdate", "confirm", code});
             assertTrue(bulkSender.awaitMessages(3, 5, TimeUnit.SECONDS));
             assertTrue(bulkSender.messages.getLast().contains("Bulk update complete"));

@@ -4,12 +4,12 @@ import com.google.re2j.Pattern;
 import com.google.re2j.PatternSyntaxException;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Optional;
 
 /**
  * One resolved or stored permission node. Source ordering is carried by the snapshot:
@@ -27,8 +27,20 @@ public record Node(
     public static final int MAX_SHORTHAND_EXPANSIONS = 128;
     public static final int MAX_COMPILED_REGEX_CACHE = 1024;
 
-    private static final ConcurrentHashMap<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
-    private static final AtomicInteger REGEX_CACHE_COUNT = new AtomicInteger();
+    private static final Object REGEX_CACHE_LOCK = new Object();
+    /**
+     * Bounded LRU cache of compiled regexes. Invalid patterns are cached as
+     * {@link Optional#empty()} so a typo cannot force recompilation on every hot
+     * permission check, and access-order eviction prevents the cache from going
+     * permanently read-only after 1024 distinct patterns.
+     */
+    private static final LinkedHashMap<String, Optional<Pattern>> REGEX_CACHE =
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Optional<Pattern>> eldest) {
+                    return size() > MAX_COMPILED_REGEX_CACHE;
+                }
+            };
 
     public record MatchResult(boolean matched, boolean exact, int specificityScore) {
     }
@@ -62,23 +74,27 @@ public record Node(
     }
 
     private static Pattern compileNodeRegex(String pat) {
-        Pattern cached = REGEX_CACHE.get(pat);
-        if (cached != null) {
-            return cached;
+        synchronized (REGEX_CACHE_LOCK) {
+            Optional<Pattern> cached = REGEX_CACHE.get(pat);
+            if (cached != null) {
+                return cached.orElse(null);
+            }
         }
         Pattern compiled;
         try {
             compiled = Pattern.compile("(?i)^(?:" + pat + ")$");
         } catch (PatternSyntaxException ignored) {
-            return null;
+            compiled = null;
         }
-        if (REGEX_CACHE_COUNT.incrementAndGet() <= MAX_COMPILED_REGEX_CACHE) {
-            Pattern prev = REGEX_CACHE.putIfAbsent(pat, compiled);
-            if (prev != null) {
-                return prev;
+        Optional<Pattern> entry = Optional.ofNullable(compiled);
+        synchronized (REGEX_CACHE_LOCK) {
+            Optional<Pattern> race = REGEX_CACHE.get(pat);
+            if (race != null) {
+                return race.orElse(null);
             }
+            REGEX_CACHE.put(pat, entry);
+            return compiled;
         }
-        return compiled;
     }
 
     /** Mirrors model.ExpandShorthand in stonyperms-gate. */

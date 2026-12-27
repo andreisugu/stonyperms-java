@@ -66,20 +66,50 @@ public final class PermissionService {
         return Optional.of(resolver.materialize(lookup.snapshot(), permissions, contexts));
     }
 
+    /** Resolves the user's computed prefix (stacked or highest-priority affix). */
+    public Optional<String> prefix(UUID uuid, Map<String, String> contexts) {
+        SnapshotCache.Lookup lookup = lookup(uuid, contexts);
+        if (!usable(lookup)) {
+            return Optional.empty();
+        }
+        String value = lookup.snapshot().user().prefix();
+        return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
+    }
+
+    /** Resolves the user's computed suffix (stacked or highest-priority affix). */
+    public Optional<String> suffix(UUID uuid, Map<String, String> contexts) {
+        SnapshotCache.Lookup lookup = lookup(uuid, contexts);
+        if (!usable(lookup)) {
+            return Optional.empty();
+        }
+        String value = lookup.snapshot().user().suffix();
+        return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
+    }
+
+    /**
+     * Resolves a metadata option by key, trying an exact match first and then a
+     * case-insensitive sorted fallback (mirroring {@code LocalPermissionEngine.getMeta}).
+     * Literal {@code "prefix"} / {@code "suffix"} meta keys are returned as meta values;
+     * use {@link #prefix} / {@link #suffix} for computed affixes.
+     */
     public Optional<String> option(UUID uuid, Map<String, String> contexts, String key) {
-        if (key == null) {
+        if (key == null || key.isBlank()) {
             return Optional.empty();
         }
         SnapshotCache.Lookup lookup = lookup(uuid, contexts);
         if (!usable(lookup)) {
             return Optional.empty();
         }
-        UserInfo user = lookup.snapshot().user();
-        String value = switch (key) {
-            case "prefix" -> user.prefix();
-            case "suffix" -> user.suffix();
-            default -> user.meta().get(key);
-        };
+        Map<String, String> meta = lookup.snapshot().user().meta();
+        String value = meta.get(key);
+        if (value == null && !meta.containsKey(key)) {
+            for (Map.Entry<String, String> entry : new java.util.TreeMap<>(meta).entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(key)) {
+                    value = entry.getValue();
+                    break;
+                }
+            }
+        }
         return value == null || value.isEmpty() ? Optional.empty() : Optional.of(value);
     }
 

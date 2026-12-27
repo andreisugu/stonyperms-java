@@ -140,12 +140,12 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
 
     @Override
     public Optional<String> getPrefix(UUID uuid, Map<String, String> contexts) {
-        return uuid == null ? Optional.empty() : service.option(uuid, safeContexts(contexts), "prefix");
+        return uuid == null ? Optional.empty() : service.prefix(uuid, safeContexts(contexts));
     }
 
     @Override
     public Optional<String> getSuffix(UUID uuid, Map<String, String> contexts) {
-        return uuid == null ? Optional.empty() : service.option(uuid, safeContexts(contexts), "suffix");
+        return uuid == null ? Optional.empty() : service.suffix(uuid, safeContexts(contexts));
     }
 
     @Override

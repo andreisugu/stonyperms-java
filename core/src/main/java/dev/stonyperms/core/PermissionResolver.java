@@ -25,14 +25,14 @@ public final class PermissionResolver {
 
     public Decision resolve(Snapshot snapshot, String permission, Map<String, String> contexts, long nowEpochSeconds) {
         if (snapshot == null) {
-            return Decision.undefined("no-snapshot");
+            return Decision.undefined("none (nil user)");
         }
         if (permission == null) {
-            return Decision.undefined("default");
+            return Decision.undefined("default (undefined)");
         }
         String target = permission.toLowerCase(Locale.ROOT).trim();
         if (target.isEmpty()) {
-            return Decision.undefined("default");
+            return Decision.undefined("default (undefined)");
         }
 
         for (Map.Entry<String, List<Node>> entry : sources(snapshot).entrySet()) {
@@ -58,7 +58,10 @@ public final class PermissionResolver {
                 }
             }
             if (bestNode != null) {
-                String src = bestMatch.exact() ? source : source + ":wildcard(" + bestNode.key() + ")";
+                String base = "user".equals(source) ? "user" : source;
+                String src = bestMatch.exact()
+                        ? ("user".equals(source) ? "user:direct" : base)
+                        : base + ":wildcard (" + bestNode.key() + ")";
                 return new Decision(Tri.of(bestNode.value()), src);
             }
         }
@@ -67,7 +70,7 @@ public final class PermissionResolver {
         if (synthetic != null) {
             return synthetic;
         }
-        return Decision.undefined("default");
+        return Decision.undefined("default (undefined)");
     }
 
     private static Decision syntheticGroupDecision(Snapshot snapshot, String target) {

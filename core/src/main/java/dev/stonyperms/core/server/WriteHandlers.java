@@ -48,7 +48,7 @@ final class WriteHandlers {
 
     ResponsePayload handleEnsureUser(HttpExchange exchange, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "uuid", "username", "primaryGroup", "createOffline");
         String rawUuid = getString(obj, "uuid").trim();
         String username = getString(obj, "username").trim();
         String primaryGroup = getString(obj, "primaryGroup").trim();
@@ -80,7 +80,8 @@ final class WriteHandlers {
 
     ResponsePayload handleUserAddParent(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "group", "mode", "modifier", "durationSeconds", "expiry", "contexts", "setPrimary");
         String group = getString(obj, "group");
         ParentMode mode = parseParentMode(
                 getString(obj, "mode").trim().toLowerCase(Locale.ROOT),
@@ -108,7 +109,7 @@ final class WriteHandlers {
 
     ResponsePayload handleUserPrimaryGroup(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "group");
         MutationResult res = manager.setPrimaryGroup(id, getString(obj, "group"), actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
     }
@@ -116,7 +117,8 @@ final class WriteHandlers {
     ResponsePayload handleSubjectSetPermission(HttpExchange exchange, boolean isUser, String subject, byte[] body)
             throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "key", "value", "durationSeconds", "expiry", "modifier", "contexts");
         String key = getString(obj, "key");
         boolean val = getBoolean(obj, "value", true);
         long duration = getLong(obj, "durationSeconds", 0L);
@@ -137,7 +139,7 @@ final class WriteHandlers {
         Map<String, String> contexts;
         boolean tempOnly;
         if (hasBody(body)) {
-            JsonObject obj = parseJsonObject(body);
+            JsonObject obj = parseJsonObjectStrict(body, "key", "contexts", "tempOnly");
             key = getString(obj, "key");
             contexts = parseContextsObject(obj.get("contexts"));
             tempOnly = getBoolean(obj, "tempOnly", false);
@@ -162,7 +164,8 @@ final class WriteHandlers {
         if (!META_KEY_PATTERN.matcher(key == null ? "" : key).matches()) {
             throw new ApiException(400, "invalid_meta_key", "meta key must match ^[a-zA-Z0-9._:-]{1,64}$");
         }
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "value", "priority", "durationSeconds", "expiry", "modifier", "contexts");
         String val = getString(obj, "value");
         int priority = getIntStrict(obj, "priority", 0);
         long duration = getLong(obj, "durationSeconds", 0L);
@@ -185,7 +188,7 @@ final class WriteHandlers {
         Map<String, String> contexts;
         boolean tempOnly;
         if (hasBody(body)) {
-            JsonObject obj = parseJsonObject(body);
+            JsonObject obj = parseJsonObjectStrict(body, "contexts", "tempOnly");
             contexts = parseContextsObject(obj.get("contexts"));
             tempOnly = getBoolean(obj, "tempOnly", false);
         } else {
@@ -205,8 +208,9 @@ final class WriteHandlers {
     ResponsePayload handleSubjectSetAffix(
             HttpExchange exchange, boolean isUser, boolean isPrefix, String subject, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
-        int priority = getInt(obj, "priority", 0);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "priority", "value", "mode", "modifier", "durationSeconds", "expiry", "contexts");
+        int priority = getIntStrict(obj, "priority", 0);
         String value = getString(obj, "value");
         String mode = getString(obj, "mode").trim().toLowerCase(Locale.ROOT);
         if (!mode.isEmpty() && !mode.equals("add") && !mode.equals("set")) {
@@ -234,11 +238,11 @@ final class WriteHandlers {
         boolean tempOnly;
 
         if (hasBody(body)) {
-            JsonObject obj = parseJsonObject(body);
+            JsonObject obj = parseJsonObjectStrict(body, "priority", "value", "contexts", "tempOnly");
             if (pathPriority != null && !pathPriority.isBlank()) {
                 priority = parseIntOrThrow(pathPriority, "invalid_priority", "priority must be an integer");
             } else if (obj.has("priority") && !obj.get("priority").isJsonNull()) {
-                priority = obj.get("priority").getAsInt();
+                priority = getIntStrict(obj, "priority", 0);
             } else {
                 throw new ApiException(400, "invalid_priority", "priority is required");
             }
@@ -275,7 +279,7 @@ final class WriteHandlers {
     ResponsePayload handleUserTrackAction(HttpExchange exchange, String id, boolean promote, byte[] body)
             throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "track");
         TrackActionResult res = manager.stepUserTrack(
                 id, getString(obj, "track"), promote, actor, promote);
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -290,7 +294,7 @@ final class WriteHandlers {
         String actor = parseActorHeader(exchange);
         String scope = "all";
         if (hasBody(body)) {
-            JsonObject obj = parseJsonObject(body);
+            JsonObject obj = parseJsonObjectStrict(body, "scope");
             String s = getString(obj, "scope").trim().toLowerCase(Locale.ROOT);
             if (!s.isEmpty()) {
                 scope = s;
@@ -302,7 +306,7 @@ final class WriteHandlers {
 
     ResponsePayload handleUserBatch(HttpExchange exchange, String id, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "operations");
         JsonArray arr = obj.has("operations") && obj.get("operations").isJsonArray()
                 ? obj.getAsJsonArray("operations") : null;
         if (arr == null || arr.isEmpty() || arr.size() > MAX_BATCH_OPERATIONS) {
@@ -314,6 +318,12 @@ final class WriteHandlers {
                 throw new ApiException(400, "invalid_batch", "each batch operation must be an object");
             }
             JsonObject o = el.getAsJsonObject();
+            for (String field : o.keySet()) {
+                if (!List.of("op", "group", "key", "value", "priority",
+                        "durationSeconds", "expiry", "contexts", "setPrimary").contains(field)) {
+                    throw new ApiException(400, "invalid_batch", "unknown batch field \"" + field + "\"");
+                }
+            }
             String op = getString(o, "op");
             String group = o.has("group") && !o.get("group").isJsonNull() ? o.get("group").getAsString() : null;
             String key = o.has("key") && !o.get("key").isJsonNull() ? o.get("key").getAsString() : null;
@@ -346,7 +356,7 @@ final class WriteHandlers {
 
     ResponsePayload handleUserTrackSet(HttpExchange exchange, String id, String track, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "group", "contexts");
         MutationResult res = manager.setUserTrack(
                 id, track, getString(obj, "group"), parseContextsObject(obj.get("contexts")), actor, true);
         return jsonPayload(200, res.revision(), userRecordMap(res.revision(), res.user()));
@@ -369,16 +379,17 @@ final class WriteHandlers {
 
     ResponsePayload handleCreateGroup(HttpExchange exchange, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "name", "weight", "displayName");
         MutationResult res = manager.createGroup(
-                getString(obj, "name"), getInt(obj, "weight", 0), getString(obj, "displayName"), actor);
+                getString(obj, "name"), getIntStrict(obj, "weight", 0), getString(obj, "displayName"), actor);
         return jsonPayload(201, res.revision(), groupRecordMap(res.revision(), res.group()));
     }
 
     ResponsePayload handlePatchGroup(HttpExchange exchange, String name, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
-        Integer weight = obj.has("weight") && !obj.get("weight").isJsonNull() ? obj.get("weight").getAsInt() : null;
+        JsonObject obj = parseJsonObjectStrict(body, "weight", "displayName");
+        Integer weight = obj.has("weight") && !obj.get("weight").isJsonNull()
+                ? getIntStrict(obj, "weight", 0) : null;
         String displayName = obj.has("displayName") && !obj.get("displayName").isJsonNull()
                 ? obj.get("displayName").getAsString() : null;
         if (weight == null && displayName == null) {
@@ -400,7 +411,8 @@ final class WriteHandlers {
 
     ResponsePayload handleGroupAddParent(HttpExchange exchange, String name, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "group", "mode", "modifier", "durationSeconds", "expiry", "contexts");
         ParentMode mode = parseParentMode(
                 getString(obj, "mode").trim().toLowerCase(Locale.ROOT),
                 getString(obj, "modifier").trim().toLowerCase(Locale.ROOT));
@@ -424,7 +436,7 @@ final class WriteHandlers {
             tempOnly = "true".equalsIgnoreCase(q.remove("tempOnly"));
             contexts = parseContextsFromQuery(q);
         } else if (hasBody(body)) {
-            JsonObject obj = parseJsonObject(body);
+            JsonObject obj = parseJsonObjectStrict(body, "group", "tempOnly", "contexts");
             parent = getString(obj, "group");
             tempOnly = getBoolean(obj, "tempOnly", false);
             contexts = parseContextsObject(obj.get("contexts"));
@@ -444,7 +456,7 @@ final class WriteHandlers {
     ResponsePayload handleGroupTrackSet(HttpExchange exchange, String name, String track, byte[] body)
             throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "group", "contexts");
         MutationResult res = manager.setGroupTrack(
                 name, track, getString(obj, "group"), parseContextsObject(obj.get("contexts")), actor);
         return jsonPayload(200, res.revision(), groupRecordMap(res.revision(), res.group()));
@@ -463,14 +475,14 @@ final class WriteHandlers {
 
     ResponsePayload handleCreateTrack(HttpExchange exchange, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "name", "groups");
         MutationResult res = manager.createTrack(getString(obj, "name"), getStringList(obj, "groups"), actor);
         return jsonPayload(201, res.revision(), trackRecordMap(res.revision(), res.track()));
     }
 
     ResponsePayload handlePutTrack(HttpExchange exchange, String name, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "groups");
         MutationResult res = manager.putTrack(name, getStringList(obj, "groups"), actor);
         return jsonPayload(200, res.revision(), trackRecordMap(res.revision(), res.track()));
     }
@@ -519,14 +531,23 @@ final class WriteHandlers {
 
     ResponsePayload handleBulkUpdate(HttpExchange exchange, byte[] body) throws IOException {
         String actor = parseActorHeader(exchange);
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body,
+                "scope", "action", "field", "value", "constraints", "dryRun");
         List<BulkConstraintRecord> constraints = new ArrayList<>();
         if (obj.has("constraints") && obj.get("constraints").isJsonArray()) {
             for (JsonElement el : obj.getAsJsonArray("constraints")) {
                 if (el.isJsonObject()) {
                     JsonObject co = el.getAsJsonObject();
+                    for (String field : co.keySet()) {
+                        if (!List.of("field", "operator", "pattern").contains(field)) {
+                            throw new ApiException(400, "invalid_body",
+                                    "unknown constraint field \"" + field + "\"");
+                        }
+                    }
                     constraints.add(new BulkConstraintRecord(
                             getString(co, "field"), getString(co, "operator"), getString(co, "pattern")));
+                } else {
+                    throw new ApiException(400, "invalid_body", "each constraint must be a JSON object");
                 }
             }
         }
@@ -542,7 +563,10 @@ final class WriteHandlers {
     }
 
     ResponsePayload handleCreateEditorSession(HttpExchange exchange, byte[] body) throws IOException {
-        JsonObject obj = hasBody(body) ? parseJsonObject(body) : new JsonObject();
+        JsonObject obj = hasBody(body)
+                ? parseJsonObjectStrict(body,
+                        "actor", "commandAlias", "targetType", "target", "filter", "extraPermissions", "extraContexts")
+                : new JsonObject();
         EditorSessionResult created = manager.createEditorSession(
                 getString(obj, "actor"),
                 getString(obj, "commandAlias"),
@@ -555,7 +579,7 @@ final class WriteHandlers {
     }
 
     ResponsePayload handleApplyEdits(HttpExchange exchange, byte[] body) throws IOException {
-        JsonObject obj = parseJsonObject(body);
+        JsonObject obj = parseJsonObjectStrict(body, "code", "actor");
         String code = getString(obj, "code").trim();
         if (code.isEmpty()) {
             throw new ApiException(400, "invalid_code", "code is required");
@@ -565,7 +589,9 @@ final class WriteHandlers {
     }
 
     ResponsePayload handleCreateVerboseSession(HttpExchange exchange, byte[] body) throws IOException {
-        JsonObject obj = hasBody(body) ? parseJsonObject(body) : new JsonObject();
+        JsonObject obj = hasBody(body)
+                ? parseJsonObjectStrict(body, "actor", "commandAlias")
+                : new JsonObject();
         VerboseSessionResult created = manager.createVerboseSessionStoppingRecording(
                 getString(obj, "actor"),
                 getString(obj, "commandAlias"));
@@ -573,7 +599,10 @@ final class WriteHandlers {
     }
 
     ResponsePayload handleCreateTreeSession(HttpExchange exchange, byte[] body) throws IOException {
-        JsonObject obj = hasBody(body) ? parseJsonObject(body) : new JsonObject();
+        JsonObject obj = hasBody(body)
+                ? parseJsonObjectStrict(body,
+                        "root", "actor", "commandAlias", "extraPermissions", "player", "contexts")
+                : new JsonObject();
         TreeSessionResult created = manager.createTreeSession(
                 getString(obj, "root"),
                 getString(obj, "actor"),

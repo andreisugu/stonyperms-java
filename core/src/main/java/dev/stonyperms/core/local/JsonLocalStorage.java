@@ -344,6 +344,105 @@ public final class JsonLocalStorage implements LocalStorage {
         }
     }
 
+    @Override
+    public void applyBatch(LocalStorage.Batch batch) throws IOException {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        synchronized (ioLock) {
+            List<LocalStorage.Batch.Entry> entries = batch.entries();
+            // Rewrite each aggregate file once per batch while preserving entity operation order
+            // within each entity type.
+            Map<String, StoredGroup> groupsMap = null;
+            Map<String, StoredTrack> tracksMap = null;
+            boolean groupsDirty = false;
+            boolean tracksDirty = false;
+            for (LocalStorage.Batch.Entry entry : entries) {
+                switch (entry.kind()) {
+                    case SAVE_GROUP -> {
+                        if (groupsMap == null) {
+                            groupsMap = readGroupsMapForBatch();
+                        }
+                        GroupRecord g = (GroupRecord) entry.payload();
+                        if (g == null || g.name().isEmpty()) {
+                            throw new IOException("Invalid group for save");
+                        }
+                        groupsMap.put(g.name().toLowerCase(Locale.ROOT), toStoredGroup(g));
+                        groupsDirty = true;
+                    }
+                    case DELETE_GROUP -> {
+                        if (groupsMap == null) {
+                            groupsMap = readGroupsMapForBatch();
+                        }
+                        String key = (String) entry.payload();
+                        groupsMap.remove(key == null ? "" : key.trim().toLowerCase(Locale.ROOT));
+                        groupsDirty = true;
+                    }
+                    case SAVE_TRACK -> {
+                        if (tracksMap == null) {
+                            tracksMap = readTracksMapForBatch();
+                        }
+                        TrackRecord t = (TrackRecord) entry.payload();
+                        if (t == null || t.name().isEmpty()) {
+                            throw new IOException("Invalid track for save");
+                        }
+                        tracksMap.put(t.name().toLowerCase(Locale.ROOT), toStoredTrack(t));
+                        tracksDirty = true;
+                    }
+                    case DELETE_TRACK -> {
+                        if (tracksMap == null) {
+                            tracksMap = readTracksMapForBatch();
+                        }
+                        String key = (String) entry.payload();
+                        tracksMap.remove(key == null ? "" : key.trim().toLowerCase(Locale.ROOT));
+                        tracksDirty = true;
+                    }
+                    case SAVE_USER, DELETE_USER -> {
+                        // User files are handled after aggregate files below.
+                    }
+                }
+            }
+            if (groupsDirty) {
+                atomicWriteJson(groupsPath(), groupsMap);
+            }
+            if (tracksDirty) {
+                atomicWriteJson(tracksPath(), tracksMap);
+            }
+            for (LocalStorage.Batch.Entry entry : entries) {
+                if (entry.kind() == LocalStorage.Batch.Kind.SAVE_USER) {
+                    UserRecord user = (UserRecord) entry.payload();
+                    if (user == null || user.uuid() == null) {
+                        throw new IOException("Invalid user for save");
+                    }
+                    atomicWriteJson(userPath(user.uuid()), toStoredUser(user));
+                } else if (entry.kind() == LocalStorage.Batch.Kind.DELETE_USER) {
+                    UUID id = (UUID) entry.payload();
+                    if (id != null) {
+                        Files.deleteIfExists(userPath(id));
+                    }
+                }
+            }
+        }
+    }
+
+    private Map<String, StoredGroup> readGroupsMapForBatch() throws IOException {
+        Map<String, StoredGroup> groupsMap = new LinkedHashMap<>();
+        if (Files.isRegularFile(groupsPath())) {
+            String raw = Files.readString(groupsPath(), StandardCharsets.UTF_8);
+            groupsMap.putAll(parseFileJson(raw, GROUPS_MAP_TYPE, groupsPath()));
+        }
+        return groupsMap;
+    }
+
+    private Map<String, StoredTrack> readTracksMapForBatch() throws IOException {
+        Map<String, StoredTrack> tracksMap = new LinkedHashMap<>();
+        if (Files.isRegularFile(tracksPath())) {
+            String raw = Files.readString(tracksPath(), StandardCharsets.UTF_8);
+            tracksMap.putAll(parseFileJson(raw, TRACKS_MAP_TYPE, tracksPath()));
+        }
+        return tracksMap;
+    }
+
     public void appendLog(LogEntry entry) throws IOException {
         synchronized (ioLock) {
             List<LogEntry> logs = new ArrayList<>();

@@ -5,6 +5,7 @@ import dev.stonyperms.core.ApiException;
 import dev.stonyperms.core.PermissionService;
 import dev.stonyperms.core.ChangeEvent;
 import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.ImportResult;
 import dev.stonyperms.core.LogEntry;
 import dev.stonyperms.core.Node;
 import dev.stonyperms.core.ParentMode;
@@ -12,6 +13,7 @@ import dev.stonyperms.core.PermissionResolver;
 import dev.stonyperms.core.SnapshotCache;
 import dev.stonyperms.core.Tri;
 import dev.stonyperms.core.UserRecord;
+import dev.stonyperms.core.VerboseSessionResult;
 import dev.stonyperms.core.cmd.CommandHandler;
 import dev.stonyperms.core.cmd.CommandPlatform;
 import org.junit.jupiter.api.Test;
@@ -278,6 +280,121 @@ class LocalPermissionManagerTest {
             assertEquals("supporter", reopened.fetchGroup("supporter").name());
             assertEquals("tiers", reopened.fetchTrack("tiers").name());
             assertEquals("true", reopened.check(reopened.fetchUser("Alex").uuid(), "demo.fly", Map.of()).value());
+        }
+    }
+
+    @Test
+    void deleteGroupCleansDanglingRefsSoRecreateCannotReviveMemberships(@TempDir Path tempDir) throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            mgr.createGroup("vip", 50, "", "admin");
+            mgr.createGroup("child", 10, "", "admin");
+            mgr.addGroupParent("child", "vip", ParentMode.ADD, 0L, 0L, Map.of(), "admin");
+            mgr.createTrack("tier_test", List.of("default", "vip"), "admin");
+
+            UUID uid = UUID.randomUUID();
+            mgr.resolveOrCreateUser(uid, "VipUser", "vip", true, "admin");
+            mgr.setParent(uid.toString(), "vip", ParentMode.ADD, 0L, 0L, Map.of(), false, "admin");
+
+            mgr.deleteGroup("vip", "admin");
+
+            UserRecord afterDelete = mgr.fetchUser(uid.toString());
+            assertEquals("default", afterDelete.primaryGroup());
+            assertTrue(afterDelete.parents().stream().noneMatch(p -> p.group().equals("vip")));
+            assertTrue(mgr.fetchGroup("child").parents().stream().noneMatch(p -> p.group().equals("vip")));
+            assertEquals(List.of("default"), mgr.fetchTrack("tier_test").groups());
+            assertThrows(ApiException.class, () -> mgr.fetchGroupMembers("vip"));
+
+            mgr.createGroup("vip", 99, "", "admin");
+            UserRecord recreated = mgr.fetchUser(uid.toString());
+            assertEquals("default", recreated.primaryGroup());
+            assertTrue(recreated.parents().stream().noneMatch(p -> p.group().equals("vip")));
+            assertTrue(mgr.fetchGroup("child").parents().stream().noneMatch(p -> p.group().equals("vip")));
+            assertEquals(List.of("default"), mgr.fetchTrack("tier_test").groups());
+            assertTrue(mgr.fetchGroupMembers("vip").isEmpty());
+
+            try (LocalPermissionManager reopened = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+                UserRecord persisted = reopened.fetchUser(uid.toString());
+                assertEquals("default", persisted.primaryGroup());
+                assertTrue(persisted.parents().stream().noneMatch(p -> p.group().equals("vip")));
+                assertTrue(reopened.fetchGroup("child").parents().stream().noneMatch(p -> p.group().equals("vip")));
+                assertEquals(List.of("default"), reopened.fetchTrack("tier_test").groups());
+            }
+        }
+    }
+
+    @Test
+    void clearUserParentsResetsPrimaryGroupAndStepTrackSkipsExpiredContextParents(@TempDir Path tempDir)
+            throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            mgr.createGroup("vip", 50, "", "admin");
+            mgr.createGroup("mvp", 60, "", "admin");
+            mgr.createTrack("donors", List.of("vip", "mvp"), "admin");
+
+            UUID clearId = UUID.randomUUID();
+            mgr.resolveOrCreateUser(clearId, "ClearMe", "vip", true, "admin");
+            mgr.setParent(clearId.toString(), "vip", ParentMode.ADD, 0L, 0L, Map.of(), false, "admin");
+            mgr.setPermission(clearId.toString(), "keep.perm", true, 0L, 0L, Map.of(), "replace", "admin");
+            mgr.clearUser(clearId.toString(), "parents", "admin");
+            UserRecord cleared = mgr.fetchUser(clearId.toString());
+            assertEquals("default", cleared.primaryGroup());
+            assertTrue(cleared.parents().isEmpty());
+            assertTrue(cleared.nodes().stream().anyMatch(n -> n.key().equals("keep.perm")));
+
+            long now = java.time.Instant.now().getEpochSecond();
+            UUID expiredId = UUID.randomUUID();
+            mgr.resolveOrCreateUser(expiredId, "ExpiredParent", "default", true, "admin");
+            mgr.setParent(expiredId.toString(), "vip", ParentMode.ADD, 0L, now - 30L, Map.of(), false, "admin");
+            var expiredPromote = mgr.stepUserTrack(expiredId.toString(), "donors", true, "admin");
+            assertEquals("", expiredPromote.fromGroup());
+            assertEquals("vip", expiredPromote.toGroup());
+
+            UUID contextualId = UUID.randomUUID();
+            mgr.resolveOrCreateUser(contextualId, "ContextParent", "default", true, "admin");
+            mgr.setParent(contextualId.toString(), "vip", ParentMode.ADD, 0L, 0L,
+                    Map.of("server", "creative"), false, "admin");
+            var contextualPromote = mgr.stepUserTrack(contextualId.toString(), "donors", true, "admin");
+            assertEquals("", contextualPromote.fromGroup());
+            assertEquals("vip", contextualPromote.toGroup());
+        }
+    }
+
+    @Test
+    void importRejectsUnknownSchemaVersionButStillAutoDetectsLuckPerms(@TempDir Path tempDir) throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            mgr.createGroup("vip", 50, "", "admin");
+            mgr.exportToFile("bundle.json", "admin");
+            Path bundlePath = tempDir.resolve("exports").resolve("bundle.json");
+            var obj = JsonLocalStorage.parseRawJson(Files.readString(bundlePath));
+            obj.addProperty("schemaVersion", 2);
+            Files.writeString(bundlePath, JsonLocalStorage.PRETTY_GSON.toJson(obj));
+
+            ApiException error = assertThrows(ApiException.class,
+                    () -> mgr.importFromFile("bundle.json", "", false, "admin"));
+            assertEquals("invalid_bundle", error.errorCode());
+
+            // LuckPerms auto-detection is unaffected by native schema validation.
+            Files.writeString(tempDir.resolve("exports").resolve("lp.json"),
+                    "{\"groups\":{\"lpgroup\":{\"nodes\":[{\"type\":\"permission\",\"key\":\"lp.perm\",\"value\":true}]}}}");
+            ImportResult lp = mgr.importFromFile("lp.json", "", false, "admin");
+            assertEquals("luckperms", lp.format());
+        }
+    }
+
+    @Test
+    void standaloneVerbosePasteStopsActiveRecording(@TempDir Path tempDir) throws Exception {
+        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(StandaloneConfig.defaults(tempDir), null)) {
+            UUID uid = UUID.randomUUID();
+            backend.ensureOnlineUser(uid, "VerboseUser", "admin");
+            backend.startVerboseRecording("Console", "", "");
+            assertTrue(backend.isVerboseRecording());
+            backend.recordResolvedCheck(uid, "demo.perm", "true", "user:direct");
+            VerboseSessionResult first = backend.createVerboseSession("Console", "sp");
+            assertFalse(backend.isVerboseRecording(), "verbose paste must stop active recording");
+            assertTrue(first.count() >= 1);
+
+            backend.recordResolvedCheck(uid, "after.stop", "true", "user:direct");
+            VerboseSessionResult second = backend.createVerboseSession("Console", "sp");
+            assertEquals(first.count(), second.count(), "checks after paste must not be recorded");
         }
     }
 

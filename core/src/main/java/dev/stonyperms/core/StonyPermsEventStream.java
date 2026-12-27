@@ -38,6 +38,9 @@ public final class StonyPermsEventStream implements AutoCloseable {
 
     private static final String USER_AGENT = "stonyperms-java/0.2";
     private static final long DEFAULT_IDLE_TIMEOUT_MS = 60_000L;
+    /** Bound on a single SSE line/frame to prevent an unbounded hub stream from exhausting heap. */
+    static final int MAX_SSE_LINE_CHARS = 1024 * 1024;
+    static final int MAX_SSE_FRAME_CHARS = 1024 * 1024;
 
     /** Parsed payload of the hub's initial {@code connected} SSE event. */
     public record ConnectedHandshake(String generation, long revision) {
@@ -274,7 +277,7 @@ public final class StonyPermsEventStream implements AutoCloseable {
             String eventName = null;
             StringBuilder data = new StringBuilder();
             String line;
-            while (!closed.get() && (line = reader.readLine()) != null) {
+            while (!closed.get() && (line = readLineBounded(reader, MAX_SSE_LINE_CHARS)) != null) {
                 lastEventAtMillis.set(System.currentTimeMillis());
                 if (line.isEmpty()) {
                     if (eventName != null || data.length() > 0) {
@@ -293,10 +296,15 @@ public final class StonyPermsEventStream implements AutoCloseable {
                 if (line.startsWith("event:")) {
                     eventName = stripFieldPrefix(line, "event:");
                 } else if (line.startsWith("data:")) {
+                    String value = stripFieldPrefix(line, "data:");
+                    long nextLength = (long) data.length() + (data.length() > 0 ? 1L : 0L) + value.length();
+                    if (nextLength > MAX_SSE_FRAME_CHARS) {
+                        throw new IOException("SSE frame exceeds " + MAX_SSE_FRAME_CHARS + " character limit");
+                    }
                     if (data.length() > 0) {
                         data.append('\n');
                     }
-                    data.append(stripFieldPrefix(line, "data:"));
+                    data.append(value);
                 }
             }
             }
@@ -379,6 +387,33 @@ public final class StonyPermsEventStream implements AutoCloseable {
     private static String stripFieldPrefix(String line, String prefix) {
         String rest = line.substring(prefix.length());
         return rest.startsWith(" ") ? rest.substring(1) : rest;
+    }
+
+    private static String readLineBounded(BufferedReader reader, int maxChars) throws IOException {
+        StringBuilder line = new StringBuilder(128);
+        boolean sawAny = false;
+        while (true) {
+            int ch = reader.read();
+            if (ch == -1) {
+                return sawAny ? line.toString() : null;
+            }
+            sawAny = true;
+            if (ch == '\n') {
+                return line.toString();
+            }
+            if (ch == '\r') {
+                reader.mark(1);
+                int next = reader.read();
+                if (next != '\n' && next != -1) {
+                    reader.reset();
+                }
+                return line.toString();
+            }
+            if (line.length() >= maxChars) {
+                throw new IOException("SSE line exceeds " + maxChars + " character limit");
+            }
+            line.append((char) ch);
+        }
     }
 
     private long jitter(long delayMs) {

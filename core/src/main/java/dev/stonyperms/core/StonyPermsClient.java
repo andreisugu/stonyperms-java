@@ -6,11 +6,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collection;
@@ -21,7 +23,9 @@ import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -32,6 +36,8 @@ import java.util.concurrent.TimeoutException;
 public final class StonyPermsClient implements StonyPermsBackend {
 
     private static final String USER_AGENT = "stonyperms-java/0.2";
+    /** Hard cap on any hub response body to prevent a misbehaving server from exhausting heap. */
+    static final long MAX_RESPONSE_BYTES = 16L * 1024L * 1024L;
 
     private final URI baseUri;
     private final String readToken;
@@ -1412,7 +1418,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
 
     private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
         CompletableFuture<HttpResponse<String>> future =
-                http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+                http.sendAsync(request, boundedUtf8BodyHandler(MAX_RESPONSE_BYTES));
         try {
             return future.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException error) {
@@ -1430,6 +1436,78 @@ public final class StonyPermsClient implements StonyPermsBackend {
         } catch (InterruptedException error) {
             future.cancel(true);
             throw error;
+        }
+    }
+
+    private static HttpResponse.BodyHandler<String> boundedUtf8BodyHandler(long maxBytes) {
+        return info -> new BoundedUtf8Subscriber(maxBytes);
+    }
+
+    private static final class BoundedUtf8Subscriber implements HttpResponse.BodySubscriber<String> {
+        private final long maxBytes;
+        private final CompletableFuture<String> result = new CompletableFuture<>();
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+        private long total;
+        private boolean finished;
+
+        BoundedUtf8Subscriber(long maxBytes) {
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public CompletionStage<String> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(1);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> items) {
+            if (finished) {
+                return;
+            }
+            for (ByteBuffer buf : items) {
+                int n = buf.remaining();
+                if (total + n > maxBytes) {
+                    finished = true;
+                    Flow.Subscription sub = subscription;
+                    if (sub != null) {
+                        sub.cancel();
+                    }
+                    result.completeExceptionally(
+                            new IOException("StonyPerms API response exceeds " + maxBytes + " byte limit"));
+                    return;
+                }
+                byte[] chunk = new byte[n];
+                buf.get(chunk);
+                out.write(chunk, 0, n);
+                total += n;
+            }
+            Flow.Subscription sub = subscription;
+            if (sub != null) {
+                sub.request(1);
+            }
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            if (!finished) {
+                finished = true;
+                result.completeExceptionally(throwable);
+            }
+        }
+
+        @Override
+        public void onComplete() {
+            if (!finished) {
+                finished = true;
+                result.complete(out.toString(StandardCharsets.UTF_8));
+            }
         }
     }
 

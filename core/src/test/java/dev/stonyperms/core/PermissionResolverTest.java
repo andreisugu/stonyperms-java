@@ -164,6 +164,27 @@ class PermissionResolverTest {
         assertEquals(Tri.FALSE, resolver.resolve(snapshot, "plot.build", creativePlot).value());
     }
 
+    @Test
+    void regexCasePreservedBareWildcardRejectedAndEmptyRegexInvalid() {
+        Snapshot snapshot = snapshot(
+                List.of(),
+                List.of(
+                        node("r=^arena\\.\\D+\\.join$", true, "user", 0, true),
+                        node("vip*", true, "user", 0, true),
+                        node("r=", true, "user", 0, true)));
+
+        assertEquals(Tri.TRUE, resolver.resolve(snapshot, "arena.vip.join", Map.of()).value());
+        assertEquals(Tri.UNDEFINED, resolver.resolve(snapshot, "arena.123.join", Map.of()).value());
+        assertEquals(Tri.UNDEFINED, resolver.resolve(snapshot, "vip", Map.of()).value());
+        assertEquals(Tri.UNDEFINED, resolver.resolve(snapshot, "viptrain", Map.of()).value());
+        assertEquals(Tri.UNDEFINED, resolver.resolve(snapshot, "anything", Map.of()).value());
+
+        assertTrue(new Node("r=^arena\\.\\D+\\.join$", true, 0L, Map.of()).matchesPermission("arena.vip.join"));
+        assertFalse(new Node("r=^arena\\.\\D+\\.join$", true, 0L, Map.of()).matchesPermission("arena.123.join"));
+        assertFalse(new Node("vip*", true, 0L, Map.of()).matchesPermission("viptrain"));
+        assertFalse(new Node("r=", true, 0L, Map.of()).matchesPermission("anything"));
+    }
+
     private static Snapshot snapshot(List<GroupRef> groups, List<Node> nodes) {
         return new Snapshot(
                 1,

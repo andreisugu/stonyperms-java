@@ -59,6 +59,7 @@ public final class CommandHandler {
     private static final DateTimeFormatter TS_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC);
     private static final long BULK_CONFIRM_TTL_MS = 60_000L;
+    private static final int MAX_PENDING_BULK_UPDATES = 256;
     private static final int INFO_PER_PAGE = 15;
     private static final Set<String> MODIFIERS = Set.of("accumulate", "replace", "deny");
     private static final Set<String> BULK_OPERATORS = Set.of("==", "!=", "~~", "!~");
@@ -353,7 +354,7 @@ public final class CommandHandler {
                 platform.sendMessage(sender, "Usage: /" + label + " bulkupdate confirm <code>");
                 return;
             }
-            PendingBulk entry = takePendingBulk(args.get(2));
+            PendingBulk entry = takePendingBulk(args.get(2), actor);
             if (entry == null) {
                 platform.sendMessage(sender, "Invalid or expired confirmation code (codes expire after 60s).");
                 return;
@@ -428,7 +429,7 @@ public final class CommandHandler {
                         platform.sendMessage(sender, "Bulk update preview: 0 matching nodes found; nothing to change.");
                         return;
                     }
-                    String code = storePendingBulk(scope, action, finalField, finalValue, constraints);
+                    String code = storePendingBulk(scope, action, finalField, finalValue, constraints, actor);
                     platform.sendMessage(sender, String.format(
                             "Bulk update preview (expires in 60s): %d groups, %d users, %d nodes matched.",
                             preview.groupsChanged(), preview.usersChanged(), preview.nodesAffected()));
@@ -452,25 +453,60 @@ public final class CommandHandler {
     }
 
     private String storePendingBulk(
-            String scope, String action, String field, String value, List<BulkConstraintRecord> constraints) {
-        byte[] bytes = new byte[3];
-        RANDOM.nextBytes(bytes);
-        String code = HexFormat.of().formatHex(bytes);
+            String scope,
+            String action,
+            String field,
+            String value,
+            List<BulkConstraintRecord> constraints,
+            String actor) {
         long nowMs = System.currentTimeMillis();
         pruneExpiredBulk(nowMs);
-        pendingBulkUpdates.put(code, new PendingBulk(scope, action, field, value, constraints, nowMs + BULK_CONFIRM_TTL_MS));
+        while (pendingBulkUpdates.size() >= MAX_PENDING_BULK_UPDATES) {
+            String oldestKey = null;
+            long oldestExpiry = Long.MAX_VALUE;
+            for (Map.Entry<String, PendingBulk> e : pendingBulkUpdates.entrySet()) {
+                long exp = e.getValue().expiresAtMillis();
+                if (exp < oldestExpiry) {
+                    oldestExpiry = exp;
+                    oldestKey = e.getKey();
+                }
+            }
+            if (oldestKey == null) {
+                break;
+            }
+            pendingBulkUpdates.remove(oldestKey);
+        }
+        String code;
+        do {
+            byte[] bytes = new byte[8];
+            RANDOM.nextBytes(bytes);
+            code = HexFormat.of().formatHex(bytes);
+        } while (pendingBulkUpdates.containsKey(code));
+        pendingBulkUpdates.put(code, new PendingBulk(
+                scope, action, field, value, constraints, actorKey(actor), nowMs + BULK_CONFIRM_TTL_MS));
         return code;
     }
 
-    private PendingBulk takePendingBulk(String code) {
+    private PendingBulk takePendingBulk(String code, String actor) {
         String key = code == null ? "" : code.trim().toLowerCase(Locale.ROOT);
         long nowMs = System.currentTimeMillis();
         pruneExpiredBulk(nowMs);
-        PendingBulk entry = pendingBulkUpdates.remove(key);
+        PendingBulk entry = pendingBulkUpdates.get(key);
         if (entry == null || nowMs >= entry.expiresAtMillis()) {
+            pendingBulkUpdates.remove(key);
+            return null;
+        }
+        if (!entry.actor().equalsIgnoreCase(actorKey(actor))) {
+            return null;
+        }
+        if (!pendingBulkUpdates.remove(key, entry)) {
             return null;
         }
         return entry;
+    }
+
+    private static String actorKey(String actor) {
+        return actor == null ? "" : actor.trim().toLowerCase(Locale.ROOT);
     }
 
     private void pruneExpiredBulk(long nowMs) {
@@ -2666,6 +2702,7 @@ public final class CommandHandler {
             String field,
             String value,
             List<BulkConstraintRecord> constraints,
+            String actor,
             long expiresAtMillis) {
     }
 }

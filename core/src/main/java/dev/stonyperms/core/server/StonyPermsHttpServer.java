@@ -91,6 +91,23 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     private final IpRateLimiter writeLimiter;
     private final IdempotencyCache idempotencyCache = new IdempotencyCache();
 
+    private static final long MAX_REQUEST_HEADER_BYTES = 64L * 1024L;
+    private static final int MAX_REQUEST_HEADER_COUNT = 128;
+
+    static {
+        // JDK HttpServer has no per-request timeout API; these system properties configure its
+        // built-in request/response timer. Only fill defaults so operators can override them.
+        setDefaultSystemProperty("sun.net.httpserver.maxReqTime", "10");
+        setDefaultSystemProperty("sun.net.httpserver.maxRspTime", "15");
+        setDefaultSystemProperty("sun.net.httpserver.idleInterval", "30");
+    }
+
+    private static void setDefaultSystemProperty(String key, String value) {
+        if (System.getProperty(key) == null || System.getProperty(key).isBlank()) {
+            System.setProperty(key, value);
+        }
+    }
+
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final Consumer<ChangeEvent> managerEventListener;
@@ -218,6 +235,10 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     private void handleExchange(HttpExchange exchange) {
         try {
             applySecurityHeaders(exchange);
+            if (requestHeadersTooLarge(exchange.getRequestHeaders())) {
+                sendError(exchange, 431, "request_header_fields_too_large", "request headers exceed server limits");
+                return;
+            }
             String method = exchange.getRequestMethod().toUpperCase(Locale.ROOT);
             String rawPath = exchange.getRequestURI().getRawPath();
             if (rawPath == null || rawPath.isEmpty()) {
@@ -272,11 +293,38 @@ public final class StonyPermsHttpServer implements AutoCloseable {
                     error.getMessage());
         } catch (IllegalArgumentException error) {
             safeSendError(exchange, 400, "invalid_request", error.getMessage());
+        } catch (StackOverflowError error) {
+            safeSendError(exchange, 400, "invalid_body", "request body is too deeply nested");
         } catch (Exception error) {
             safeSendError(exchange, 500, "internal_error", "internal server error");
         } finally {
             exchange.close();
         }
+    }
+
+    private static boolean requestHeadersTooLarge(Headers headers) {
+        if (headers == null) {
+            return false;
+        }
+        int count = 0;
+        long bytes = 0;
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            count++;
+            if (entry.getKey() != null) {
+                bytes += entry.getKey().length();
+            }
+            if (entry.getValue() != null) {
+                for (String value : entry.getValue()) {
+                    if (value != null) {
+                        bytes += value.length();
+                    }
+                }
+            }
+            if (count > MAX_REQUEST_HEADER_COUNT || bytes > MAX_REQUEST_HEADER_BYTES) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean handleWebSessionCorsRoutes(HttpExchange exchange, String method, List<String> segs)
@@ -908,7 +956,8 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     }
 
     private void handlePlayersBatch(HttpExchange exchange) throws IOException {
-        JsonObject obj = parseJsonObject(readBodyBounded(exchange, MAX_REQUEST_BODY_BYTES));
+        JsonObject obj = parseJsonObjectStrict(
+                readBodyBounded(exchange, MAX_REQUEST_BODY_BYTES), "uuids", "contexts");
         JsonArray uuidsArr = obj.has("uuids") && obj.get("uuids").isJsonArray()
                 ? obj.getAsJsonArray("uuids") : new JsonArray();
         if (uuidsArr.size() > MAX_BATCH_PLAYERS) {
@@ -943,7 +992,8 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     }
 
     private void handleCheck(HttpExchange exchange) throws IOException {
-        JsonObject obj = parseJsonObject(readBodyBounded(exchange, MAX_REQUEST_BODY_BYTES));
+        JsonObject obj = parseJsonObjectStrict(
+                readBodyBounded(exchange, MAX_REQUEST_BODY_BYTES), "uuid", "permission", "contexts");
         UUID id = parseUuid(getString(obj, "uuid"));
         String permission = getString(obj, "permission").trim();
         if (permission.isEmpty() || permission.length() > MAX_PERMISSION_LEN) {
@@ -1082,7 +1132,8 @@ public final class StonyPermsHttpServer implements AutoCloseable {
     }
 
     private void handleBackendCatalog(HttpExchange exchange) throws IOException {
-        JsonObject obj = parseJsonObject(readBodyBounded(exchange, MAX_EDITOR_SAVE_BODY_BYTES));
+        JsonObject obj = parseJsonObjectStrict(
+                readBodyBounded(exchange, MAX_EDITOR_SAVE_BODY_BYTES), "server", "permissions", "contexts");
         String server = getString(obj, "server").trim();
         if (server.isEmpty()) {
             throw new ApiException(400, "invalid_server", "server is required");

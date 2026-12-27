@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.annotations.SerializedName;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import dev.stonyperms.core.ApiException;
@@ -20,17 +21,21 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -270,9 +275,21 @@ final class HttpCodec {
             return el.getAsJsonObject();
         } catch (ApiException e) {
             throw e;
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | StackOverflowError error) {
             throw new ApiException(400, "invalid_body", "request body contains invalid JSON");
         }
+    }
+
+    /** Parses a JSON object and rejects any top-level field not in the allow list. */
+    static JsonObject parseJsonObjectStrict(byte[] raw, String... allowedFields) throws ApiException {
+        JsonObject obj = parseJsonObject(raw);
+        Set<String> allowed = Set.of(allowedFields);
+        for (String key : obj.keySet()) {
+            if (!allowed.contains(key)) {
+                throw new ApiException(400, "invalid_body", "unknown field \"" + key + "\"");
+            }
+        }
+        return obj;
     }
 
     static <T> T parseJsonStrict(byte[] raw, Class<T> type) throws ApiException {
@@ -280,16 +297,39 @@ final class HttpCodec {
             throw new ApiException(400, "invalid_body", "request body is required");
         }
         try {
-            T parsed = GSON.fromJson(new String(raw, StandardCharsets.UTF_8), type);
+            JsonObject obj = parseJsonObject(raw);
+            Set<String> allowed = declaredFieldNames(type);
+            for (String key : obj.keySet()) {
+                if (!allowed.contains(key)) {
+                    throw new ApiException(400, "invalid_body", "unknown field \"" + key + "\"");
+                }
+            }
+            T parsed = GSON.fromJson(obj, type);
             if (parsed == null) {
                 throw new ApiException(400, "invalid_body", "request body must be valid JSON");
             }
             return parsed;
         } catch (ApiException e) {
             throw e;
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | StackOverflowError error) {
             throw new ApiException(400, "invalid_body", "request body contains invalid JSON");
         }
+    }
+
+    private static Set<String> declaredFieldNames(Class<?> type) {
+        Set<String> names = new HashSet<>();
+        Class<?> current = type;
+        while (current != null && current != Object.class) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
+                    continue;
+                }
+                SerializedName alias = field.getAnnotation(SerializedName.class);
+                names.add(alias != null && !alias.value().isEmpty() ? alias.value() : field.getName());
+            }
+            current = current.getSuperclass();
+        }
+        return names;
     }
 
     static List<String> splitPathSegments(String rawPath) {

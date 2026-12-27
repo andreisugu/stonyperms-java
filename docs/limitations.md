@@ -1,6 +1,6 @@
-# Limitations & Operational Boundaries (v0.2)
+# Limitations & Operational Boundaries
 
-These are deliberate design boundaries in `stonyperms-java` `0.4.0` and `stonyperms-gate`.
+These are deliberate design boundaries in `stonyperms-java` and `stonyperms-gate`.
 
 ## The Minecraft line this release targets
 
@@ -103,15 +103,15 @@ Wildcards are expanded against that declared universe:
   - Provider exclusivity is unchanged on Quilt: StonyPerms must be the only non-`DEFAULT` `fabric-permissions-api` provider.
   - Quilt Loader `0.30.2` reports `fabricloader 0.19.5`, while Fabric API on Minecraft `26.4.1` requires `fabricloader >= 0.20.0` (and `stonyperms-java-fabric` uses `PermissionPredicates.custom`, added in MC `26.4`). Full Minecraft `26.4.1` Quilt execution therefore awaits a Quilt Loader release providing `fabricloader >= 0.20.0`; `QuiltCompatibilityTest` enforces zero Fabric internals, Jar-in-Jar metadata, and `fabricloader >=0.18.4` in CI meanwhile. Report issues with the Quilt Loader, Fabric API, and `fabric-permissions-api` versions attached.
 
-## NeoForge: `PermissionAPI` opt-in handler & beta line
+## NeoForge: `PermissionAPI` auto-activated handler & beta line
 
-- NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `config/neoforge-synced.toml` (defaults to `neoforge:default_handler`). Set `permissionHandler = "stonyperms:handler"` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms.
+- NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `config/neoforge-synced.toml` (defaults to `neoforge:default_handler`). During `PermissionGatherEvent.Handler`, StonyPerms **automatically** switches `neoforge:default_handler` to `stonyperms:handler` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms without manual configuration. If another permission mod has explicitly set a non-default `permissionHandler`, StonyPerms preserves it; set `permissionHandler = "stonyperms:handler"` manually only when overriding that third-party handler.
 - Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted.
 - NeoForge `26.4.1.5-beta` is currently on a beta API line for Minecraft `26.4.1`; pin your NeoForge server build close to the tested version.
 
-## Single-line bridge token files
+## Single-token bridge token files
 
-`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation, **but Paper / Folia (`PaperConfig`) and Fabric / Quilt (`FabricConfig`) read token files as a single trimmed string**. Give each bridge backend a dedicated single-token `0600` file; never deploy a multi-line rotation file directly to a Paper, Folia, Fabric, or Quilt host.
+`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation. On Java, Paper/Folia (`PaperConfig`), Fabric/Quilt and NeoForge (`CanonicalAdapterConfig`), and Velocity (`VelocityConfig`) parse token files through `HttpServerConfig.parseFirstTokenLine(...)`: blank lines and `#` comments are skipped and the **first active token line** is used. They do not rotate across multiple tokens, so give each bridge backend a dedicated single-token `0600` file instead of a multi-token rotation file.
 
 ## Write path & idempotency boundaries
 

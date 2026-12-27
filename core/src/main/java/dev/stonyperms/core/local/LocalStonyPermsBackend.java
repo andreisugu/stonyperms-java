@@ -778,7 +778,7 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
 
     @Override
     public VerboseSessionResult createVerboseSession(String actor, String commandAlias) throws IOException {
-        return manager.createVerboseSession(actor, commandAlias);
+        return manager.createVerboseSessionStoppingRecording(actor, commandAlias);
     }
 
     @Override

@@ -7,16 +7,20 @@ import dev.stonyperms.core.ApiException;
 import dev.stonyperms.core.BulkConstraintRecord;
 import dev.stonyperms.core.BulkUpdateSummaryRecord;
 import dev.stonyperms.core.CheckResult;
+import dev.stonyperms.core.Decision;
 import dev.stonyperms.core.GroupRecord;
+import dev.stonyperms.core.GroupRef;
 import dev.stonyperms.core.MetaEntry;
 import dev.stonyperms.core.Node;
 import dev.stonyperms.core.ParentEntry;
+import dev.stonyperms.core.PermissionResolver;
 import dev.stonyperms.core.PriorityMeta;
 import dev.stonyperms.core.SearchResultRecord;
 import dev.stonyperms.core.Snapshot;
 import dev.stonyperms.core.TrackActionResult;
 import dev.stonyperms.core.TrackRecord;
 import dev.stonyperms.core.Tri;
+import dev.stonyperms.core.UserInfo;
 import dev.stonyperms.core.UserRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +30,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +64,7 @@ class ConformanceSuiteTest {
             groups.put(g.name().toLowerCase(Locale.ROOT), g);
         }
 
+        PermissionResolver resolver = new PermissionResolver();
         for (EvalSpecCase tc : spec.cases) {
             LocalPermissionEngine engine = new LocalPermissionEngine();
             if (tc.primaryGroupCalculation != null && !tc.primaryGroupCalculation.isEmpty()) {
@@ -80,6 +86,7 @@ class ConformanceSuiteTest {
             Map<String, String> contexts = tc.contexts == null ? Map.of() : tc.contexts;
 
             if (tc.checks != null) {
+                Snapshot bridgeSnapshot = bridgeUserSnapshot(engine, user, groups, contexts, tc.now);
                 for (EvalCheck chk : tc.checks) {
                     LocalPermissionEngine.EngineCheckResult got =
                             engine.evaluateAt(user, groups, chk.permission, contexts, tc.now);
@@ -87,6 +94,12 @@ class ConformanceSuiteTest {
                             tc.name + " perm=" + chk.permission + " result");
                     assertEquals(chk.source, got.source(),
                             tc.name + " perm=" + chk.permission + " source");
+
+                    Decision bridgeGot = resolver.resolve(bridgeSnapshot, chk.permission, contexts, tc.now);
+                    assertEquals(parseTri(chk.expected), bridgeGot.value(),
+                            tc.name + " bridge perm=" + chk.permission + " result");
+                    assertEquals(chk.source, bridgeGot.source(),
+                            tc.name + " bridge perm=" + chk.permission + " source");
                 }
             }
             if (tc.groupChecks != null) {
@@ -98,6 +111,15 @@ class ConformanceSuiteTest {
                             tc.name + " group=" + gchk.group + " perm=" + gchk.permission + " result");
                     assertEquals(gchk.source, got.source(),
                             tc.name + " group=" + gchk.group + " perm=" + gchk.permission + " source");
+
+                    Snapshot bridgeGroupSnapshot =
+                            bridgeGroupSnapshot(engine, grp, groups, contexts, tc.now);
+                    Decision bridgeGot =
+                            resolver.resolve(bridgeGroupSnapshot, gchk.permission, contexts, tc.now);
+                    assertEquals(parseTri(gchk.expected), bridgeGot.value(),
+                            tc.name + " bridge group=" + gchk.group + " perm=" + gchk.permission + " result");
+                    assertEquals(gchk.source, bridgeGot.source(),
+                            tc.name + " bridge group=" + gchk.group + " perm=" + gchk.permission + " source");
                 }
             }
             if (tc.expectedPrimaryGroup != null && !tc.expectedPrimaryGroup.isEmpty()) {
@@ -335,6 +357,79 @@ class ConformanceSuiteTest {
         }
     }
 
+    @Test
+    void conformanceOfflineUuidVectors() throws Exception {
+        OfflineUuidsSpecFile doc = GSON.fromJson(readSpec("conformance/offline_uuids.json"), OfflineUuidsSpecFile.class);
+        assertNotNull(doc);
+        assertNotNull(doc.vectors);
+        assertFalse(doc.vectors.isEmpty());
+        for (OfflineUuidVector v : doc.vectors) {
+            UUID got = LocalPermissionManager.offlinePlayerUuid(v.name);
+            assertEquals(v.uuid, got.toString(), "offline UUID for " + v.name);
+            assertEquals(3, got.version(), "UUIDv3 version for " + v.name);
+            assertEquals(2, got.variant(), "RFC 4122 variant for " + v.name);
+        }
+    }
+
+    private static Snapshot bridgeUserSnapshot(
+            LocalPermissionEngine engine,
+            UserRecord user,
+            Map<String, GroupRecord> groups,
+            Map<String, String> contexts,
+            long now) {
+        if (user == null) {
+            return null;
+        }
+        List<GroupRecord> resolved = engine.resolveInheritedGroups(user, groups, contexts, now);
+        List<GroupRef> groupRefs = new ArrayList<>(resolved.size());
+        List<Node> nodes = new ArrayList<>();
+        for (Node n : user.nodes()) {
+            if (!n.isExpired(now) && n.matchesContext(contexts)) {
+                nodes.add(new Node(n.key(), n.value(), n.contexts(), n.expiry(), "user", 0, true));
+            }
+        }
+        for (GroupRecord g : resolved) {
+            groupRefs.add(new GroupRef(g.name(), g.effectiveDisplayName(), g.weight()));
+            for (Node n : g.nodes()) {
+                if (!n.isExpired(now) && n.matchesContext(contexts)) {
+                    nodes.add(new Node(
+                            n.key(), n.value(), n.contexts(), n.expiry(), "group:" + g.name(), g.weight(), false));
+                }
+            }
+        }
+        String primary = engine.resolvePrimaryGroupAt(user, groups, contexts, "default", now);
+        Map<String, String> meta = engine.resolveAllMetaAt(user, groups, contexts, now);
+        String prefix = engine.getPrefixAt(user, groups, contexts, now);
+        String suffix = engine.getSuffixAt(user, groups, contexts, now);
+        UserInfo info = new UserInfo(
+                user.uuid() == null ? "" : user.uuid().toString(),
+                user.username(), primary, false, meta, prefix, suffix);
+        return new Snapshot(1, 0, "", 30, info, groupRefs, nodes);
+    }
+
+    private static Snapshot bridgeGroupSnapshot(
+            LocalPermissionEngine engine,
+            GroupRecord root,
+            Map<String, GroupRecord> groups,
+            Map<String, String> contexts,
+            long now) {
+        List<GroupRecord> hierarchy = engine.resolveGroupHierarchy(root, groups, contexts, now);
+        List<GroupRef> groupRefs = new ArrayList<>(hierarchy.size());
+        List<Node> nodes = new ArrayList<>();
+        for (GroupRecord g : hierarchy) {
+            groupRefs.add(new GroupRef(g.name(), g.effectiveDisplayName(), g.weight()));
+            for (Node n : g.nodes()) {
+                if (!n.isExpired(now) && n.matchesContext(contexts)) {
+                    nodes.add(new Node(
+                            n.key(), n.value(), n.contexts(), n.expiry(), "group:" + g.name(), g.weight(), false));
+                }
+            }
+        }
+        UserInfo info = new UserInfo(
+                "00000000-0000-0000-0000-000000000000", "", root.name(), true, Map.of(), "", "");
+        return new Snapshot(1, 0, "", 30, info, groupRefs, nodes);
+    }
+
     private static void copyInteropResource(String rel, Path target) throws IOException {
         Files.writeString(target, readSpec("conformance/interop_storage/" + rel), StandardCharsets.UTF_8);
     }
@@ -499,5 +594,14 @@ class ConformanceSuiteTest {
         String expectedTrack;
         List<String> expectedTrackGroups;
         int expectedGroupsCount;
+    }
+
+    private static final class OfflineUuidsSpecFile {
+        List<OfflineUuidVector> vectors;
+    }
+
+    private static final class OfflineUuidVector {
+        String name;
+        String uuid;
     }
 }

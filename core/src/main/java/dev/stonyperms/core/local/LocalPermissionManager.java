@@ -76,7 +76,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * Thread-safe standalone StonyPerms permission manager coordinating disk persistence,
@@ -1193,6 +1192,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (track.groups().isEmpty()) {
                 throw new ApiException(400, "track_empty", "track contains no groups: " + trackName);
             }
+            long now = nowEpoch();
             UserRecord u = resolveUserLockedForWrite(idOrName, createIfMissingUuid);
             for (String g : track.groups()) {
                 if (u.primaryGroup().equalsIgnoreCase(g)) {
@@ -1200,7 +1200,8 @@ public final class LocalPermissionManager implements AutoCloseable {
                     continue;
                 }
                 for (ParentEntry p : u.parents()) {
-                    if (p.group().equalsIgnoreCase(g)) {
+                    // Only unexpired, global/active-context parents count as the current rung.
+                    if (p.group().equalsIgnoreCase(g) && !p.isExpired(now) && p.matchesContext(Map.of())) {
                         fromGroup = g;
                         break;
                     }
@@ -1231,7 +1232,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (!fromGroup.isEmpty()) {
                 boolean hasPermanent = false;
                 for (ParentEntry p : parents) {
-                    if (p.contexts().isEmpty() && p.group().equalsIgnoreCase(fromGroup)) {
+                    if (p.contexts().isEmpty() && !p.isExpired(now) && p.group().equalsIgnoreCase(fromGroup)) {
                         if (p.expiry() <= 0L) {
                             hasPermanent = true;
                             break;
@@ -1247,7 +1248,7 @@ public final class LocalPermissionManager implements AutoCloseable {
                 parents = removeParentList(parents, fromGroup, Map.of(), false).list;
             }
             parents = addParentWithModifier(
-                    parents, new ParentEntry(nextGroup, preservedExpiry, Map.of()), "replace", nowEpoch());
+                    parents, new ParentEntry(nextGroup, preservedExpiry, Map.of()), "replace", now);
             UserRecord updated = new UserRecord(
                     u.uuid(), u.username(), nextGroup, parents, u.nodes(),
                     u.meta(), u.prefixes(), u.suffixes(), u.metaEntries());
@@ -1279,7 +1280,8 @@ public final class LocalPermissionManager implements AutoCloseable {
         return mutateUser(idOrName, actor, createIfMissingUuid, (u, out) -> {
             List<Node> nodes = (cleanScope.equals("all") || cleanScope.equals("permissions")) ? List.of() : u.nodes();
             List<ParentEntry> parents = (cleanScope.equals("all") || cleanScope.equals("parents")) ? List.of() : u.parents();
-            String primary = cleanScope.equals("all") ? config.defaultGroup() : u.primaryGroup();
+            String primary = (cleanScope.equals("all") || cleanScope.equals("parents"))
+                    ? config.defaultGroup() : u.primaryGroup();
             Map<String, String> meta = (cleanScope.equals("all") || cleanScope.equals("meta")) ? Map.of() : u.meta();
             List<MetaEntry> entries = (cleanScope.equals("all") || cleanScope.equals("meta")) ? List.of() : u.metaEntries();
             List<PriorityMeta> prefixes = (cleanScope.equals("all") || cleanScope.equals("meta")) ? List.of() : u.prefixes();
@@ -1538,19 +1540,84 @@ public final class LocalPermissionManager implements AutoCloseable {
             throw new ApiException(400, "cannot_delete_default", "cannot delete the default group");
         }
         long rev;
+        boolean cascaded;
         rw.writeLock().lock();
         try {
             if (!groups.containsKey(key)) {
                 throw new ApiException(404, "group_not_found", "group not found");
             }
-            storage.deleteGroup(key);
+            String fallbackPrimary = config.defaultGroup();
+            Map<UUID, UserRecord> updatedUsers = new LinkedHashMap<>();
+            for (UserRecord u : users.values()) {
+                boolean parentMatch = hasParentRef(u.parents(), key);
+                boolean primaryMatch = u.primaryGroup().equalsIgnoreCase(key);
+                if (!parentMatch && !primaryMatch) {
+                    continue;
+                }
+                updatedUsers.put(u.uuid(), new UserRecord(
+                        u.uuid(),
+                        u.username(),
+                        primaryMatch ? fallbackPrimary : u.primaryGroup(),
+                        parentMatch ? removeParentRefs(u.parents(), key) : u.parents(),
+                        u.nodes(),
+                        u.meta(),
+                        u.prefixes(),
+                        u.suffixes(),
+                        u.metaEntries()));
+            }
+            Map<String, GroupRecord> updatedGroups = new LinkedHashMap<>();
+            for (GroupRecord g : groups.values()) {
+                if (g.name().equalsIgnoreCase(key) || !hasParentRef(g.parents(), key)) {
+                    continue;
+                }
+                updatedGroups.put(g.name(), new GroupRecord(
+                        g.name(), g.displayName(), g.weight(),
+                        removeParentRefs(g.parents(), key),
+                        g.nodes(), g.meta(), g.prefixes(), g.suffixes(), g.metaEntries()));
+            }
+            Map<String, TrackRecord> updatedTracks = new LinkedHashMap<>();
+            for (TrackRecord t : tracks.values()) {
+                if (!hasTrackGroupRef(t.groups(), key)) {
+                    continue;
+                }
+                List<String> kept = new ArrayList<>(t.groups().size());
+                for (String g : t.groups()) {
+                    if (!g.equalsIgnoreCase(key)) {
+                        kept.add(g);
+                    }
+                }
+                updatedTracks.put(t.name(), new TrackRecord(t.name(), kept));
+            }
+
+            LocalStorage.Batch batch = new LocalStorage.Batch();
+            for (GroupRecord g : updatedGroups.values()) {
+                batch.saveGroup(g);
+            }
+            for (UserRecord u : updatedUsers.values()) {
+                batch.saveUser(u);
+            }
+            for (TrackRecord t : updatedTracks.values()) {
+                batch.saveTrack(t);
+            }
+            batch.deleteGroup(key);
+            storage.applyBatch(batch);
+
             groups.remove(key);
+            groups.putAll(updatedGroups);
+            users.putAll(updatedUsers);
+            tracks.putAll(updatedTracks);
+            rebuildNameToUuidLocked();
             rev = revision.incrementAndGet();
             logActionLocked(actor, "group", key, "Deleted group " + key);
+            cascaded = !updatedGroups.isEmpty() || !updatedUsers.isEmpty() || !updatedTracks.isEmpty();
         } finally {
             rw.writeLock().unlock();
         }
-        notifyEvent(new ChangeEvent(rev, "group_deleted", "", "", key, "", safeActor(actor), nowEpoch()));
+        long ts = nowEpoch();
+        notifyEvent(new ChangeEvent(rev, "group_deleted", "", "", key, "", safeActor(actor), ts));
+        if (cascaded) {
+            notifyEvent(new ChangeEvent(rev, "reload", "", "", "", "", safeActor(actor), ts));
+        }
         return MutationResult.forDelete(rev, false, true);
     }
 
@@ -1629,23 +1696,26 @@ public final class LocalPermissionManager implements AutoCloseable {
                         u.nodes(), u.meta(), u.prefixes(), u.suffixes(), u.metaEntries()));
             }
 
-            storage.saveGroup(renamed);
+            LocalStorage.Batch batch = new LocalStorage.Batch();
+            batch.saveGroup(renamed);
             for (GroupRecord gCopy : updatedGroups.values()) {
-                storage.saveGroup(gCopy);
+                batch.saveGroup(gCopy);
             }
             for (TrackRecord tCopy : updatedTracks.values()) {
-                storage.saveTrack(tCopy);
+                batch.saveTrack(tCopy);
             }
             for (UserRecord uCopy : updatedUsers.values()) {
-                storage.saveUser(uCopy);
+                batch.saveUser(uCopy);
             }
-            storage.deleteGroup(cleanOld);
+            batch.deleteGroup(cleanOld);
+            storage.applyBatch(batch);
 
             groups.remove(cleanOld);
             groups.put(cleanNew, renamed);
             groups.putAll(updatedGroups);
             tracks.putAll(updatedTracks);
             users.putAll(updatedUsers);
+            rebuildNameToUuidLocked();
 
             rev = revision.incrementAndGet();
             logActionLocked(actor, "group", cleanNew, "Renamed group '" + cleanOld + "' to '" + cleanNew + "'");
@@ -2612,67 +2682,62 @@ public final class LocalPermissionManager implements AutoCloseable {
                 }
             }
 
+            Map<String, GroupRecord> nextGroups = new LinkedHashMap<>(groups);
+            Map<String, TrackRecord> nextTracks = new LinkedHashMap<>(tracks);
+            Map<UUID, UserRecord> nextUsers = new LinkedHashMap<>(users);
+            LocalStorage.Batch batch = new LocalStorage.Batch();
+
             for (GroupRecord g : cleanGroups) {
-                GroupRecord existing = groups.get(g.name());
+                GroupRecord existing = nextGroups.get(g.name());
                 if (existing != null && editorEqual(JsonLocalStorage.toStoredGroup(existing), JsonLocalStorage.toStoredGroup(g))) {
                     continue;
                 }
-                storage.saveGroup(g);
-                groups.put(g.name(), g);
+                batch.saveGroup(g);
+                nextGroups.put(g.name(), g);
                 groupsUpdated++;
             }
             for (String delName : delGroupSet) {
-                if (!groups.containsKey(delName)) {
+                if (!nextGroups.containsKey(delName)) {
                     continue;
                 }
-                storage.deleteGroup(delName);
-                groups.remove(delName);
+                batch.deleteGroup(delName);
+                nextGroups.remove(delName);
                 groupsDeleted++;
             }
 
             for (TrackRecord t : cleanTracks) {
-                TrackRecord existing = tracks.get(t.name());
+                TrackRecord existing = nextTracks.get(t.name());
                 if (existing != null && editorEqual(JsonLocalStorage.toStoredTrack(existing), JsonLocalStorage.toStoredTrack(t))) {
                     continue;
                 }
-                storage.saveTrack(t);
-                tracks.put(t.name(), t);
+                batch.saveTrack(t);
+                nextTracks.put(t.name(), t);
                 tracksUpdated++;
             }
             for (String delName : delTrackSet) {
-                if (!tracks.containsKey(delName)) {
+                if (!nextTracks.containsKey(delName)) {
                     continue;
                 }
-                storage.deleteTrack(delName);
-                tracks.remove(delName);
+                batch.deleteTrack(delName);
+                nextTracks.remove(delName);
                 tracksDeleted++;
             }
 
             for (UserRecord u : cleanUsers) {
-                UserRecord existing = users.get(u.uuid());
+                UserRecord existing = nextUsers.get(u.uuid());
                 if (existing != null && editorEqual(JsonLocalStorage.toStoredUser(existing), JsonLocalStorage.toStoredUser(u))) {
                     continue;
                 }
-                storage.saveUser(u);
-                if (existing != null && !existing.username().isEmpty() && !existing.username().equalsIgnoreCase(u.username())) {
-                    nameToUuid.remove(existing.username().toLowerCase(Locale.ROOT));
-                }
-                users.put(u.uuid(), u);
-                if (!u.username().isEmpty()) {
-                    nameToUuid.put(u.username().toLowerCase(Locale.ROOT), u.uuid());
-                }
+                batch.saveUser(u);
+                nextUsers.put(u.uuid(), u);
                 usersUpdated++;
             }
             for (UUID delId : delUserSet) {
-                UserRecord existing = users.get(delId);
-                if (existing == null) {
+                if (!nextUsers.containsKey(delId)) {
                     continue;
                 }
-                storage.deleteUser(delId);
-                if (!existing.username().isEmpty()) {
-                    nameToUuid.remove(existing.username().toLowerCase(Locale.ROOT));
-                }
-                users.remove(delId);
+                batch.deleteUser(delId);
+                nextUsers.remove(delId);
                 usersDeleted++;
             }
 
@@ -2680,6 +2745,15 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (totalChanges == 0) {
                 return new EditorApplyResult(true, revision.get(), 0, 0, 0, 0, 0, 0);
             }
+            storage.applyBatch(batch);
+            groups.clear();
+            groups.putAll(nextGroups);
+            tracks.clear();
+            tracks.putAll(nextTracks);
+            users.clear();
+            users.putAll(nextUsers);
+            rebuildNameToUuidLocked();
+
             rev = revision.incrementAndGet();
             logActionLocked(effActor, "general", "web-editor", String.format(
                     "Applied web edits (%d groups updated, %d groups deleted, %d tracks updated, %d tracks deleted, %d users updated, %d users deleted)",
@@ -2840,7 +2914,7 @@ public final class LocalPermissionManager implements AutoCloseable {
     // -------------------------------------------------------------------------
 
     private static final class NativeExportBundle {
-        int schemaVersion = SCHEMA_VERSION;
+        int schemaVersion;
         long exportedAt;
         String exportedBy;
         List<JsonLocalStorage.StoredGroup> groups;
@@ -3020,6 +3094,11 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (parsed == null) {
                 throw new ApiException(400, "invalid_bundle", "export file is empty");
             }
+            if (parsed.schemaVersion != SCHEMA_VERSION) {
+                throw new ApiException(400, "invalid_bundle",
+                        "unsupported export schemaVersion " + parsed.schemaVersion
+                                + " (this adapter reads " + SCHEMA_VERSION + ")");
+            }
             importGroups = new ArrayList<>();
             if (parsed.groups != null) {
                 for (JsonLocalStorage.StoredGroup sg : parsed.groups) {
@@ -3060,6 +3139,11 @@ public final class LocalPermissionManager implements AutoCloseable {
 
         rw.writeLock().lock();
         try {
+            Map<String, GroupRecord> nextGroups = new LinkedHashMap<>(groups);
+            Map<String, TrackRecord> nextTracks = new LinkedHashMap<>(tracks);
+            Map<UUID, UserRecord> nextUsers = new LinkedHashMap<>(users);
+            LocalStorage.Batch batch = new LocalStorage.Batch();
+
             if (replace) {
                 Set<String> keepGroups = new HashSet<>();
                 keepGroups.add("default");
@@ -3067,10 +3151,10 @@ public final class LocalPermissionManager implements AutoCloseable {
                 for (GroupRecord g : importGroups) {
                     keepGroups.add(g.name().toLowerCase(Locale.ROOT));
                 }
-                for (String existing : new ArrayList<>(groups.keySet())) {
+                for (String existing : new ArrayList<>(nextGroups.keySet())) {
                     if (!keepGroups.contains(existing)) {
-                        storage.deleteGroup(existing);
-                        groups.remove(existing);
+                        batch.deleteGroup(existing);
+                        nextGroups.remove(existing);
                     }
                 }
 
@@ -3078,10 +3162,10 @@ public final class LocalPermissionManager implements AutoCloseable {
                 for (TrackRecord t : importTracks) {
                     keepTracks.add(t.name().toLowerCase(Locale.ROOT));
                 }
-                for (String existing : new ArrayList<>(tracks.keySet())) {
+                for (String existing : new ArrayList<>(nextTracks.keySet())) {
                     if (!keepTracks.contains(existing)) {
-                        storage.deleteTrack(existing);
-                        tracks.remove(existing);
+                        batch.deleteTrack(existing);
+                        nextTracks.remove(existing);
                     }
                 }
 
@@ -3089,10 +3173,10 @@ public final class LocalPermissionManager implements AutoCloseable {
                 for (UserRecord u : importUsers) {
                     keepUsers.add(u.uuid());
                 }
-                for (UUID existing : new ArrayList<>(users.keySet())) {
+                for (UUID existing : new ArrayList<>(nextUsers.keySet())) {
                     if (!keepUsers.contains(existing)) {
-                        storage.deleteUser(existing);
-                        users.remove(existing);
+                        batch.deleteUser(existing);
+                        nextUsers.remove(existing);
                     }
                 }
             }
@@ -3103,38 +3187,41 @@ public final class LocalPermissionManager implements AutoCloseable {
                 GroupRecord normalized = new GroupRecord(
                         name, g.displayName(), g.weight(), g.parents(), g.nodes(),
                         g.meta(), g.prefixes(), g.suffixes(), g.metaEntries());
-                storage.saveGroup(normalized);
-                groups.put(name, normalized);
+                batch.saveGroup(normalized);
+                nextGroups.put(name, normalized);
                 importedGroups++;
             }
-            if (!groups.containsKey("default")) {
+            if (!nextGroups.containsKey("default")) {
                 GroupRecord def = new GroupRecord("default", "", 0, List.of(), List.of(), Map.of(), List.of(), List.of(), List.of());
-                storage.saveGroup(def);
-                groups.put("default", def);
+                batch.saveGroup(def);
+                nextGroups.put("default", def);
             }
 
             for (TrackRecord t : importTracks) {
                 String name = t.name().trim().toLowerCase(Locale.ROOT);
                 if (name.isEmpty()) continue;
                 TrackRecord normalized = new TrackRecord(name, t.groups());
-                storage.saveTrack(normalized);
-                tracks.put(name, normalized);
+                batch.saveTrack(normalized);
+                nextTracks.put(name, normalized);
                 importedTracks++;
             }
 
             for (UserRecord u : importUsers) {
                 if (u.uuid() == null || NIL_UUID.equals(u.uuid())) continue;
-                storage.saveUser(u);
-                users.put(u.uuid(), u);
+                batch.saveUser(u);
+                nextUsers.put(u.uuid(), u);
                 importedUsers++;
             }
 
-            nameToUuid.clear();
-            for (UserRecord u : users.values()) {
-                if (!u.username().isEmpty()) {
-                    nameToUuid.put(u.username().toLowerCase(Locale.ROOT), u.uuid());
-                }
-            }
+            storage.applyBatch(batch);
+
+            groups.clear();
+            groups.putAll(nextGroups);
+            tracks.clear();
+            tracks.putAll(nextTracks);
+            users.clear();
+            users.putAll(nextUsers);
+            rebuildNameToUuidLocked();
 
             rev = revision.incrementAndGet();
             logActionLocked(effActor, "general", fileLabel,
@@ -4019,44 +4106,169 @@ public final class LocalPermissionManager implements AutoCloseable {
         return value.contains(pattern);
     }
 
-    /** Approximates Go's path.Match (`*`, `?`, `[...]` without crossing `/`). */
-    private static boolean globMatches(String pattern, String target) {
-        StringBuilder regex = new StringBuilder("^");
-        int i = 0;
-        while (i < pattern.length()) {
-            char c = pattern.charAt(i);
-            switch (c) {
-                case '*' -> regex.append("[^/]*");
-                case '?' -> regex.append("[^/]");
-                case '\\' -> {
-                    if (i + 1 < pattern.length()) {
-                        regex.append(Pattern.quote(String.valueOf(pattern.charAt(++i))));
-                    } else {
-                        return false;
-                    }
+    private record GlobClass(boolean negated, List<int[]> ranges, List<Character> singles) {
+        boolean matches(char c) {
+            boolean hit = false;
+            for (char single : singles) {
+                if (single == c) {
+                    hit = true;
+                    break;
                 }
-                case '[' -> {
-                    int end = pattern.indexOf(']', i + 1);
-                    if (end < 0) {
-                        return false;
-                    }
-                    String cls = pattern.substring(i + 1, end);
-                    if (cls.startsWith("^")) {
-                        cls = "\\^" + cls.substring(1);
-                    }
-                    regex.append("[").append(cls).append("]");
-                    i = end;
-                }
-                default -> regex.append(Pattern.quote(String.valueOf(c)));
             }
-            i++;
+            if (!hit) {
+                for (int[] range : ranges) {
+                    if (c >= range[0] && c <= range[1]) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            return negated != hit;
         }
-        regex.append("$");
-        try {
-            return Pattern.compile(regex.toString()).matcher(target).matches();
-        } catch (PatternSyntaxException ignored) {
+    }
+
+    private record GlobToken(char kind, char literal, GlobClass charClass) {
+    }
+
+    /**
+     * Linear-time, non-backtracking glob matcher approximating Go's path.Match
+     * ({@code *}, {@code ?}, {@code [...]} with wildcards not crossing {@code /}).
+     * Dynamic programming over the token list guarantees polynomial time and zero
+     * regex-backtracking ReDoS risk.
+     */
+    private static boolean globMatches(String pattern, String target) {
+        if (pattern == null || target == null) {
             return false;
         }
+        List<GlobToken> tokens = new ArrayList<>();
+        int i = 0;
+        int plen = pattern.length();
+        while (i < plen) {
+            char c = pattern.charAt(i);
+            if (c == '*') {
+                while (i < plen && pattern.charAt(i) == '*') {
+                    i++;
+                }
+                tokens.add(new GlobToken('S', '\0', null));
+                continue;
+            }
+            if (c == '?') {
+                tokens.add(new GlobToken('Q', '\0', null));
+                i++;
+                continue;
+            }
+            if (c == '\\') {
+                if (i + 1 >= plen) {
+                    return false;
+                }
+                tokens.add(new GlobToken('L', pattern.charAt(i + 1), null));
+                i += 2;
+                continue;
+            }
+            if (c == '[') {
+                int start = i + 1;
+                boolean negated = false;
+                if (start < plen && pattern.charAt(start) == '^') {
+                    negated = true;
+                    start++;
+                }
+                List<int[]> ranges = new ArrayList<>();
+                List<Character> singles = new ArrayList<>();
+                int p = start;
+                boolean closed = false;
+                while (p < plen) {
+                    char ch = pattern.charAt(p);
+                    if (ch == ']' && p > start) {
+                        closed = true;
+                        break;
+                    }
+                    if (ch == '\\') {
+                        if (p + 1 >= plen) {
+                            return false;
+                        }
+                        ch = pattern.charAt(p + 1);
+                        p += 2;
+                    } else {
+                        p++;
+                    }
+                    if (p + 1 < plen && pattern.charAt(p) == '-' && pattern.charAt(p + 1) != ']') {
+                        int q = p + 1;
+                        char hi = pattern.charAt(q);
+                        int next = q + 1;
+                        if (hi == '\\') {
+                            if (next >= plen) {
+                                return false;
+                            }
+                            hi = pattern.charAt(next);
+                            next++;
+                        }
+                        if (ch > hi) {
+                            return false;
+                        }
+                        ranges.add(new int[]{ch, hi});
+                        p = next;
+                    } else {
+                        singles.add(ch);
+                    }
+                }
+                if (!closed || (ranges.isEmpty() && singles.isEmpty())) {
+                    return false;
+                }
+                tokens.add(new GlobToken('C', '\0', new GlobClass(negated, ranges, singles)));
+                i = p + 1;
+                continue;
+            }
+            tokens.add(new GlobToken('L', c, null));
+            i++;
+        }
+
+        int tlen = target.length();
+        boolean[] dp = new boolean[tlen + 1];
+        dp[0] = true;
+        for (GlobToken token : tokens) {
+            boolean[] next = new boolean[tlen + 1];
+            switch (token.kind()) {
+                case 'S' -> {
+                    next[0] = dp[0];
+                    for (int j = 1; j <= tlen; j++) {
+                        char tc = target.charAt(j - 1);
+                        next[j] = dp[j] || (next[j - 1] && tc != '/');
+                    }
+                }
+                case 'Q' -> {
+                    for (int j = 1; j <= tlen; j++) {
+                        next[j] = dp[j - 1] && target.charAt(j - 1) != '/';
+                    }
+                }
+                case 'L' -> {
+                    char want = token.literal();
+                    for (int j = 1; j <= tlen; j++) {
+                        next[j] = dp[j - 1] && target.charAt(j - 1) == want;
+                    }
+                }
+                case 'C' -> {
+                    GlobClass cls = token.charClass();
+                    for (int j = 1; j <= tlen; j++) {
+                        next[j] = dp[j - 1] && cls.matches(target.charAt(j - 1));
+                    }
+                }
+                default -> {
+                    return false;
+                }
+            }
+            boolean any = false;
+            for (boolean b : next) {
+                if (b) {
+                    any = true;
+                    break;
+                }
+            }
+            if (!any) {
+                return false;
+            }
+            dp = next;
+        }
+        return dp[tlen];
     }
 
     // Editor payload sanitizers matching stonyperms-gate/manager/web_sessions.go
@@ -4320,6 +4532,25 @@ public final class LocalPermissionManager implements AutoCloseable {
             }
         }
         return false;
+    }
+
+    private static List<ParentEntry> removeParentRefs(List<ParentEntry> parents, String target) {
+        List<ParentEntry> out = new ArrayList<>(parents.size());
+        for (ParentEntry p : parents) {
+            if (!p.group().equalsIgnoreCase(target)) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private void rebuildNameToUuidLocked() {
+        nameToUuid.clear();
+        for (UserRecord u : users.values()) {
+            if (!u.username().isEmpty()) {
+                nameToUuid.put(u.username().toLowerCase(Locale.ROOT), u.uuid());
+            }
+        }
     }
 
     private static boolean hasTrackGroupRef(List<String> groups, String target) {

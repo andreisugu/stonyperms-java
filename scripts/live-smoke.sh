@@ -729,7 +729,7 @@ PY
     session_json=$(curl -fsS -X POST \
         -H "Authorization: Bearer ${HUB_WRITE_TOKEN}" \
         -H "Content-Type: application/json" \
-        -d '{"actor":"smoke-suite","cmdLabel":"sp","filter":"all"}' \
+        -d '{"actor":"smoke-suite","commandAlias":"sp","filter":"all"}' \
         "${HUB_URL}/v1/editor/sessions")
     session_token=$(python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])' <<<"$session_json")
     [[ -n "$session_token" ]] || fail "Velocity editor session missing token: $session_json"

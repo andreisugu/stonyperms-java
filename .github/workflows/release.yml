@@ -10,6 +10,11 @@ on:
         description: 'Existing tag to rebuild (for example v0.4.0)'
         required: true
         type: string
+      publish_curseforge:
+        description: 'Also upload Fabric & NeoForge jars to CurseForge'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -114,8 +119,15 @@ jobs:
           # the tag on disk, so the writer that executes is the tag's copy and github.sha is
           # the branch tip. GITHUB_SHA cannot be reassigned through GITHUB_ENV -- it is a
           # protected default variable -- but a per-command environment does reach the writer.
-          GITHUB_SHA=$(git rev-parse HEAD) \
+          built_sha=$(git rev-parse HEAD)
+          GITHUB_SHA="$built_sha" \
             ./scripts/write-release-body.sh versioned "$VERSION" dist/SHA256SUMS body.md "$previous_tag"
+
+          ./scripts/generate-release-notes.sh "$TAG" "$previous_tag" "$GITHUB_REPOSITORY" "$built_sha" > curseforge-changelog.md
+          if [[ -n "$previous_tag" ]]; then
+            printf '\n**Full changelog**: %s/%s/compare/%s...%s\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous_tag" "$TAG" >> curseforge-changelog.md
+          fi
 
       - name: Create GitHub Release
         env:
@@ -157,3 +169,14 @@ jobs:
 
           gh release view "$TAG" --json tagName,isPrerelease,targetCommitish,url,assets \
             --jq '"\(.tagName) prerelease=\(.isPrerelease) target=\(.targetCommitish) url=\(.url) assets=\([.assets[].name] | sort | join(","))"'
+
+      - name: Publish Fabric & NeoForge to CurseForge
+        if: github.event_name == 'push' || inputs.publish_curseforge
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: |
+          python3 ./scripts/publish-curseforge.py \
+            --project-id 1910389 \
+            --version "$VERSION" \
+            --dist dist \
+            --changelog curseforge-changelog.md

@@ -140,7 +140,7 @@ public final class StonyPermsVaultChat extends Chat {
             return;
         }
         if (prefix == null) {
-            api.removeGroupPrefix(group, DEFAULT_VAULT_AFFIX_PRIORITY, api.defaultActor(), null);
+            api.removeGroupPrefix(group, DEFAULT_VAULT_AFFIX_PRIORITY, null, worldContexts.apply(world), false, api.defaultActor(), null);
         } else {
             api.setGroupPrefix(
                     group, DEFAULT_VAULT_AFFIX_PRIORITY, prefix, 0L, 0L, worldContexts.apply(world), api.defaultActor(), null);
@@ -160,7 +160,7 @@ public final class StonyPermsVaultChat extends Chat {
             return;
         }
         if (suffix == null) {
-            api.removeGroupSuffix(group, DEFAULT_VAULT_AFFIX_PRIORITY, api.defaultActor(), null);
+            api.removeGroupSuffix(group, DEFAULT_VAULT_AFFIX_PRIORITY, null, worldContexts.apply(world), false, api.defaultActor(), null);
         } else {
             api.setGroupSuffix(
                     group, DEFAULT_VAULT_AFFIX_PRIORITY, suffix, 0L, 0L, worldContexts.apply(world), api.defaultActor(), null);
@@ -255,10 +255,11 @@ public final class StonyPermsVaultChat extends Chat {
             return;
         }
         String target = resolveTarget(playerName);
+        Map<String, String> contexts = worldContexts.apply(world);
         if (value == null) {
-            api.unsetMeta(target, node);
+            api.unsetMeta(target, node, contexts, false, api.defaultActor(), null);
         } else {
-            api.setMeta(target, node, value);
+            api.setMeta(target, node, value, 0L, 0L, contexts, null, api.defaultActor(), null);
         }
     }
 
@@ -268,10 +269,11 @@ public final class StonyPermsVaultChat extends Chat {
             return;
         }
         String target = player.getUniqueId().toString();
+        Map<String, String> contexts = worldContexts.apply(world);
         if (value == null) {
-            api.unsetMeta(target, node);
+            api.unsetMeta(target, node, contexts, false, api.defaultActor(), null);
         } else {
-            api.setMeta(target, node, value);
+            api.setMeta(target, node, value, 0L, 0L, contexts, null, api.defaultActor(), null);
         }
     }
 
@@ -355,10 +357,11 @@ public final class StonyPermsVaultChat extends Chat {
         if (!api.isWriteEnabled() || group == null || group.isBlank() || node == null || node.isBlank()) {
             return;
         }
+        Map<String, String> contexts = worldContexts.apply(world);
         if (value == null) {
-            api.unsetGroupMeta(group, node, api.defaultActor(), null);
+            api.unsetGroupMeta(group, node, contexts, false, api.defaultActor(), null);
         } else {
-            api.setGroupMeta(group, node, value, api.defaultActor(), null);
+            api.setGroupMeta(group, node, value, 0L, 0L, contexts, null, api.defaultActor(), null);
         }
     }
 
@@ -369,9 +372,9 @@ public final class StonyPermsVaultChat extends Chat {
     private void setPlayerAffix(String target, boolean isPrefix, String value, Map<String, String> contexts) {
         if (value == null) {
             if (isPrefix) {
-                api.removePrefix(target, DEFAULT_VAULT_AFFIX_PRIORITY);
+                api.removePrefix(target, DEFAULT_VAULT_AFFIX_PRIORITY, null, contexts, false, api.defaultActor(), null);
             } else {
-                api.removeSuffix(target, DEFAULT_VAULT_AFFIX_PRIORITY);
+                api.removeSuffix(target, DEFAULT_VAULT_AFFIX_PRIORITY, null, contexts, false, api.defaultActor(), null);
             }
         } else {
             if (isPrefix) {

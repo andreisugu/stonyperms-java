@@ -53,4 +53,30 @@ class FabricDisplayManagerTest {
         assertTrue(ownerTeam.compareTo(vipTeam) < 0,
                 "ownerTeam " + ownerTeam + " should sort before vipTeam " + vipTeam);
     }
+
+    @Test
+    void supportsNegativeWeightsHexTeamColorsAndDoesNotHijackForeignTeams() {
+        Snapshot member = new Snapshot(1, 1L, "", 60,
+                new UserInfo("u1", "A", "default", false, Map.of(), "&7", ""),
+                List.of(new GroupRef("default", "Default", 0)), List.of());
+        Snapshot negative = new Snapshot(1, 1L, "", 60,
+                new UserInfo("u2", "B", "muted", false, Map.of(), "&8", ""),
+                List.of(new GroupRef("muted", "Muted", -50)), List.of());
+        String memberTeam = FabricDisplayManager.teamNameFor(member);
+        String negTeam = FabricDisplayManager.teamNameFor(negative);
+        assertTrue(memberTeam.length() <= 16 && negTeam.length() <= 16);
+        assertTrue(memberTeam.compareTo(negTeam) < 0,
+                "weight 0 (" + memberTeam + ") should sort before weight -50 (" + negTeam + ")");
+
+        // Hex prefixes map to nearest vanilla TeamColor.
+        assertEquals(Optional.of(TeamColor.RED), FabricLegacyText.trailingTeamColor("&#FF5555[Admin] "));
+        assertEquals(Optional.of(TeamColor.GREEN), FabricLegacyText.trailingTeamColor("&x&5&5&f&f&5&5[VIP] "));
+        assertEquals(Optional.of(TeamColor.GOLD), FabricLegacyText.trailingTeamColor("&#FFAA00[Helper] "));
+
+        // Never hijack a player already placed in another mod's non-sp_ team.
+        assertTrue(FabricDisplayManager.canManageExistingTeam(null));
+        assertTrue(FabricDisplayManager.canManageExistingTeam("sp_7ffff_abc1234"));
+        org.junit.jupiter.api.Assertions.assertFalse(FabricDisplayManager.canManageExistingTeam("other_mod_team"));
+        org.junit.jupiter.api.Assertions.assertFalse(FabricDisplayManager.canManageExistingTeam("vanish"));
+    }
 }

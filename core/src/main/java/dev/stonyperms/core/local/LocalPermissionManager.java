@@ -792,6 +792,12 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     public MutationResult resolveOrCreateUser(
             UUID uuid, String username, String primaryGroup, boolean createOffline, String actor) throws IOException {
+        return resolveOrCreateUser(uuid, username, primaryGroup, createOffline, actor, true);
+    }
+
+    public MutationResult resolveOrCreateUser(
+            UUID uuid, String username, String primaryGroup, boolean createOffline, String actor, boolean audit)
+            throws IOException {
         UUID resolvedId = uuid;
         String cleanName = username == null ? "" : username.trim();
         if (resolvedId == null) {
@@ -836,7 +842,9 @@ public final class LocalPermissionManager implements AutoCloseable {
                 users.put(finalUuid, updated);
                 nameToUuid.put(cleanName.toLowerCase(Locale.ROOT), finalUuid);
                 rev = revision.incrementAndGet();
-                logActionLocked(actor, "user", userLogTarget(updated), "Updated username to " + cleanName);
+                if (audit) {
+                    logActionLocked(actor, "user", userLogTarget(updated), "Updated username to " + cleanName);
+                }
                 saved = updated;
             } else {
                 created = true;
@@ -849,8 +857,10 @@ public final class LocalPermissionManager implements AutoCloseable {
                     nameToUuid.put(cleanName.toLowerCase(Locale.ROOT), finalUuid);
                 }
                 rev = revision.incrementAndGet();
-                logActionLocked(actor, "user", userLogTarget(createdRec),
-                        "Created user (primaryGroup: " + effPrimary + ")");
+                if (audit) {
+                    logActionLocked(actor, "user", userLogTarget(createdRec),
+                            "Created user (primaryGroup: " + effPrimary + ")");
+                }
                 saved = createdRec;
             }
         } finally {
@@ -915,7 +925,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (!groups.containsKey(cleanGroup)) {
                 throw new ApiException(404, "group_not_found", "group not found: " + cleanGroup);
             }
-            List<ParentEntry> base = effectiveMode == ParentMode.SET ? new ArrayList<>() : u.parents();
+            List<ParentEntry> base = baseParentsForMode(u.parents(), effectiveMode, cleanCtx);
             List<ParentEntry> updatedParents = addParentWithModifier(
                     base, new ParentEntry(cleanGroup, effExpiry, cleanCtx), tempMod, now);
             String primary = setPrimary ? cleanGroup : u.primaryGroup();
@@ -1807,7 +1817,7 @@ public final class LocalPermissionManager implements AutoCloseable {
                 throw new ApiException(400, "invalid_parent",
                         "group inheritance cycle: '" + cleanGroup + "' cannot inherit from '" + cleanParent + "'");
             }
-            List<ParentEntry> base = effectiveMode == ParentMode.SET ? new ArrayList<>() : g.parents();
+            List<ParentEntry> base = baseParentsForMode(g.parents(), effectiveMode, cleanCtx);
             List<ParentEntry> nextParents = addParentWithModifier(
                     base, new ParentEntry(cleanParent, effExpiry, cleanCtx), tempMod, now);
             out.next = new GroupRecord(
@@ -2528,7 +2538,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         return code;
     }
 
-    public EditorApplyResult applyEditorFile(String rawName, String actor) throws IOException {
+    public static String readEditorEditFile(Path baseDir, String rawName) throws IOException {
         String name = rawName == null ? "" : rawName.trim();
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)
                 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
@@ -2538,7 +2548,10 @@ public final class LocalPermissionManager implements AutoCloseable {
         if (!name.toLowerCase(Locale.ROOT).endsWith(".spedit")) {
             name = name + ".spedit";
         }
-        Path importsDir = config.storageDir().resolve("imports");
+        if (baseDir == null) {
+            throw new ApiException(400, "invalid_code", "could not read " + name);
+        }
+        Path importsDir = baseDir.resolve("imports");
         if (!Files.isDirectory(importsDir)) {
             throw new ApiException(400, "invalid_code", "could not read " + name);
         }
@@ -2547,7 +2560,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         if (!realImportsDir.equals(path.getParent())) {
             throw new ApiException(400, "invalid_code", "invalid .spedit file name");
         }
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path)) {
+        if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new ApiException(400, "invalid_code", "could not read " + name);
         }
         Path realPath;
@@ -2567,6 +2580,11 @@ public final class LocalPermissionManager implements AutoCloseable {
         if (code.isEmpty()) {
             throw new ApiException(400, "invalid_apply_code", "the .spedit file is empty");
         }
+        return code;
+    }
+
+    public EditorApplyResult applyEditorFile(String rawName, String actor) throws IOException {
+        String code = readEditorEditFile(config.storageDir(), rawName);
         return applyEditorCode(code, actor);
     }
 
@@ -3103,7 +3121,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (parsed.groups != null) {
                 for (JsonLocalStorage.StoredGroup sg : parsed.groups) {
                     if (sg != null && sg.name != null && !sg.name.isBlank()) {
-                        importGroups.add(JsonLocalStorage.fromStoredGroup(sg));
+                        importGroups.add(sanitizeEditorGroup(sg));
                     }
                 }
             }
@@ -3119,16 +3137,23 @@ public final class LocalPermissionManager implements AutoCloseable {
             if (parsed.users != null) {
                 for (JsonLocalStorage.StoredUser su : parsed.users) {
                     if (su != null && su.uuid != null && !su.uuid.isBlank()) {
-                        try {
-                            UUID uid = UUID.fromString(su.uuid.trim());
-                            if (!NIL_UUID.equals(uid)) {
-                                importUsers.add(JsonLocalStorage.fromStoredUser(su));
-                            }
-                        } catch (IllegalArgumentException ignored) {
+                        UserRecord sanitized = sanitizeEditorUser(su);
+                        if (!NIL_UUID.equals(sanitized.uuid())) {
+                            importUsers.add(sanitized);
                         }
                     }
                 }
             }
+        }
+
+        List<GroupRecord> sanitizedGroups = new ArrayList<>(importGroups.size());
+        for (GroupRecord g : importGroups) {
+            sanitizedGroups.add(sanitizeEditorGroup(JsonLocalStorage.toStoredGroup(g)));
+        }
+        List<UserRecord> sanitizedUsers = new ArrayList<>(importUsers.size());
+        for (UserRecord u : importUsers) {
+            if (u.uuid() == null || NIL_UUID.equals(u.uuid())) continue;
+            sanitizedUsers.add(sanitizeEditorUser(JsonLocalStorage.toStoredUser(u)));
         }
 
         int importedGroups = 0;
@@ -3136,6 +3161,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         int importedUsers = 0;
         long rev;
         String fileLabel = resolved.path().getFileName().toString();
+        String configuredDefault = config.defaultGroup();
 
         rw.writeLock().lock();
         try {
@@ -3146,10 +3172,9 @@ public final class LocalPermissionManager implements AutoCloseable {
 
             if (replace) {
                 Set<String> keepGroups = new HashSet<>();
-                keepGroups.add("default");
-                keepGroups.add(config.defaultGroup());
-                for (GroupRecord g : importGroups) {
-                    keepGroups.add(g.name().toLowerCase(Locale.ROOT));
+                keepGroups.add(configuredDefault);
+                for (GroupRecord g : sanitizedGroups) {
+                    keepGroups.add(g.name());
                 }
                 for (String existing : new ArrayList<>(nextGroups.keySet())) {
                     if (!keepGroups.contains(existing)) {
@@ -3160,7 +3185,7 @@ public final class LocalPermissionManager implements AutoCloseable {
 
                 Set<String> keepTracks = new HashSet<>();
                 for (TrackRecord t : importTracks) {
-                    keepTracks.add(t.name().toLowerCase(Locale.ROOT));
+                    keepTracks.add(t.name().trim().toLowerCase(Locale.ROOT));
                 }
                 for (String existing : new ArrayList<>(nextTracks.keySet())) {
                     if (!keepTracks.contains(existing)) {
@@ -3170,7 +3195,7 @@ public final class LocalPermissionManager implements AutoCloseable {
                 }
 
                 Set<UUID> keepUsers = new HashSet<>();
-                for (UserRecord u : importUsers) {
+                for (UserRecord u : sanitizedUsers) {
                     keepUsers.add(u.uuid());
                 }
                 for (UUID existing : new ArrayList<>(nextUsers.keySet())) {
@@ -3181,33 +3206,26 @@ public final class LocalPermissionManager implements AutoCloseable {
                 }
             }
 
-            for (GroupRecord g : importGroups) {
-                String name = g.name().trim().toLowerCase(Locale.ROOT);
-                if (name.isEmpty()) continue;
-                GroupRecord normalized = new GroupRecord(
-                        name, g.displayName(), g.weight(), g.parents(), g.nodes(),
-                        g.meta(), g.prefixes(), g.suffixes(), g.metaEntries());
-                batch.saveGroup(normalized);
-                nextGroups.put(name, normalized);
+            for (GroupRecord g : sanitizedGroups) {
+                batch.saveGroup(g);
+                nextGroups.put(g.name(), g);
                 importedGroups++;
             }
-            if (!nextGroups.containsKey("default")) {
-                GroupRecord def = new GroupRecord("default", "", 0, List.of(), List.of(), Map.of(), List.of(), List.of(), List.of());
+            if (!nextGroups.containsKey(configuredDefault)) {
+                GroupRecord def = new GroupRecord(configuredDefault, "", 0, List.of(), List.of(), Map.of(), List.of(), List.of(), List.of());
                 batch.saveGroup(def);
-                nextGroups.put("default", def);
+                nextGroups.put(configuredDefault, def);
             }
 
+            Set<String> validGroupSet = new HashSet<>(nextGroups.keySet());
             for (TrackRecord t : importTracks) {
-                String name = t.name().trim().toLowerCase(Locale.ROOT);
-                if (name.isEmpty()) continue;
-                TrackRecord normalized = new TrackRecord(name, t.groups());
+                TrackRecord normalized = sanitizeEditorTrack(JsonLocalStorage.toStoredTrack(t), validGroupSet);
                 batch.saveTrack(normalized);
-                nextTracks.put(name, normalized);
+                nextTracks.put(normalized.name(), normalized);
                 importedTracks++;
             }
 
-            for (UserRecord u : importUsers) {
-                if (u.uuid() == null || NIL_UUID.equals(u.uuid())) continue;
+            for (UserRecord u : sanitizedUsers) {
                 batch.saveUser(u);
                 nextUsers.put(u.uuid(), u);
                 importedUsers++;
@@ -3480,6 +3498,23 @@ public final class LocalPermissionManager implements AutoCloseable {
         }
         list.add(node);
         return list;
+    }
+
+    private static List<ParentEntry> baseParentsForMode(
+            List<ParentEntry> existingParents, ParentMode effectiveMode, Map<String, String> cleanCtx) {
+        if (effectiveMode != ParentMode.SET) {
+            return existingParents;
+        }
+        if (cleanCtx == null || cleanCtx.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<ParentEntry> kept = new ArrayList<>();
+        for (ParentEntry existing : existingParents) {
+            if (!MetaEntry.sameContexts(existing.contexts(), cleanCtx)) {
+                kept.add(existing);
+            }
+        }
+        return kept;
     }
 
     public static List<ParentEntry> addParentWithModifier(
@@ -4329,7 +4364,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         }
         String primary = raw.primaryGroup == null ? "" : raw.primaryGroup.trim().toLowerCase(Locale.ROOT);
         if (primary.isEmpty()) {
-            primary = "default";
+            primary = config.defaultGroup();
         } else {
             validateEntityName(primary, "primaryGroup");
         }

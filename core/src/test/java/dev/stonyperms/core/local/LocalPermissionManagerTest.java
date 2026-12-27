@@ -425,4 +425,79 @@ class LocalPermissionManagerTest {
             assertEquals(expiry, demoted.user().parents().getFirst().expiry());
         }
     }
+
+    @Test
+    void parentSetWithContextsOnlyReplacesMatchingContextAndPreservesPrimaryGroup(@TempDir Path tempDir) throws Exception {
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+            mgr.createGroup("vip", 50, "", "admin");
+            mgr.createGroup("mvp", 60, "", "admin");
+            mgr.createGroup("helper", 70, "", "admin");
+
+            UUID id = UUID.randomUUID();
+            mgr.resolveOrCreateUser(id, "CtxUser", "default", true, "admin");
+            mgr.setParent(id.toString(), "vip", ParentMode.ADD, 0L, 0L, Map.of(), false, "admin");
+            mgr.setParent(id.toString(), "vip", ParentMode.ADD, 0L, 0L, Map.of("server", "lobby"), false, "admin");
+            mgr.setParent(id.toString(), "mvp", ParentMode.ADD, 0L, 0L, Map.of("server", "survival"), false, "admin");
+
+            var updated = mgr.setParent(id.toString(), "helper", ParentMode.SET, 0L, 0L, Map.of("server", "lobby"), false, "admin");
+            assertEquals("default", updated.user().primaryGroup());
+            assertEquals(3, updated.user().parents().size());
+            assertTrue(updated.user().parents().stream().anyMatch(p -> p.group().equals("vip") && p.contexts().isEmpty()));
+            assertTrue(updated.user().parents().stream().anyMatch(p -> p.group().equals("mvp") && "survival".equals(p.contexts().get("server"))));
+            assertTrue(updated.user().parents().stream().anyMatch(p -> p.group().equals("helper") && "lobby".equals(p.contexts().get("server"))));
+
+            // Group parent set with context also preserves other contexts.
+            mgr.createGroup("staff", 80, "", "admin");
+            mgr.addGroupParent("staff", "vip", ParentMode.ADD, 0L, 0L, Map.of(), "admin");
+            mgr.addGroupParent("staff", "vip", ParentMode.ADD, 0L, 0L, Map.of("server", "lobby"), "admin");
+            mgr.addGroupParent("staff", "mvp", ParentMode.ADD, 0L, 0L, Map.of("server", "survival"), "admin");
+            var grpUpdated = mgr.addGroupParent("staff", "helper", ParentMode.SET, 0L, 0L, Map.of("server", "lobby"), "admin");
+            assertEquals(3, grpUpdated.group().parents().size());
+            assertTrue(grpUpdated.group().parents().stream().anyMatch(p -> p.group().equals("vip") && p.contexts().isEmpty()));
+            assertTrue(grpUpdated.group().parents().stream().anyMatch(p -> p.group().equals("mvp") && "survival".equals(p.contexts().get("server"))));
+            assertTrue(grpUpdated.group().parents().stream().anyMatch(p -> p.group().equals("helper") && "lobby".equals(p.contexts().get("server"))));
+        }
+    }
+
+    @Test
+    void importReplacePreservesConfiguredDefaultGroupAndSanitizesEntities(@TempDir Path tempDir) throws Exception {
+        StandaloneConfig cfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "member", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 0L);
+        try (LocalPermissionManager mgr = new LocalPermissionManager(cfg, null)) {
+            Path exports = tempDir.resolve("exports");
+            Files.createDirectories(exports);
+
+            // Replace import without "member" or "default" preserves configured "member" (not hardcoded "default").
+            String minimal = "{\"schemaVersion\":1,\"groups\":[{\"name\":\"vip\",\"weight\":50,\"nodes\":[{\"key\":\"vip.fly\",\"value\":true}]}],\"tracks\":[],\"users\":[{\"uuid\":\""
+                    + UUID.randomUUID() + "\",\"username\":\"Alice\",\"primaryGroup\":\"\"}]}";
+            Files.writeString(exports.resolve("minimal.json"), minimal);
+            mgr.importFromFile("minimal.json", "", true, "admin");
+            org.junit.jupiter.api.Assertions.assertNotNull(mgr.fetchGroup("member"));
+            assertThrows(ApiException.class, () -> mgr.fetchGroup("default"));
+            assertEquals("member", mgr.fetchUser("Alice").primaryGroup());
+
+            // Sanitization rejects invalid entities (e.g. group inheriting from itself).
+            String bad = "{\"schemaVersion\":1,\"groups\":[{\"name\":\"evil\",\"weight\":1,\"parents\":[{\"group\":\"evil\"}]}],\"tracks\":[],\"users\":[]}";
+            Files.writeString(exports.resolve("bad.json"), bad);
+            ApiException err = assertThrows(ApiException.class, () -> mgr.importFromFile("bad.json", "", false, "admin"));
+            assertEquals("invalid_editor_payload", err.errorCode());
+        }
+    }
+
+    @Test
+    void routineEnsureOnlineUserDoesNotAppendAuditEntries(@TempDir Path tempDir) throws Exception {
+        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(StandaloneConfig.defaults(tempDir), null)) {
+            int baseline = backend.manager().queryLogs(100, "", "", "").size();
+            UUID uid = UUID.randomUUID();
+            backend.ensureOnlineUser(uid, "JoinerOne", "paper");
+            backend.ensureOnlineUser(uid, "JoinerRenamed", "paper");
+            assertEquals(baseline, backend.manager().queryLogs(100, "", "", "").size(),
+                    "routine player join and username sync must not pollute the audit log");
+
+            // Explicit admin API call still records an audit entry.
+            backend.manager().resolveOrCreateUser(UUID.randomUUID(), "AdminCreated", "default", true, "admin");
+            assertEquals(baseline + 1, backend.manager().queryLogs(100, "", "", "").size());
+        }
+    }
 }

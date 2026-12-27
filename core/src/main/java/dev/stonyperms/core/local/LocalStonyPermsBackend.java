@@ -57,9 +57,9 @@ public final class LocalStonyPermsBackend implements StonyPermsBackend {
         return manager;
     }
 
-    /** Ensures or updates an online player record synchronously during join. */
+    /** Ensures or updates an online player record synchronously during join without polluting the audit log. */
     public void ensureOnlineUser(UUID uuid, String username, String actor) throws IOException {
-        manager.resolveOrCreateUser(uuid, username, null, false, actor);
+        manager.resolveOrCreateUser(uuid, username, null, false, actor, false);
     }
 
     public void recordResolvedCheck(UUID uuid, String permission, String value, String source) {

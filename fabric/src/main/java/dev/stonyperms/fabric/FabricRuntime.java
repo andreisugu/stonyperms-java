@@ -75,6 +75,10 @@ public final class FabricRuntime implements AutoCloseable {
     }
 
     FabricRuntime(FabricConfig config, Logger logger, String loaderName) {
+        this(config, logger, loaderName, null);
+    }
+
+    FabricRuntime(FabricConfig config, Logger logger, String loaderName, java.nio.file.Path dataDir) {
         this.config = config;
         this.logger = logger;
         this.loaderName = loaderName == null || loaderName.isBlank() ? LOADER_FABRIC : loaderName;
@@ -93,7 +97,8 @@ public final class FabricRuntime implements AutoCloseable {
                     config.token(),
                     config.writeToken(),
                     Duration.ofMillis(config.connectTimeoutMs()),
-                    Duration.ofMillis(config.requestTimeoutMs()));
+                    Duration.ofMillis(config.requestTimeoutMs()),
+                    dataDir);
         }
         this.cache = new SnapshotCache(config.staleGraceSeconds() * 1000L);
         this.resolver = new PermissionResolver();
@@ -257,6 +262,10 @@ public final class FabricRuntime implements AutoCloseable {
             return;
         }
         observedPermissions.add(clean);
+    }
+
+    public List<String> knownPermissions() {
+        return List.copyOf(new TreeSet<>(observedPermissions));
     }
 
     private void reportCatalog() {

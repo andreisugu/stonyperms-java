@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -44,11 +45,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
     private final String writeToken;
     private final Duration connectTimeout;
     private final Duration requestTimeout;
+    private final Path dataDir;
     private final HttpClient http;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
     public StonyPermsClient(URI baseUri, String readToken, Duration connectTimeout, Duration requestTimeout) {
-        this(baseUri, readToken, null, connectTimeout, requestTimeout);
+        this(baseUri, readToken, null, connectTimeout, requestTimeout, null);
     }
 
     public StonyPermsClient(
@@ -57,6 +59,16 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String writeToken,
             Duration connectTimeout,
             Duration requestTimeout) {
+        this(baseUri, readToken, writeToken, connectTimeout, requestTimeout, null);
+    }
+
+    public StonyPermsClient(
+            URI baseUri,
+            String readToken,
+            String writeToken,
+            Duration connectTimeout,
+            Duration requestTimeout,
+            Path dataDir) {
         if (baseUri == null) {
             throw new IllegalArgumentException("baseUri is required");
         }
@@ -72,6 +84,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         this.writeToken = (writeToken == null || writeToken.isBlank()) ? null : writeToken.trim();
         this.connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;
         this.requestTimeout = requestTimeout == null ? Duration.ofSeconds(3) : requestTimeout;
+        this.dataDir = dataDir;
         this.http = HttpClient.newBuilder()
                 .connectTimeout(this.connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -1263,6 +1276,17 @@ public final class StonyPermsClient implements StonyPermsBackend {
                 .build();
         HttpResponse<String> response = sendExpecting(request, 200);
         return gson.fromJson(parseObject(response.body(), "apply edits"), EditorApplyResult.class);
+    }
+
+    @Override
+    public EditorApplyResult applyEditorEditFile(String filename, String actor)
+            throws IOException, InterruptedException {
+        requireWriteToken();
+        if (dataDir == null) {
+            throw new ApiException(400, "invalid_code", "imports directory is not configured");
+        }
+        String code = dev.stonyperms.core.local.LocalPermissionManager.readEditorEditFile(dataDir, filename);
+        return applyEditorEdits(code, actor);
     }
 
     public TreeSessionResult createTreeSession(

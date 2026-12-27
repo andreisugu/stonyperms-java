@@ -340,7 +340,8 @@ public final class StonyPermsFabricMod implements ModInitializer {
     private void onServerStarted(MinecraftServer server) {
         try {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
-            FabricRuntime fresh = new FabricRuntime(config, LOGGER, loaderName);
+            FabricRuntime fresh = new FabricRuntime(
+                    config, LOGGER, loaderName, FabricLoader.getInstance().getConfigDir().resolve("stonyperms/data"));
             runtime = fresh;
             fresh.start(server);
             if (config.isStandalone()) {
@@ -648,7 +649,8 @@ public final class StonyPermsFabricMod implements ModInitializer {
         FabricRuntime old = runtime;
         try {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
-            FabricRuntime fresh = new FabricRuntime(config, LOGGER, loaderName);
+            FabricRuntime fresh = new FabricRuntime(
+                    config, LOGGER, loaderName, FabricLoader.getInstance().getConfigDir().resolve("stonyperms/data"));
             fresh.start(server);
             runtime = fresh;
             if (old != null) {
@@ -823,6 +825,11 @@ public final class StonyPermsFabricMod implements ModInitializer {
         @Override
         public java.util.Map<String, String> defaultContexts() {
             return runtime.defaultContexts();
+        }
+
+        @Override
+        public List<String> collectKnownPermissions() {
+            return runtime.knownPermissions();
         }
 
         @Override

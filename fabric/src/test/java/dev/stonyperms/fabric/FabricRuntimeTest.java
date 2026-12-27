@@ -161,6 +161,11 @@ class FabricRuntimeTest {
             rt.api().ensureUser(id, "SqlFab", "default", true, "test", null).join();
             rt.api().addParent(id.toString(), "vip", ParentMode.ADD, 0L, Map.of(), true).join();
             assertEquals(Tri.TRUE, rt.resolveOffline(id, "fabric.sqlite").value());
+
+            rt.recordObservedPermission("mod.beta");
+            rt.recordObservedPermission("mod.alpha");
+            var platform = new StonyPermsFabricMod.FabricCommandPlatform(null, rt);
+            assertEquals(List.of("mod.alpha", "mod.beta"), platform.collectKnownPermissions());
         }
         try (LocalPermissionManager reopened = new LocalPermissionManager(st, null)) {
             assertEquals("true", reopened.check(id, "fabric.sqlite", Map.of()).value());

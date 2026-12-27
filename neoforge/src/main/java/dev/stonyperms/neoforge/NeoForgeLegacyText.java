@@ -132,6 +132,12 @@ public final class NeoForgeLegacyText {
 
     public static Optional<TeamColor> trailingTeamColor(String legacy) {
         char code = DisplayFormat.trailingColorCode(legacy);
+        if (code == '\0') {
+            String hex = DisplayFormat.trailingHexColor(legacy);
+            if (hex != null) {
+                code = DisplayFormat.nearestLegacyColorCode(hex);
+            }
+        }
         return Optional.ofNullable(switch (code) {
             case '0' -> TeamColor.BLACK;
             case '1' -> TeamColor.DARK_BLUE;

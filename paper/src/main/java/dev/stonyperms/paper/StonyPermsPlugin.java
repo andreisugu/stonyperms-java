@@ -299,7 +299,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                     newConfig.token(),
                     newConfig.writeToken(),
                     connectTimeout,
-                    requestTimeout);
+                    requestTimeout,
+                    getDataFolder().toPath().resolve("data"));
         }
         SnapshotCache cache = new SnapshotCache(newConfig.staleGraceSeconds() * 1000L);
         PermissionService newService = new PermissionService(

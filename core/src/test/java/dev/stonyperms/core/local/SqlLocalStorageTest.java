@@ -181,4 +181,30 @@ class SqlLocalStorageTest {
     private static String orDefault(String s, String def) {
         return (s == null || s.isBlank()) ? def : s;
     }
+
+    @Test
+    void rejectsHigherSchemaVersionOnOpen(@TempDir Path tempDir) throws Exception {
+        Path dbFile = tempDir.resolve("future.db");
+        DatabaseConfig dbCfg = new DatabaseConfig(
+                dbFile.toString(), "127.0.0.1", 0, "stonyperms", "stonyperms", "", "",
+                "stonyperms_", "prefer", 1, 1, 1800L, 5);
+        StandaloneConfig cfg = new StandaloneConfig(
+                "sqlite", tempDir, dbCfg, "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 60L);
+
+        try (LocalPermissionManager mgr = new LocalPermissionManager(cfg, null)) {
+            assertTrue(mgr.revision() >= 1);
+        }
+
+        // Bump schema_meta to version 2 directly via JDBC.
+        try (java.sql.Connection conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile);
+             java.sql.Statement st = conn.createStatement()) {
+            st.executeUpdate("INSERT INTO stonyperms_schema_meta (version, applied_at) VALUES (2, 1700000000)");
+        }
+
+        java.io.IOException error = org.junit.jupiter.api.Assertions.assertThrows(
+                java.io.IOException.class, () -> new LocalPermissionManager(cfg, null));
+        assertTrue(error.getMessage().contains("version 2") || error.getMessage().contains("schema version"),
+                "unexpected message: " + error.getMessage());
+    }
 }

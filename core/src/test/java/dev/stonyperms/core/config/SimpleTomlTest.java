@@ -65,4 +65,22 @@ class SimpleTomlTest {
         assertEquals(tricky, parsed.string("val", ""));
         assertTrue(SimpleToml.quote(null).equals("\"\""));
     }
+
+    @Test
+    void canonicalAdapterConfigAllowsZeroExpiryCleanupSeconds(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        String toml = """
+                config_version = 3
+                mode = "standalone"
+
+                [standalone]
+                storage_type = "json"
+                storage_dir = "stonyperms/data"
+                expiry_cleanup_seconds = 0
+                """;
+        java.nio.file.Files.writeString(dir.resolve(CanonicalAdapterConfig.FILE_NAME), toml);
+        CanonicalAdapterConfig.Loaded loaded = CanonicalAdapterConfig.load(
+                dir, "Test", null, null, null);
+        assertEquals(0L, loaded.standalone().expiryCleanupSeconds());
+    }
 }

@@ -195,4 +195,94 @@ class StonyPermsVaultTest {
             assertTrue(calls.contains("PUT /v1/users/" + steveId + "/meta/badge"));
         }
     }
+
+    @Test
+    void groupHasUsesFullEngineAndChatPassesWorldContextAndMetaEntries() throws Exception {
+        UUID steveId = UUID.randomUUID();
+        List<String> calls = new CopyOnWriteArrayList<>();
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            calls.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getRawPath()
+                    + (query == null ? "" : "?" + query) + " " + body);
+            String resp = exchange.getRequestURI().getRawPath().startsWith("/v1/users/")
+                    ? "{\"revision\":10,\"user\":{\"uuid\":\"" + steveId + "\",\"username\":\"Steve\",\"primaryGroup\":\"vip\"}}"
+                    : "{\"revision\":10,\"group\":{\"name\":\"vip\",\"weight\":50}}";
+            byte[] bytes = resp.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+
+        executor = Executors.newSingleThreadExecutor();
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.isEnabled()).thenReturn(true);
+
+        try (StonyPermsClient client = new StonyPermsClient(
+                base, "read-token-0123456789", "write-token-0123456789", Duration.ofSeconds(1), Duration.ofSeconds(2))) {
+            DefaultStonyPermsAPI rwApi = new DefaultStonyPermsAPI(
+                    new PermissionService(client, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                    client, executor, true, "vault", ignored -> {}, () -> {});
+
+            StonyPermsVaultPermission perms = new StonyPermsVaultPermission(
+                    plugin, rwApi, name -> Optional.of(steveId), p -> Map.of(),
+                    w -> w == null ? Map.of("server", "lobby") : Map.of("server", "lobby", "world", w));
+            GroupRecord baseGrp = new GroupRecord(
+                    "base", "Base", 10, List.of(),
+                    List.of(
+                            new Node("base.wild.*", true, Map.of(), 0, "group:base", 10, false),
+                            new Node("r=^region\\.plot[0-9]+$", true, Map.of("world", "nether"), 0, "group:base", 10, false),
+                            new Node("base.expired", true, Map.of(), 1000L, "group:base", 10, false)),
+                    Map.of("Tier", "bronze"),
+                    List.of(),
+                    List.of(),
+                    List.of(new dev.stonyperms.core.MetaEntry("Tier", "gold", 10, 0L, Map.of("world", "nether"))));
+            GroupRecord vipGrp = new GroupRecord(
+                    "vip", "VIP", 50,
+                    List.of(new dev.stonyperms.core.ParentEntry("base", 0L, Map.of())),
+                    List.of(),
+                    Map.of("Fallback", "yes"),
+                    List.of(),
+                    List.of(),
+                    List.of(new dev.stonyperms.core.MetaEntry("Tag", "nether-vip", 20, 0L, Map.of("world", "nether"))));
+            perms.updateGroupsCache(List.of(baseGrp, vipGrp));
+            StonyPermsVaultChat chat = new StonyPermsVaultChat(
+                    perms, rwApi, name -> Optional.of(steveId),
+                    w -> w == null ? Map.of("server", "lobby") : Map.of("server", "lobby", "world", w));
+
+            // Full engine evaluation for groupHas: inheritance, wildcard, regex, context, expiry
+            assertTrue(perms.groupHas("hub", "vip", "base.wild.jump"));
+            assertTrue(perms.groupHas("nether", "vip", "region.plot42"));
+            assertFalse(perms.groupHas("hub", "vip", "region.plot42"));
+            assertFalse(perms.groupHas("hub", "vip", "base.expired"));
+
+            // getGroupInfoString honors metaEntries, world context, and case-insensitive key lookup
+            assertEquals("nether-vip", chat.getGroupInfoString("nether", "vip", "tag", "none"));
+            assertEquals("none", chat.getGroupInfoString("hub", "vip", "tag", "none"));
+            assertEquals("yes", chat.getGroupInfoString("hub", "vip", "fallback", "none"));
+
+            // Write and remove methods propagate world context instead of dropping it
+            chat.setPlayerInfoString("nether", "Steve", "home", "bastion");
+            chat.setPlayerInfoString("nether", "Steve", "home", null);
+            chat.setGroupInfoString("nether", "vip", "motd", "hot");
+            chat.setGroupInfoString("nether", "vip", "motd", null);
+            chat.setPlayerPrefix("nether", "Steve", null);
+            chat.setPlayerSuffix("nether", "Steve", null);
+            chat.setGroupPrefix("nether", "vip", null);
+            chat.setGroupSuffix("nether", "vip", null);
+
+            long deadline = System.currentTimeMillis() + 5000;
+            while (calls.size() < 8 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+            assertEquals(8, calls.size(), calls.toString());
+            for (String call : calls) {
+                assertTrue(call.contains("nether"), "missing world context in: " + call);
+            }
+        }
+    }
 }

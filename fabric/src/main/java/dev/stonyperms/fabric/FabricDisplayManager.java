@@ -11,8 +11,10 @@ import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.PlayerTeam;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * Applies scoreboard PlayerTeam prefixes, suffixes, colors, and tab sorting on
@@ -21,20 +23,41 @@ import java.util.Objects;
 public final class FabricDisplayManager {
 
     static final String TEAM_PREFIX = "sp_";
+    private static final int WEIGHT_BIAS = 0x80000;
+    private static final int WEIGHT_MIN = -WEIGHT_BIAS;
+    private static final int WEIGHT_MAX = WEIGHT_BIAS - 1;
+    private static final long HASH_MOD = 78_364_164_096L; // 36^7 (7 base-36 chars, ~36.2 bits)
 
     private FabricDisplayManager() {
     }
 
     public static String teamNameFor(Snapshot snapshot) {
         if (snapshot == null) {
-            return TEAM_PREFIX + "fffff_000000";
+            return TEAM_PREFIX + "7ffff_0000000";
         }
         UserInfo user = snapshot.user();
         int weight = resolveWeight(snapshot);
-        int clamped = Math.max(0, Math.min(0xFFFFF, weight));
-        int inverted = 0xFFFFF - clamped;
-        int hash = Objects.hash(user.prefix(), user.suffix(), clamped) & 0xFFFFFF;
-        return String.format(Locale.ROOT, "%s%05x_%06x", TEAM_PREFIX, inverted, hash);
+        int clamped = Math.max(WEIGHT_MIN, Math.min(WEIGHT_MAX, weight));
+        int shifted = clamped + WEIGHT_BIAS; // 0x00000..0xFFFFF (0 maps to 0x80000)
+        int inverted = 0xFFFFF - shifted;    // higher weight sorts earlier lexicographically
+        String hash = shortHash(clamped + "\0" + user.prefix() + "\0" + user.suffix());
+        return String.format(Locale.ROOT, "%s%05x_%s", TEAM_PREFIX, inverted, hash);
+    }
+
+    private static String shortHash(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            long raw = 0L;
+            for (int i = 0; i < 6; i++) {
+                raw = (raw << 8) | (digest[i] & 0xFFL);
+            }
+            long bounded = Long.remainderUnsigned(raw, HASH_MOD);
+            String base36 = Long.toString(bounded, 36);
+            return "0".repeat(Math.max(0, 7 - base36.length())) + base36;
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     public static void apply(MinecraftServer server, ServerPlayer player, Snapshot snapshot, FabricRuntime runtime) {
@@ -62,8 +85,11 @@ public final class FabricDisplayManager {
         String targetTeamName = teamNameFor(snapshot);
 
         PlayerTeam existing = board.getPlayersTeam(playerName);
-        if (existing != null && existing.getName().startsWith(TEAM_PREFIX)
-                && !existing.getName().equals(targetTeamName)) {
+        if (!canManageExistingTeam(existing == null ? null : existing.getName())) {
+            // Respect teams owned by other mods/plugins; never hijack or remove them.
+            return;
+        }
+        if (existing != null && !existing.getName().equals(targetTeamName)) {
             board.removePlayerFromTeam(playerName, existing);
             if (existing.getPlayers().isEmpty()) {
                 board.removePlayerTeam(existing);
@@ -82,6 +108,10 @@ public final class FabricDisplayManager {
         if (existing != team) {
             board.addPlayerToTeam(playerName, team);
         }
+    }
+
+    static boolean canManageExistingTeam(String existingTeamName) {
+        return existingTeamName == null || existingTeamName.startsWith(TEAM_PREFIX);
     }
 
     public static void clear(MinecraftServer server, String scoreboardName) {
@@ -111,15 +141,17 @@ public final class FabricDisplayManager {
 
     private static int resolveWeight(Snapshot snapshot) {
         String primary = snapshot.user().primaryGroup();
-        int bestAny = 0;
+        int bestAny = Integer.MIN_VALUE;
+        boolean found = false;
         for (GroupRef ref : snapshot.groups()) {
-            if (ref.weight() > bestAny) {
+            if (!found || ref.weight() > bestAny) {
                 bestAny = ref.weight();
+                found = true;
             }
             if (!primary.isEmpty() && ref.name().equalsIgnoreCase(primary)) {
                 return ref.weight();
             }
         }
-        return bestAny;
+        return found ? bestAny : 0;
     }
 }

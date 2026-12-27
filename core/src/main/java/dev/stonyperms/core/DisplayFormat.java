@@ -247,6 +247,61 @@ public final class DisplayFormat {
         return activeHex;
     }
 
+    private static final int[] LEGACY_PALETTE_RGB = {
+            0x000000, // 0 black
+            0x0000AA, // 1 dark_blue
+            0x00AA00, // 2 dark_green
+            0x00AAAA, // 3 dark_aqua
+            0xAA0000, // 4 dark_red
+            0xAA00AA, // 5 dark_purple
+            0xFFAA00, // 6 gold
+            0xAAAAAA, // 7 gray
+            0x555555, // 8 dark_gray
+            0x5555FF, // 9 blue
+            0x55FF55, // a green
+            0x55FFFF, // b aqua
+            0xFF5555, // c red
+            0xFF55FF, // d light_purple
+            0xFFFF55, // e yellow
+            0xFFFFFF  // f white
+    };
+    private static final char[] LEGACY_PALETTE_CODES = {
+            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
+    };
+
+    /** Maps a {@code #rrggbb} hex color string to the nearest vanilla legacy color code ('0'-'9', 'a'-'f'), or {@code '\0'} if invalid. */
+    public static char nearestLegacyColorCode(String hex) {
+        if (hex == null) {
+            return '\0';
+        }
+        String clean = hex.startsWith("#") ? hex.substring(1) : hex;
+        if (clean.length() != 6 || !isHexColor(clean, 0)) {
+            return '\0';
+        }
+        return nearestLegacyColorCode(Integer.parseInt(clean, 16));
+    }
+
+    /** Maps a 24-bit RGB integer to the nearest vanilla legacy color code ('0'-'9', 'a'-'f') by squared Euclidean RGB distance. */
+    public static char nearestLegacyColorCode(int rgb) {
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        char bestCode = 'f';
+        int bestDist = Integer.MAX_VALUE;
+        for (int i = 0; i < LEGACY_PALETTE_RGB.length; i++) {
+            int p = LEGACY_PALETTE_RGB[i];
+            int dr = r - ((p >> 16) & 0xFF);
+            int dg = g - ((p >> 8) & 0xFF);
+            int db = b - (p & 0xFF);
+            int dist = dr * dr + dg * dg + db * db;
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestCode = LEGACY_PALETTE_CODES[i];
+            }
+        }
+        return bestCode;
+    }
+
     private static boolean isHexColor(char[] chars, int start) {
         for (int j = start; j < start + 6; j++) {
             if (!isHexDigit(chars[j])) {

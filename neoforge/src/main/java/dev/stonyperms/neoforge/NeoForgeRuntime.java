@@ -66,6 +66,10 @@ public final class NeoForgeRuntime implements AutoCloseable {
     private volatile CommandHandler commandHandler;
 
     public NeoForgeRuntime(NeoForgeConfig config, Logger logger) {
+        this(config, logger, null);
+    }
+
+    public NeoForgeRuntime(NeoForgeConfig config, Logger logger, java.nio.file.Path dataDir) {
         this.config = config;
         this.logger = logger;
         if (config.isStandalone()) {
@@ -83,7 +87,8 @@ public final class NeoForgeRuntime implements AutoCloseable {
                     config.token(),
                     config.writeToken(),
                     Duration.ofMillis(config.connectTimeoutMs()),
-                    Duration.ofMillis(config.requestTimeoutMs()));
+                    Duration.ofMillis(config.requestTimeoutMs()),
+                    dataDir);
         }
         this.cache = new SnapshotCache(config.staleGraceSeconds() * 1000L);
         this.service = new PermissionService(

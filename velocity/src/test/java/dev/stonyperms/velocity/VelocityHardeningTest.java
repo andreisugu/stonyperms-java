@@ -1,8 +1,11 @@
 package dev.stonyperms.velocity;
 
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.velocitypowered.api.proxy.ConsoleCommandSource;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -10,8 +13,11 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class VelocityHardeningTest {
 
@@ -28,5 +34,33 @@ class VelocityHardeningTest {
         Set<String> loaded = Set.of("luckperms", "miniplaceholders");
         assertEquals(List.of("luckperms"), StonyPermsVelocityPlugin.detectConflictingPlugins(loaded::contains));
         assertTrue(StonyPermsVelocityPlugin.detectConflictingPlugins(Set.of("miniplaceholders")::contains).isEmpty());
+    }
+
+    @Test
+    void velocityCommandHasPermissionMatchesCommandHandler() {
+        VelocityCommand cmd = new VelocityCommand(() -> null);
+
+        CommandSource useOnly = mock(CommandSource.class);
+        when(useOnly.hasPermission("stonyperms.use")).thenReturn(true);
+        SimpleCommand.Invocation useInv = mock(SimpleCommand.Invocation.class);
+        when(useInv.source()).thenReturn(useOnly);
+        assertFalse(cmd.hasPermission(useInv), "stonyperms.use alone must not pass VelocityCommand gate");
+
+        CommandSource writeOnly = mock(CommandSource.class);
+        when(writeOnly.hasPermission("stonyperms.write")).thenReturn(true);
+        SimpleCommand.Invocation writeInv = mock(SimpleCommand.Invocation.class);
+        when(writeInv.source()).thenReturn(writeOnly);
+        assertTrue(cmd.hasPermission(writeInv));
+
+        CommandSource adminOnly = mock(CommandSource.class);
+        when(adminOnly.hasPermission("stonyperms.admin")).thenReturn(true);
+        SimpleCommand.Invocation adminInv = mock(SimpleCommand.Invocation.class);
+        when(adminInv.source()).thenReturn(adminOnly);
+        assertTrue(cmd.hasPermission(adminInv));
+
+        ConsoleCommandSource console = mock(ConsoleCommandSource.class);
+        SimpleCommand.Invocation consoleInv = mock(SimpleCommand.Invocation.class);
+        when(consoleInv.source()).thenReturn(console);
+        assertTrue(cmd.hasPermission(consoleInv));
     }
 }

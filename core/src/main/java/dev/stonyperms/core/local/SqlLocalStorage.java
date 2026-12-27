@@ -388,14 +388,28 @@ public final class SqlLocalStorage implements LocalStorage {
             }
 
             runInTransaction(conn, txConn -> {
+                int existingSchemaVersion = 0;
+                try (Statement st = txConn.createStatement();
+                     ResultSet rs = st.executeQuery("SELECT COALESCE(MAX(version), 0) FROM " + tbl("schema_meta"))) {
+                    if (rs.next()) {
+                        existingSchemaVersion = rs.getInt(1);
+                    }
+                }
+                if (existingSchemaVersion > SCHEMA_VERSION) {
+                    throw new SQLException("Unsupported SQL schema version " + existingSchemaVersion
+                            + " (this adapter supports up to version " + SCHEMA_VERSION + ")");
+                }
+
                 long now = Instant.now().getEpochSecond();
-                String metaSql = (dialect == Dialect.MYSQL || dialect == Dialect.MARIADB)
-                        ? "INSERT IGNORE INTO " + tbl("schema_meta") + " (version, applied_at) VALUES (?, ?)"
-                        : "INSERT INTO " + tbl("schema_meta") + " (version, applied_at) VALUES (?, ?) ON CONFLICT(version) DO NOTHING";
-                try (PreparedStatement ps = txConn.prepareStatement(metaSql)) {
-                    ps.setInt(1, SCHEMA_VERSION);
-                    ps.setLong(2, now);
-                    ps.executeUpdate();
+                if (existingSchemaVersion == 0) {
+                    String metaSql = (dialect == Dialect.MYSQL || dialect == Dialect.MARIADB)
+                            ? "INSERT IGNORE INTO " + tbl("schema_meta") + " (version, applied_at) VALUES (?, ?)"
+                            : "INSERT INTO " + tbl("schema_meta") + " (version, applied_at) VALUES (?, ?) ON CONFLICT(version) DO NOTHING";
+                    try (PreparedStatement ps = txConn.prepareStatement(metaSql)) {
+                        ps.setInt(1, SCHEMA_VERSION);
+                        ps.setLong(2, now);
+                        ps.executeUpdate();
+                    }
                 }
 
                 int groupCount = queryCount(txConn, tbl("groups"));

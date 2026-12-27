@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -634,6 +636,130 @@ class CommandHandlerTest {
         @Override
         public Map<String, String> defaultContexts() {
             return Map.of("server", "lobby");
+        }
+    }
+
+    @Test
+    void standaloneReadOnlyAllowsLogTreeVerboseWhileBlockingMutations() throws Exception {
+        Path tempDir = Files.createTempDirectory("sp-cmd-ro");
+        try (var local = dev.stonyperms.core.local.LocalStonyPermsBackend.create(
+                dev.stonyperms.core.local.StandaloneConfig.defaults(tempDir), null)) {
+            executor = Executors.newSingleThreadExecutor();
+            DefaultStonyPermsAPI roApi = new DefaultStonyPermsAPI(
+                    new PermissionService(local, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                    local, executor, false, "console", ignored -> {}, () -> {});
+            FakePlatform platform = new FakePlatform(UUID.randomUUID());
+            CommandHandler handler = new CommandHandler(roApi, platform);
+            FakeSender admin = new FakeSender("Admin", true, false);
+
+            List<String> top = handler.tabComplete(admin, new String[]{""});
+            assertTrue(top.contains("log"));
+            assertTrue(top.contains("tree"));
+            assertTrue(top.contains("verbose"));
+            assertFalse(top.contains("bulkupdate"));
+
+            FakeSender logSender = new FakeSender("Admin", true, false);
+            handler.execute(logSender, "sp", new String[]{"log", "5"});
+            assertTrue(logSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(logSender.messages.getFirst().contains("StonyPerms audit logs"), logSender.messages.toString());
+
+            FakeSender treeSender = new FakeSender("Admin", true, false);
+            handler.execute(treeSender, "sp", new String[]{"tree", "."});
+            assertTrue(treeSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(treeSender.messages.getFirst().contains("Permission tree"), treeSender.messages.toString());
+
+            FakeSender verboseSender = new FakeSender("Admin", true, false);
+            handler.execute(verboseSender, "sp", new String[]{"verbose", "paste"});
+            assertTrue(verboseSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(verboseSender.messages.getFirst().contains("Verbose log"), verboseSender.messages.toString());
+
+            FakeSender mutateSender = new FakeSender("Admin", true, true);
+            handler.execute(mutateSender, "sp", new String[]{"group", "default", "permission", "set", "foo.bar", "true"});
+            assertTrue(mutateSender.messages.getFirst().contains("write.enabled=false"));
+        } finally {
+            try (var walk = Files.walk(tempDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Test
+    void bulkupdateTabCompletionUsesValidFieldsAndWhere() throws Exception {
+        UUID steveId = UUID.randomUUID();
+        executor = Executors.newSingleThreadExecutor();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> respond(exchange, 200, "{}"));
+        server.start();
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsClient client = new StonyPermsClient(
+                base, "read-token-0123456789", "write-token-0123456789", Duration.ofSeconds(1), Duration.ofSeconds(2))) {
+            DefaultStonyPermsAPI rwApi = new DefaultStonyPermsAPI(
+                    new PermissionService(client, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                    client, executor, true, "console", ignored -> {}, () -> {});
+            CommandHandler handler = new CommandHandler(rwApi, new FakePlatform(steveId));
+            FakeSender writer = new FakeSender("Admin", true, true);
+
+            assertEquals(List.of("permission", "server", "world"),
+                    handler.tabComplete(writer, new String[]{"bulkupdate", "all", "update", ""}));
+            assertEquals(List.of("where", "--confirm"),
+                    handler.tabComplete(writer, new String[]{"bulkupdate", "all", "delete", ""}));
+            assertEquals(List.of("where", "--confirm"),
+                    handler.tabComplete(writer, new String[]{"bulkupdate", "all", "update", "world", "nether", ""}));
+            assertEquals(List.of("permission", "value", "server", "world"),
+                    handler.tabComplete(writer, new String[]{"bulkupdate", "all", "delete", "where", ""}));
+            assertEquals(List.of("==", "!=", "~~", "!~"),
+                    handler.tabComplete(writer, new String[]{"bulkupdate", "all", "delete", "where", "permission", ""}));
+        }
+    }
+
+    @Test
+    void applyEditsFileWorksInBridgeModeWithPathAndSymlinkChecks() throws Exception {
+        Path tempDir = Files.createTempDirectory("sp-bridge-spedit");
+        Path importsDir = tempDir.resolve("imports");
+        Files.createDirectories(importsDir);
+        Files.writeString(importsDir.resolve("batch.spedit"), "sp1:testcode");
+        Path outside = tempDir.resolve("outside.spedit");
+        Files.writeString(outside, "sp1:evil");
+        Files.createSymbolicLink(importsDir.resolve("link.spedit"), outside);
+
+        List<String> bodies = new CopyOnWriteArrayList<>();
+        executor = Executors.newSingleThreadExecutor();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/editor/applyedits", exchange -> {
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 200, "{\"ok\":true,\"revision\":42,\"groupsUpdated\":1,\"groupsDeleted\":0,\"tracksUpdated\":0,\"tracksDeleted\":0,\"usersUpdated\":0,\"usersDeleted\":0}");
+        });
+        server.start();
+
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsClient client = new StonyPermsClient(
+                base, "read-token-0123456789", "write-token-0123456789",
+                Duration.ofSeconds(1), Duration.ofSeconds(2), tempDir)) {
+            DefaultStonyPermsAPI rwApi = new DefaultStonyPermsAPI(
+                    new PermissionService(client, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                    client, executor, true, "console", ignored -> {}, () -> {});
+            CommandHandler handler = new CommandHandler(rwApi, new FakePlatform(UUID.randomUUID()));
+
+            FakeSender okSender = new FakeSender("Console", true, true);
+            handler.execute(okSender, "sp", new String[]{"applyedits", "file", "batch"});
+            assertTrue(okSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(okSender.messages.getFirst().contains("rev #42"), okSender.messages.toString());
+            assertTrue(bodies.getFirst().contains("\"code\":\"sp1:testcode\""));
+
+            FakeSender escapeSender = new FakeSender("Console", true, true);
+            handler.execute(escapeSender, "sp", new String[]{"applyedits", "file", "../outside"});
+            assertTrue(escapeSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(escapeSender.messages.getFirst().contains("Failed to apply edits"));
+
+            FakeSender symlinkSender = new FakeSender("Console", true, true);
+            handler.execute(symlinkSender, "sp", new String[]{"applyedits", "file", "link"});
+            assertTrue(symlinkSender.awaitMessages(1, 5, TimeUnit.SECONDS));
+            assertTrue(symlinkSender.messages.getFirst().contains("Failed to apply edits"));
+            assertEquals(1, bodies.size());
+        } finally {
+            try (var walk = Files.walk(tempDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
         }
     }
 }

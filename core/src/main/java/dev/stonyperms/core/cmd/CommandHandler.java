@@ -174,7 +174,7 @@ public final class CommandHandler {
                 return true;
             }
             case "log", "logs", "history" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireDiagnostic(sender)) return true;
                 handleLog(sender, label, args);
                 return true;
             }
@@ -189,12 +189,12 @@ public final class CommandHandler {
                 return true;
             }
             case "tree" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireDiagnostic(sender)) return true;
                 handleTree(sender, label, args);
                 return true;
             }
             case "verbose", "v" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireDiagnostic(sender)) return true;
                 handleVerbose(sender, label, args);
                 return true;
             }
@@ -1933,6 +1933,9 @@ public final class CommandHandler {
     public List<String> tabComplete(Object sender, String[] rawArgs) {
         boolean canAdmin = platform.hasAdminPermission(sender);
         boolean canWrite = platform.hasWritePermission(sender) && api.isWriteEnabled();
+        boolean canDiagnostic = api.isStandalone()
+                ? (canAdmin || platform.hasWritePermission(sender))
+                : canWrite;
         if (!canAdmin && !platform.hasWritePermission(sender)) {
             return List.of();
         }
@@ -1947,9 +1950,12 @@ public final class CommandHandler {
             } else {
                 top.addAll(List.of("user", "group", "track"));
             }
+            if (canDiagnostic) {
+                top.addAll(List.of("log", "tree", "verbose"));
+            }
             if (canWrite) {
                 top.addAll(List.of("sync", "networksync", "creategroup", "deletegroup", "createtrack", "deletetrack",
-                        "bulkupdate", "log", "editor", "applyedits", "tree", "verbose"));
+                        "bulkupdate", "editor", "applyedits"));
                 if (api.isStandalone()) {
                     top.addAll(List.of("export", "import"));
                 }
@@ -1974,8 +1980,25 @@ public final class CommandHandler {
             if (idx == 2 && !args.get(1).equalsIgnoreCase("confirm")) {
                 return filter(List.of("update", "delete"), current);
             }
-            if (idx == 3 && args.get(2).equalsIgnoreCase("update")) {
-                return filter(List.of("permission", "group", "meta", "prefix", "suffix"), current);
+            String action = args.get(2).toLowerCase(Locale.ROOT);
+            if (action.equals("update")) {
+                if (idx == 3) {
+                    return filter(List.of("permission", "server", "world"), current);
+                }
+                if (idx == 5) {
+                    return filter(List.of("where", "--confirm"), current);
+                }
+            } else if (action.equals("delete") && idx == 3) {
+                return filter(List.of("where", "--confirm"), current);
+            }
+            if (idx >= 4) {
+                String prev = args.get(idx - 1).toLowerCase(Locale.ROOT);
+                if (prev.equals("where") || prev.equals("and")) {
+                    return filter(List.of("permission", "value", "server", "world"), current);
+                }
+                if (prev.equals("permission") || prev.equals("value") || prev.equals("server") || prev.equals("world")) {
+                    return filter(List.of("==", "!=", "~~", "!~"), current);
+                }
             }
         }
         if (root.equals("user") || root.equals("u")) {
@@ -2024,14 +2047,14 @@ public final class CommandHandler {
             }
         }
         if (root.equals("log") || root.equals("logs") || root.equals("history")) {
-            if (canWrite && idx == 1) {
+            if (canDiagnostic && idx == 1) {
                 return filter(List.of("recent", "search", "userhistory", "grouphistory", "trackhistory", "notify", "20", "50", "targetType=user", "targetType=group"), current);
             }
-            if (canWrite && idx > 1) {
+            if (canDiagnostic && idx > 1) {
                 return filter(List.of("20", "50", "targetType=user", "targetType=group", "target=", "actor="), current);
             }
         }
-        if (root.equals("tree") && canWrite) {
+        if (root.equals("tree") && canDiagnostic) {
             if (idx == 1) {
                 return filter(List.of(".", "bukkit", "minecraft", "stonyperms", "gate"), current);
             }
@@ -2047,7 +2070,7 @@ public final class CommandHandler {
                 return filter(List.of("--replace"), current);
             }
         }
-        if (root.equals("verbose") && canWrite && idx == 1) {
+        if (root.equals("verbose") && canDiagnostic && idx == 1) {
             List<String> opts = api.isStandalone()
                     ? List.of("record", "stop", "paste", "upload")
                     : List.of("paste", "upload");
@@ -2307,6 +2330,18 @@ public final class CommandHandler {
             return false;
         }
         if (!api.isWriteEnabled()) {
+            platform.sendMessage(sender, "StonyPerms writes are disabled on this server (write.enabled=false).");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean requireDiagnostic(Object sender) {
+        if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
+            platform.sendMessage(sender, "You do not have permission (requires stonyperms.admin or stonyperms.write).");
+            return false;
+        }
+        if (!api.isStandalone() && !api.isWriteEnabled()) {
             platform.sendMessage(sender, "StonyPerms writes are disabled on this server (write.enabled=false).");
             return false;
         }

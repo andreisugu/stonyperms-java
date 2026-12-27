@@ -283,7 +283,7 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
 
     @Override
     public CompletableFuture<Void> startVerboseRecording(String actor, String targetFilter, String queryFilter) {
-        if (!isWriteEnabled()) {
+        if (!isWriteEnabled() && !client.isStandalone()) {
             return writesDisabledFailure();
         }
         return supplyAsync(() -> {
@@ -294,7 +294,7 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
 
     @Override
     public CompletableFuture<Integer> stopVerboseRecording() {
-        if (!isWriteEnabled()) {
+        if (!isWriteEnabled() && !client.isStandalone()) {
             return writesDisabledFailure();
         }
         return supplyAsync(client::stopVerboseRecording);
@@ -678,7 +678,7 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
 
     @Override
     public CompletableFuture<List<LogEntry>> fetchLogs(int limit, String targetType, String target, String actor) {
-        if (!isWriteEnabled()) {
+        if (!isWriteEnabled() && !client.isStandalone()) {
             return writesDisabledFailure();
         }
         return supplyAsync(() -> client.fetchLogs(limit, targetType, target, actor));
@@ -745,7 +745,7 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
             List<String> extraPermissions,
             String targetPlayer,
             Map<String, String> contexts) {
-        if (!isWriteEnabled()) {
+        if (!isWriteEnabled() && !client.isStandalone()) {
             return writesDisabledFailure();
         }
         return supplyAsync(() -> client.createTreeSession(
@@ -754,7 +754,7 @@ public final class DefaultStonyPermsAPI implements StonyPermsAPI {
 
     @Override
     public CompletableFuture<VerboseSessionResult> createVerboseSession(String actor, String commandAlias) {
-        if (!isWriteEnabled()) {
+        if (!isWriteEnabled() && !client.isStandalone()) {
             return writesDisabledFailure();
         }
         return supplyAsync(() -> client.createVerboseSession(effectiveActor(actor), commandAlias));

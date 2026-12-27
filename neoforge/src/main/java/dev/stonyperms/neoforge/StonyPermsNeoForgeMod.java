@@ -176,7 +176,8 @@ public final class StonyPermsNeoForgeMod {
         MinecraftServer server = event.getServer();
         try {
             NeoForgeConfig config = NeoForgeConfig.load(FMLPaths.CONFIGDIR.get());
-            NeoForgeRuntime fresh = new NeoForgeRuntime(config, LOGGER);
+            NeoForgeRuntime fresh = new NeoForgeRuntime(
+                    config, LOGGER, FMLPaths.CONFIGDIR.get().resolve("stonyperms/data"));
             seedRegisteredPermissionNodes(fresh);
             runtime = fresh;
             fresh.start(server);
@@ -676,7 +677,8 @@ public final class StonyPermsNeoForgeMod {
         NeoForgeRuntime old = runtime;
         try {
             NeoForgeConfig config = NeoForgeConfig.load(FMLPaths.CONFIGDIR.get());
-            NeoForgeRuntime fresh = new NeoForgeRuntime(config, LOGGER);
+            NeoForgeRuntime fresh = new NeoForgeRuntime(
+                    config, LOGGER, FMLPaths.CONFIGDIR.get().resolve("stonyperms/data"));
             seedRegisteredPermissionNodes(fresh);
             fresh.start(server);
             runtime = fresh;

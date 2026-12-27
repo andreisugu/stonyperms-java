@@ -170,13 +170,14 @@ jobs:
           gh release view "$TAG" --json tagName,isPrerelease,targetCommitish,url,assets \
             --jq '"\(.tagName) prerelease=\(.isPrerelease) target=\(.targetCommitish) url=\(.url) assets=\([.assets[].name] | sort | join(","))"'
 
-      - name: Publish Fabric & NeoForge to CurseForge
+      - name: Publish Mods & Bukkit Plugin to CurseForge
         if: github.event_name == 'push' || inputs.publish_curseforge
         env:
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
         run: |
           python3 ./scripts/publish-curseforge.py \
-            --project-id 1910389 \
+            --mods-project-id 1910389 \
+            --bukkit-project-id 1910417 \
             --version "$VERSION" \
             --dist dist \
             --changelog curseforge-changelog.md

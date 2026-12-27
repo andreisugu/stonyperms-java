@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-publish-curseforge.py - upload StonyPerms Fabric/Quilt and NeoForge jars to CurseForge.
+publish-curseforge.py - upload StonyPerms Mod (Fabric/Quilt, NeoForge) and
+Bukkit Plugin (Paper/Folia) jars to CurseForge.
 
 Reads live Minecraft and Java version pins directly from Gradle build scripts,
 resolves the corresponding CurseForge game/loader/environment/Java version IDs
 via https://minecraft.curseforge.com/api/game/version-types and /versions, and
-uploads both mod jars to the unified CurseForge Mods project.
+uploads each artifact to its corresponding CurseForge project.
 
 Requires CURSEFORGE_TOKEN in the environment (never printed or logged).
 """
@@ -24,6 +25,7 @@ from pathlib import Path
 
 API_BASE = "https://minecraft.curseforge.com/api"
 USER_AGENT = "stonyperms-release-publisher/1.0"
+BUKKIT_VERSION_TYPE_ID = 1
 EXCLUDED_MC_TYPE_IDS = {1, 2, 615, 68441, 75208, 76994}
 
 
@@ -174,9 +176,20 @@ def upload_file(project_id: str, metadata: dict, file_path: Path, token: str) ->
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Upload StonyPerms Fabric/Quilt and NeoForge jars to CurseForge."
+        description="Upload StonyPerms Mod and/or Bukkit Plugin jars to CurseForge."
     )
-    parser.add_argument("--project-id", required=True, help="Numeric CurseForge project ID")
+    parser.add_argument(
+        "--mods-project-id",
+        "--project-id",
+        dest="mods_project_id",
+        default="",
+        help="Numeric CurseForge Mods project ID (Fabric/Quilt + NeoForge)",
+    )
+    parser.add_argument(
+        "--bukkit-project-id",
+        default="",
+        help="Numeric CurseForge Bukkit Plugins project ID (Paper/Folia)",
+    )
     parser.add_argument("--version", required=True, help="Release version without leading v (e.g. 0.5.8)")
     parser.add_argument("--dist", required=True, help="Directory containing release jars")
     parser.add_argument("--changelog", required=True, help="Path to Markdown changelog file")
@@ -186,6 +199,13 @@ def main() -> int:
         help="Resolve version IDs and print upload metadata without uploading files",
     )
     args = parser.parse_args()
+
+    if not args.mods_project_id and not args.bukkit_project_id:
+        print(
+            "publish-curseforge: at least one of --mods-project-id or --bukkit-project-id is required",
+            file=sys.stderr,
+        )
+        return 2
 
     token = os.environ.get("CURSEFORGE_TOKEN", "").strip()
     if not token:
@@ -204,91 +224,132 @@ def main() -> int:
         print(f"publish-curseforge: changelog is empty: {changelog_path}", file=sys.stderr)
         return 1
 
-    fabric_jar = dist_dir / f"stonyperms-java-fabric-{args.version}.jar"
-    neoforge_jar = dist_dir / f"stonyperms-java-neoforge-{args.version}.jar"
-    if not args.dry_run:
-        for jar in (fabric_jar, neoforge_jar):
-            if not jar.is_file():
-                print(f"publish-curseforge: missing release jar: {jar}", file=sys.stderr)
-                return 1
-
     java_ver = extract_regex(
         repo_root / "core/build.gradle.kts",
         r"JavaVersion\.VERSION_([0-9]+)",
         "JAVA_VER",
     )
-    fabric_mc_ver = extract_regex(
-        repo_root / "fabric/build.gradle.kts",
-        r'^\s*val\s+minecraftVersion\s*=\s*"([^"]+)"',
-        "FABRIC_MC_VER",
-    )
-    neoforge_mc_ver = extract_regex(
-        repo_root / "neoforge/build.gradle.kts",
-        r'^\s*val\s+minecraftVersion\s*=\s*"([^"]+)"',
-        "NEOFORGE_MC_VER",
-    )
 
     version_types = api_get_json("/game/version-types", token)
     versions = api_get_json("/game/versions", token)
 
-    modloader_type = resolve_type_id(version_types, "modloader", "Modloader", 68441)
-    env_type = resolve_type_id(version_types, "environment", "Environment", 75208)
     java_type = resolve_type_id(version_types, "java", "Java", 2)
-
-    fabric_id = resolve_version_id(versions, modloader_type, "Fabric")
-    quilt_id = resolve_version_id(versions, modloader_type, "Quilt")
-    neoforge_id = resolve_version_id(versions, modloader_type, "NeoForge")
-    server_id = resolve_version_id(versions, env_type, "Server")
     java_id = resolve_version_id(versions, java_type, f"Java {java_ver}")
-    fabric_mc_id = resolve_mc_mod_version_id(version_types, versions, fabric_mc_ver)
-    neoforge_mc_id = resolve_mc_mod_version_id(version_types, versions, neoforge_mc_ver)
-
     release_type = determine_release_type(args.version)
 
-    uploads = [
-        (
-            fabric_jar,
-            {
-                "changelog": changelog,
-                "changelogType": "markdown",
-                "displayName": f"StonyPerms v{args.version} (Fabric / Quilt {fabric_mc_ver})",
-                "gameVersions": sorted({fabric_mc_id, fabric_id, quilt_id, server_id, java_id}),
-                "releaseType": release_type,
-                "relations": {
-                    "projects": [
-                        {"slug": "fabric-api", "type": "requiredDependency"},
-                    ]
-                },
-            },
-        ),
-        (
-            neoforge_jar,
-            {
-                "changelog": changelog,
-                "changelogType": "markdown",
-                "displayName": f"StonyPerms v{args.version} (NeoForge {neoforge_mc_ver})",
-                "gameVersions": sorted({neoforge_mc_id, neoforge_id, server_id, java_id}),
-                "releaseType": release_type,
-            },
-        ),
-    ]
+    uploads: list[tuple[str, Path, dict]] = []
+    resolved_summary: list[str] = [f"java({java_ver})={java_id}"]
 
-    print(
-        f"Resolved CurseForge IDs: fabric_mc({fabric_mc_ver})={fabric_mc_id} "
-        f"neoforge_mc({neoforge_mc_ver})={neoforge_mc_id} fabric={fabric_id} "
-        f"quilt={quilt_id} neoforge={neoforge_id} server={server_id} java({java_ver})={java_id}"
-    )
+    if args.mods_project_id:
+        fabric_mc_ver = extract_regex(
+            repo_root / "fabric/build.gradle.kts",
+            r'^\s*val\s+minecraftVersion\s*=\s*"([^"]+)"',
+            "FABRIC_MC_VER",
+        )
+        neoforge_mc_ver = extract_regex(
+            repo_root / "neoforge/build.gradle.kts",
+            r'^\s*val\s+minecraftVersion\s*=\s*"([^"]+)"',
+            "NEOFORGE_MC_VER",
+        )
+        modloader_type = resolve_type_id(version_types, "modloader", "Modloader", 68441)
+        env_type = resolve_type_id(version_types, "environment", "Environment", 75208)
+
+        fabric_id = resolve_version_id(versions, modloader_type, "Fabric")
+        quilt_id = resolve_version_id(versions, modloader_type, "Quilt")
+        neoforge_id = resolve_version_id(versions, modloader_type, "NeoForge")
+        server_id = resolve_version_id(versions, env_type, "Server")
+        fabric_mc_id = resolve_mc_mod_version_id(version_types, versions, fabric_mc_ver)
+        neoforge_mc_id = resolve_mc_mod_version_id(version_types, versions, neoforge_mc_ver)
+
+        resolved_summary.extend(
+            [
+                f"fabric_mc({fabric_mc_ver})={fabric_mc_id}",
+                f"neoforge_mc({neoforge_mc_ver})={neoforge_mc_id}",
+                f"fabric={fabric_id}",
+                f"quilt={quilt_id}",
+                f"neoforge={neoforge_id}",
+                f"server={server_id}",
+            ]
+        )
+
+        uploads.append(
+            (
+                args.mods_project_id,
+                dist_dir / f"stonyperms-java-fabric-{args.version}.jar",
+                {
+                    "changelog": changelog,
+                    "changelogType": "markdown",
+                    "displayName": f"StonyPerms v{args.version} (Fabric / Quilt {fabric_mc_ver})",
+                    "gameVersions": sorted({fabric_mc_id, fabric_id, quilt_id, server_id, java_id}),
+                    "releaseType": release_type,
+                    "relations": {
+                        "projects": [
+                            {"slug": "fabric-api", "type": "requiredDependency"},
+                        ]
+                    },
+                },
+            )
+        )
+        uploads.append(
+            (
+                args.mods_project_id,
+                dist_dir / f"stonyperms-java-neoforge-{args.version}.jar",
+                {
+                    "changelog": changelog,
+                    "changelogType": "markdown",
+                    "displayName": f"StonyPerms v{args.version} (NeoForge {neoforge_mc_ver})",
+                    "gameVersions": sorted({neoforge_mc_id, neoforge_id, server_id, java_id}),
+                    "releaseType": release_type,
+                },
+            )
+        )
+
+    if args.bukkit_project_id:
+        paper_api_ver = extract_regex(
+            repo_root / "paper/build.gradle.kts",
+            r'^\s*val\s+paperApiVersion\s*=\s*"([^"]+)"',
+            "PAPER_API_VER",
+        )
+        paper_mc_match = re.match(r"^([0-9]+\.[0-9]+(?:\.[0-9]+)?)", paper_api_ver)
+        if not paper_mc_match:
+            raise RuntimeError(f"failed to derive PAPER_MC_VER from '{paper_api_ver}'")
+        paper_mc_ver = paper_mc_match.group(1)
+
+        bukkit_mc_id = resolve_version_id(versions, BUKKIT_VERSION_TYPE_ID, paper_mc_ver)
+        resolved_summary.append(f"bukkit_mc({paper_mc_ver})={bukkit_mc_id}")
+
+        uploads.append(
+            (
+                args.bukkit_project_id,
+                dist_dir / f"stonyperms-java-paper-{args.version}.jar",
+                {
+                    "changelog": changelog,
+                    "changelogType": "markdown",
+                    "displayName": f"StonyPerms v{args.version} (Paper / Folia {paper_mc_ver})",
+                    "gameVersions": [bukkit_mc_id],
+                    "releaseType": release_type,
+                },
+            )
+        )
+
+    if not args.dry_run:
+        for _, jar, _ in uploads:
+            if not jar.is_file():
+                print(f"publish-curseforge: missing release jar: {jar}", file=sys.stderr)
+                return 1
+
+    print("Resolved CurseForge IDs: " + " ".join(resolved_summary))
 
     if args.dry_run:
-        for jar, meta in uploads:
+        for project_id, jar, meta in uploads:
             preview = dict(meta)
             preview["changelog"] = f"<{len(meta['changelog'])} chars>"
-            print(f"[dry-run] {jar.name}: {json.dumps(preview)}")
+            print(f"[dry-run] project={project_id} {jar.name}: {json.dumps(preview)}")
         return 0
 
-    for jar, meta in uploads:
-        file_id = upload_file(args.project_id, meta, jar, token)
-        print(f"Uploaded {jar.name} to CurseForge project {args.project_id} -> file id {file_id}")
+    for project_id, jar, meta in uploads:
+        file_id = upload_file(project_id, meta, jar, token)
+        print(f"Uploaded {jar.name} to CurseForge project {project_id} -> file id {file_id}")
 
     return 0
 

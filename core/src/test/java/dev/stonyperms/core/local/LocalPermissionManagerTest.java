@@ -382,7 +382,10 @@ class LocalPermissionManagerTest {
 
     @Test
     void standaloneVerbosePasteStopsActiveRecording(@TempDir Path tempDir) throws Exception {
-        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(StandaloneConfig.defaults(tempDir), null)) {
+        StandaloneConfig cfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 60L, "");
+        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(cfg, null)) {
             UUID uid = UUID.randomUUID();
             backend.ensureOnlineUser(uid, "VerboseUser", "admin");
             backend.startVerboseRecording("Console", "", "");
@@ -487,7 +490,10 @@ class LocalPermissionManagerTest {
 
     @Test
     void routineEnsureOnlineUserDoesNotAppendAuditEntries(@TempDir Path tempDir) throws Exception {
-        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(StandaloneConfig.defaults(tempDir), null)) {
+        StandaloneConfig cfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 60L, "");
+        try (LocalStonyPermsBackend backend = LocalStonyPermsBackend.create(cfg, null)) {
             int baseline = backend.manager().queryLogs(100, "", "", "").size();
             UUID uid = UUID.randomUUID();
             backend.ensureOnlineUser(uid, "JoinerOne", "paper");

@@ -139,3 +139,14 @@ Wildcards are expanded against that declared universe:
 
 - `apply-to-ops: true` (default) applies StonyPerms permissions to operators on Paper / Folia and Fabric / Quilt. Setting `apply-to-ops: false` skips ops (`Paper`/`Folia` skips attachment application; `Fabric`/`Quilt` `isOpBypassed` yields `TriState.DEFAULT`), leaving them vanilla without denying them.
 - Fabric / Quilt console and `ops.json` ops retain break-glass `/stonyperms` access in both modes.
+
+## Standalone Web Editor & `SP1E` Paste Relay Limits
+
+- **Supported `applyedits` code formats:**
+  - `sp_...`: short, single-use in-memory code issued by a live hub session.
+  - `sp1_...` / `sp2_...`: portable offline gzipped + base64url payload / delta codes (decoded without any network request).
+  - `p1_{id}.{key}`: `SP1E` zero-knowledge encrypted relay code fetched solely from the server's locally configured `web_paste_url` (`web-paste-url` on Paper) and deleted best-effort after apply.
+- **Payload bounds:**
+  - Inline `#data=sp1_...` fallback URLs and portable `sp1_` / `sp2_` codes are capped at **64 KiB** (`65,536` bytes) of uncompressed JSON. Standalone `.spedit` files (`applyedits file <name>`) are capped at **128 KiB** raw file size.
+  - Encrypted `SP1E` relay envelopes are capped at **1 MiB** (`1,048,576` bytes) on the wire; decompressed UTF-8 JSON is capped at **1 MiB** for `editor-apply` (`0x02`) and **4 MiB** (`4,194,304` bytes) for session views (`editor-session`, `tree-session`, `verbose-session`).
+- **Fallback behavior:** If `web_paste_url` is disabled (`""`, `"disabled"`, `"none"`, `"off"`, or Paper YAML `null`) or the relay fails/times out, session commands fall back automatically to inline `#data=sp1_...` links. Snapshots over 64 KiB fail with `413 portable_payload_too_large` until a filter is applied, the relay is enabled/reachable, or a Gate/Velocity hub is used.

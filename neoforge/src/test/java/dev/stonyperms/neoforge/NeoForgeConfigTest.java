@@ -27,6 +27,7 @@ class NeoForgeConfigTest {
         assertEquals("stonyperms.toml", NeoForgeConfig.FILE_NAME);
         assertTrue(Files.isRegularFile(dir.resolve(NeoForgeConfig.FILE_NAME)));
         assertTrue(cfg.isStandalone());
+        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
         assertTrue(cfg.writeEnabled());
         assertFalse(cfg.sseEnabled());
         assertTrue(cfg.failClosed());
@@ -75,6 +76,7 @@ class NeoForgeConfigTest {
         assertTrue(NeoForgeConfig.peekIsStandalone(dir));
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
         assertTrue(cfg.isStandalone());
+        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
         assertTrue(cfg.writeEnabled());
         assertFalse(cfg.sseEnabled());
         assertNotNull(cfg.standalone());
@@ -118,6 +120,7 @@ class NeoForgeConfigTest {
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
         assertTrue(cfg.isStandalone());
+        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
         assertTrue(cfg.writeEnabled());
         assertEquals("forge1", cfg.serverName());
         assertTrue(Files.exists(dir.resolve(NeoForgeConfig.FILE_NAME)));

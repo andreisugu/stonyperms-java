@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.stonyperms.core.DisplayFormat;
 import dev.stonyperms.core.local.DatabaseConfig;
+import dev.stonyperms.core.local.PasteE2E;
 import dev.stonyperms.core.local.StandaloneConfig;
 import dev.stonyperms.core.server.HttpServerConfig;
 import org.slf4j.Logger;
@@ -113,6 +114,10 @@ public final class CanonicalAdapterConfig {
                 primary_group_calculation = "stored"
                 audit_log = true
                 web_base_url = "https://stonyperms.192015145.xyz"
+                # Zero-knowledge E2E-encrypted ephemeral paste relay (SP1E) for short /sp editor,
+                # /sp tree, /sp verbose paste links and /sp applyedits p1_... codes.
+                # Set to "" or "disabled" to skip external requests and always use inline #data=sp1_... links.
+                web_paste_url = "https://paste.stonyperms.192015145.xyz"
                 expiry_cleanup_seconds = 60
                 # Set write_enabled = false to make standalone mode read-only.
                 write_enabled = true
@@ -329,6 +334,7 @@ public final class CanonicalAdapterConfig {
         out.append("primary_group_calculation = ").append(SimpleToml.quote(jsonString(standalone, "primaryGroupCalculation", "stored"))).append('\n');
         out.append("audit_log = ").append(jsonBool(standalone, "auditLog", true)).append('\n');
         out.append("web_base_url = ").append(SimpleToml.quote(jsonString(standalone, "webBaseUrl", StandaloneConfig.DEFAULT_WEB_URL))).append('\n');
+        out.append("web_paste_url = ").append(SimpleToml.quote(jsonString(standalone, "webPasteUrl", PasteE2E.DEFAULT_PUBLIC_PASTE_URL))).append('\n');
         out.append("expiry_cleanup_seconds = ").append(jsonLong(standalone, "expiryCleanupSeconds", 60L)).append('\n');
         out.append("write_enabled = ").append(isStandalone ? standaloneWriteEnabled : true).append("\n\n");
 
@@ -491,7 +497,8 @@ public final class CanonicalAdapterConfig {
                         stackCfg,
                         standalone.bool("audit_log", true),
                         standalone.string("web_base_url", StandaloneConfig.DEFAULT_WEB_URL).trim(),
-                        Math.max(0L, standalone.longVal("expiry_cleanup_seconds", 60L)));
+                        Math.max(0L, standalone.longVal("expiry_cleanup_seconds", 60L)),
+                        standalone.string("web_paste_url", PasteE2E.DEFAULT_PUBLIC_PASTE_URL));
             } catch (IllegalArgumentException error) {
                 throw new ParseException(error.getMessage(), error);
             }

@@ -40,7 +40,7 @@
   </picture>
 </a>
 <br />
-<sub><em>Built-in <strong>StonyPermsWeb</strong> Editor (embedded in Velocity &amp; Gate; portable <code>sp1_</code> codes on standalone servers) — <a href="https://stonyperms.192015145.xyz/editor?demo=1">launch interactive demo</a></em></sub>
+<sub><em>Built-in <strong>StonyPermsWeb</strong> Editor (embedded in Velocity &amp; Gate; encrypted <code>SP1E</code> relay <code>p1_</code> links with portable <code>sp1_</code> fallback on standalone servers) — <a href="https://stonyperms.192015145.xyz/editor?demo=1">launch interactive demo</a></em></sub>
 
 </div>
 
@@ -137,7 +137,7 @@ Choose per backend whether `stonyperms-java` mirrors [`stonyperms-gate`](https:/
 - **Fabric / Quilt (`fabric`):** Registers a [`fabric-permissions-api`](https://github.com/lucko/fabric-permissions-api) provider answering online, offline, and Permission API v1 identifier checks from cached/standalone snapshots, resends the Brigadier command tree when snapshots arrive after join, applies chat & display formatting, bundles runtime libraries cleanly via Jar-in-Jar, and exposes `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`. The same standard Fabric mod jar runs natively on **Quilt Loader** with standard **Fabric API** + `fabric-permissions-api` — no separate Quilt artifact or discontinued QFAPI required.
 - **NeoForge (`neoforge`):** Registers a native NeoForge `IPermissionHandler` (`stonyperms:handler`) via `PermissionGatherEvent.Handler` supporting `BOOLEAN`, `STRING`, `INTEGER`, and `COMPONENT` `PermissionNode`s + dynamic contexts, resends Brigadier command trees on snapshot arrival, formats chat/tablist prefixes, bundles runtime libraries cleanly via `jarJar`, and exposes `StonyPermsNeoForgeMod.api()` + `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
 - **Core (`core`):**
-  - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, and `sp1_` portable `PortableWebCodec` URLs for [StonyPermsWeb](https://stonyperms.192015145.xyz/).
+  - Authoritative standalone engine (`LocalPermissionEngine`, `LocalPermissionManager`) with RE2J `1.8` (`r=...` regex), shorthand expansion (`{a,b}`, `(a|b)`, `{1-N}`), context-specificity tie-breaking, temporary modifiers (`accumulate`, `replace`, `deny`), `primary-group-calculation`, prefix/suffix stacking, bulk updates, search, zero-knowledge E2E-encrypted `SP1E` paste relay support (`PasteE2E`, `PasteRelayClient`, `p1_` apply codes), and `sp1_`/`sp2_` portable `PortableWebCodec` URL fallback for [StonyPermsWeb](https://stonyperms.192015145.xyz/).
   - Dual persistence (`JsonLocalStorage` + `HikariCP 7.1.0` pooled `SqlLocalStorage`) conforming strictly to the canonical Go↔Java conformance spec (`core/src/test/resources/spec/`).
   - JDK-only HTTP client (`StonyPermsClient`), SSE subscriber (`StonyPermsEventStream`), revision/ETag-aware `SnapshotCache`, and `StonyPermsAPI`.
 
@@ -296,7 +296,7 @@ Download release jars (`stonyperms-java-velocity-<version>.jar`, `stonyperms-jav
 ## ⌨️ Commands & Permissions
 
 - **`stonyperms.admin`** *(default `op`)* — `status`, `info`, `refresh [player]`, `check <player> <permission>`, `search <query> [page]`, `reload`, `user <player> <info|permission info|parent info>`, `group list|<name> <info|members|permission info|parent info>`, `track list|<name> info`.
-- **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code|file <name>>`, `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`. In standalone mode, `.spedit` files are read from `imports/<name>.spedit` under the standalone storage directory.
+- **`stonyperms.write`** *(default `op`; requires write enabled)* — Full `user`, `group`, `track`, `bulkupdate`, `sync`/`networksync`, `editor [filter]`, `applyedits <code|file <name>>` (accepts `sp_`, `sp1_`, `sp2_`, and `p1_` apply codes), `tree [root]`, `verbose paste`, `log [limit] [targetType=] [target=] [actor=]`, and `reload remote`. In standalone mode, `.spedit` files are read from `imports/<name>.spedit` under the standalone storage directory.
 - **`stonyperms.admin` / `stonyperms.*`** *(standalone mode)* — Grants access to `/stonyperms` and `/sp` without requiring proxy-style bridge nodes.
 
 > Running `/stonyperms editor` (or `/sp editor` in standalone mode) on Paper / Folia collects registered plugin permission nodes from `Bukkit.getPluginManager().getPermissions()` and live world names automatically, opening [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure URLs in chat (scheduled on the player's region thread on Folia).

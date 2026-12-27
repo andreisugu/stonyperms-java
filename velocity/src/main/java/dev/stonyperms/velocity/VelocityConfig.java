@@ -2,6 +2,7 @@ package dev.stonyperms.velocity;
 
 import com.moandjiezana.toml.Toml;
 import dev.stonyperms.core.local.DatabaseConfig;
+import dev.stonyperms.core.local.PasteE2E;
 import dev.stonyperms.core.local.StandaloneConfig;
 import dev.stonyperms.core.server.HttpServerConfig;
 
@@ -223,7 +224,8 @@ public final class VelocityConfig {
                         stackConfig,
                         bool(st, "audit_log", true),
                         str(st, "web_base_url", StandaloneConfig.DEFAULT_WEB_URL),
-                        longVal(st, "expiry_cleanup_seconds", 60L));
+                        longVal(st, "expiry_cleanup_seconds", 60L),
+                        str(st, "web_paste_url", PasteE2E.DEFAULT_PUBLIC_PASTE_URL));
             } catch (IllegalArgumentException error) {
                 throw new ConfigException("Invalid [standalone] config: " + error.getMessage(), error);
             }

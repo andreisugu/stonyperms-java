@@ -15,7 +15,8 @@ public record StandaloneConfig(
         StackConfig stackConfig,
         boolean auditLogEnabled,
         String webBaseUrl,
-        long expiryCleanupSeconds) {
+        long expiryCleanupSeconds,
+        String webPasteUrl) {
 
     public static final String DEFAULT_WEB_URL = "https://stonyperms.192015145.xyz";
 
@@ -44,7 +45,7 @@ public record StandaloneConfig(
         }
     }
 
-    /** Backward-compatible 7-arg constructor defaulting to JSON storage. */
+    /** Backward-compatible 7-arg constructor defaulting to JSON storage and the public paste relay. */
     public StandaloneConfig(
             Path storageDir,
             String defaultGroup,
@@ -54,7 +55,24 @@ public record StandaloneConfig(
             String webBaseUrl,
             long expiryCleanupSeconds) {
         this("json", storageDir, DatabaseConfig.defaults(), defaultGroup,
-                primaryGroupCalculation, stackConfig, auditLogEnabled, webBaseUrl, expiryCleanupSeconds);
+                primaryGroupCalculation, stackConfig, auditLogEnabled, webBaseUrl,
+                expiryCleanupSeconds, PasteE2E.DEFAULT_PUBLIC_PASTE_URL);
+    }
+
+    /** Backward-compatible 9-arg constructor defaulting to the public paste relay. */
+    public StandaloneConfig(
+            String storageType,
+            Path storageDir,
+            DatabaseConfig database,
+            String defaultGroup,
+            String primaryGroupCalculation,
+            StackConfig stackConfig,
+            boolean auditLogEnabled,
+            String webBaseUrl,
+            long expiryCleanupSeconds) {
+        this(storageType, storageDir, database, defaultGroup,
+                primaryGroupCalculation, stackConfig, auditLogEnabled, webBaseUrl,
+                expiryCleanupSeconds, PasteE2E.DEFAULT_PUBLIC_PASTE_URL);
     }
 
     public StandaloneConfig {
@@ -74,6 +92,7 @@ public record StandaloneConfig(
         stackConfig = stackConfig == null ? StackConfig.defaults() : stackConfig;
         webBaseUrl = normalizeWebUrl(webBaseUrl);
         expiryCleanupSeconds = Math.max(0L, expiryCleanupSeconds);
+        webPasteUrl = PasteE2E.normalizePasteUrl(webPasteUrl);
     }
 
     public static StandaloneConfig defaults(Path storageDir) {
@@ -86,7 +105,8 @@ public record StandaloneConfig(
                 StackConfig.defaults(),
                 true,
                 DEFAULT_WEB_URL,
-                60L);
+                60L,
+                PasteE2E.DEFAULT_PUBLIC_PASTE_URL);
     }
 
     public static String normalizeStorageType(String raw) {

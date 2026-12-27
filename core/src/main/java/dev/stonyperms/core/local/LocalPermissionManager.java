@@ -75,6 +75,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
@@ -106,6 +107,7 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     private static final Pattern ENTITY_NAME_PATTERN = Pattern.compile("^[a-z0-9_+-]{1,64}$");
     private static final Pattern EDITOR_CTX_KEY_PATTERN = Pattern.compile("^[a-z0-9_-]{1,32}$");
+    private static final Logger LOG = Logger.getLogger(LocalPermissionManager.class.getName());
     private static final UUID NIL_UUID = new UUID(0L, 0L);
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -150,6 +152,7 @@ public final class LocalPermissionManager implements AutoCloseable {
     private final StandaloneConfig config;
     private final LocalStorage storage;
     private final LocalPermissionEngine engine;
+    private final PasteRelayClient pasteRelay = new PasteRelayClient();
     private final CopyOnWriteArrayList<Consumer<ChangeEvent>> eventListeners = new CopyOnWriteArrayList<>();
 
     private final Object webStateLock = new Object();
@@ -2566,6 +2569,38 @@ public final class LocalPermissionManager implements AutoCloseable {
             return new EditorSessionResult(token, url, "", expiresAt, true);
         }
 
+        if (!config.webPasteUrl().isEmpty()) {
+            PortableWebCodec.EditorSessionMetadata meta = new PortableWebCodec.EditorSessionMetadata();
+            meta.commandAlias = effAlias;
+            meta.actor = effActor;
+            meta.targetType = cleanType;
+            meta.target = cleanTarget.isEmpty() ? null : cleanTarget;
+            meta.filter = effFilter.isEmpty() ? null : effFilter;
+            meta.time = nowMs;
+            meta.expiresAt = expiresAt;
+            meta.defaultGroup = config.defaultGroup();
+            meta.revision = rev;
+            meta.liveSave = false;
+            meta.pluginVersion = webPluginVersion.isEmpty() ? null : webPluginVersion;
+
+            PortableWebCodec.EditorSessionData session = new PortableWebCodec.EditorSessionData();
+            session.token = token;
+            session.metadata = meta;
+            session.groups = storedGroups;
+            session.tracks = storedTracks;
+            session.users = storedUsers;
+            session.knownPermissions = knownPermsList;
+            session.potentialContexts = potentialContexts.isEmpty() ? null : potentialContexts;
+
+            String route = targetQuery.isEmpty()
+                    ? "editor"
+                    : "editor?target=" + PortableWebCodec.urlEscapeSimple(targetQuery);
+            Optional<String> pasteUrl = tryUploadPasteUrl(route, PasteE2E.PURPOSE_EDITOR_SESSION, session);
+            if (pasteUrl.isPresent()) {
+                return new EditorSessionResult(token, pasteUrl.get(), "", expiresAt, false);
+            }
+        }
+
         PortableWebCodec.EditorSavePayload payload = new PortableWebCodec.EditorSavePayload();
         payload.groups = storedGroups;
         payload.tracks = storedTracks;
@@ -2573,7 +2608,7 @@ public final class LocalPermissionManager implements AutoCloseable {
         payload.baseRevision = rev;
         payload.actor = effActor;
 
-        String code = PortableWebCodec.encodeObject(payload);
+        String code = encodePortableOrThrow(payload, "Editor");
         String suffix = targetQuery.isEmpty()
                 ? "/editor#data=" + code
                 : "/editor?target=" + PortableWebCodec.urlEscapeSimple(targetQuery) + "#data=" + code;
@@ -2663,6 +2698,43 @@ public final class LocalPermissionManager implements AutoCloseable {
             PortableWebCodec.EditorSavePayload payload = PortableWebCodec.decodeEditorPayload(code);
             String effActor = (actor == null || actor.isBlank()) ? payload.actor : actor.trim();
             return applyEditorPayload(effActor, payload);
+        }
+        if (code.startsWith(PasteE2E.APPLY_CODE_PREFIX)) {
+            PasteE2E.ParsedPasteCode parsed = PasteE2E.parseApplyCode(code)
+                    .orElseThrow(() -> new ApiException(400, "invalid_code", "invalid applyedits p1_ code"));
+            String pasteUrl = config.webPasteUrl();
+            if (pasteUrl == null || pasteUrl.isEmpty()) {
+                throw new ApiException(400, "paste_relay_disabled",
+                        "web_paste_url is disabled; cannot fetch p1_ applyedits code");
+            }
+            byte[] jsonBytes;
+            try {
+                jsonBytes = pasteRelay.download(
+                        pasteUrl,
+                        parsed.id(),
+                        parsed.key(),
+                        PasteE2E.PURPOSE_EDITOR_APPLY,
+                        PasteE2E.MAX_APPLY_JSON_BYTES);
+            } catch (IllegalArgumentException error) {
+                throw new ApiException(400, "invalid_apply_code", error.getMessage());
+            }
+            PortableWebCodec.EditorSavePayload payload;
+            try {
+                payload = JsonLocalStorage.COMPACT_GSON.fromJson(
+                        new String(jsonBytes, StandardCharsets.UTF_8),
+                        PortableWebCodec.EditorSavePayload.class);
+                if (payload == null) {
+                    throw new ApiException(400, "invalid_apply_code", "empty JSON payload");
+                }
+            } catch (ApiException error) {
+                throw error;
+            } catch (RuntimeException error) {
+                throw new ApiException(400, "invalid_apply_code", "invalid JSON payload");
+            }
+            String effActor = (actor == null || actor.isBlank()) ? payload.actor : actor.trim();
+            EditorApplyResult summary = applyEditorPayload(effActor, payload);
+            pasteRelay.deleteApplyPasteBestEffort(pasteUrl, parsed.id());
+            return summary;
         }
         if (code.startsWith(SHORT_APPLY_PREFIX)) {
             long nowMs = System.currentTimeMillis();
@@ -3037,7 +3109,12 @@ public final class LocalPermissionManager implements AutoCloseable {
             return new TreeSessionResult(token, url, expiresAt, filtered.size());
         }
 
-        String code = PortableWebCodec.encodeObject(session);
+        Optional<String> pasteUrl = tryUploadPasteUrl("tree", PasteE2E.PURPOSE_TREE_SESSION, session);
+        if (pasteUrl.isPresent()) {
+            return new TreeSessionResult(token, pasteUrl.get(), expiresAt, filtered.size());
+        }
+
+        String code = encodePortableOrThrow(session, "Tree");
         String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/tree#data=" + code);
         return new TreeSessionResult(token, url, expiresAt, filtered.size());
     }
@@ -3438,9 +3515,49 @@ public final class LocalPermissionManager implements AutoCloseable {
             return new VerboseSessionResult(token, url, expiresAt, rec.entries().size());
         }
 
-        String code = PortableWebCodec.encodeObject(session);
+        Optional<String> pasteUrl = tryUploadPasteUrl("verbose", PasteE2E.PURPOSE_VERBOSE_SESSION, session);
+        if (pasteUrl.isPresent()) {
+            return new VerboseSessionResult(token, pasteUrl.get(), expiresAt, rec.entries().size());
+        }
+
+        String code = encodePortableOrThrow(session, "Verbose");
         String url = PortableWebCodec.joinWebPath(effectiveWebBaseUrl(), "/verbose#data=" + code);
         return new VerboseSessionResult(token, url, expiresAt, rec.entries().size());
+    }
+
+    private String encodePortableOrThrow(Object payload, String sessionLabel) throws IOException {
+        byte[] jsonBytes = JsonLocalStorage.COMPACT_GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        if (jsonBytes.length > PortableWebCodec.MAX_PORTABLE_CODE_BYTES) {
+            String relayHint = (config.webPasteUrl() == null || config.webPasteUrl().isEmpty())
+                    ? "web_paste_url is disabled"
+                    : "the paste relay at " + config.webPasteUrl() + " is unavailable";
+            throw new ApiException(
+                    413,
+                    "portable_payload_too_large",
+                    sessionLabel + " snapshot is " + jsonBytes.length + " bytes, which exceeds the "
+                            + PortableWebCodec.MAX_PORTABLE_CODE_BYTES + " byte offline URL limit because "
+                            + relayHint + ". Check web_paste_url, narrow the output with a filter, "
+                            + "or enable a Gate/Velocity hub for live-save web sessions.");
+        }
+        return PortableWebCodec.encodeObject(payload);
+    }
+
+    private Optional<String> tryUploadPasteUrl(String route, byte purpose, Object payload) {
+        String pasteUrl = config.webPasteUrl();
+        if (pasteUrl == null || pasteUrl.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            byte[] jsonBytes = JsonLocalStorage.COMPACT_GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+            PasteRelayClient.UploadedPaste uploaded = pasteRelay.upload(pasteUrl, purpose, jsonBytes);
+            return Optional.of(PasteE2E.buildBrowserUrl(
+                    effectiveWebBaseUrl(), route, uploaded.id(), uploaded.keyBase64Url(), pasteUrl));
+        } catch (Exception error) {
+            LOG.warning("Failed to upload encrypted SP1E paste for /" + route + " to " + pasteUrl
+                    + " (" + error.getClass().getSimpleName() + ": " + error.getMessage()
+                    + "); falling back to inline #data= link.");
+            return Optional.empty();
+        }
     }
 
     public Optional<PortableWebCodec.VerboseSessionData> getVerboseSession(String token) {
@@ -4917,12 +5034,19 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     @Override
     public void close() {
-        if (cleanupScheduler != null) {
-            cleanupScheduler.shutdownNow();
-        }
         try {
-            storage.close();
-        } catch (IOException ignored) {
+            if (cleanupScheduler != null) {
+                cleanupScheduler.shutdownNow();
+            }
+        } finally {
+            try {
+                pasteRelay.close();
+            } finally {
+                try {
+                    storage.close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 }

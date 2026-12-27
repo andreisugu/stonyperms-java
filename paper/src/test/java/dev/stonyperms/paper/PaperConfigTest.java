@@ -30,6 +30,7 @@ class PaperConfigTest {
         assertTrue(standalone.isStandalone());
         assertTrue(standalone.writeEnabled());
         assertFalse(standalone.sseEnabled());
+        assertEquals("https://paste.stonyperms.192015145.xyz", standalone.standalone().webPasteUrl());
 
         // Switching only mode to "bridge" + providing a read token must stay fail-closed on writes.
         bundled.set("mode", "bridge");
@@ -302,6 +303,63 @@ class PaperConfigTest {
             assertThrows(PaperConfig.PaperConfigException.class,
                     () -> PaperConfig.from(badWeb, dataFolder, null, null));
         }
+
+        // web-paste-url default, custom, disabled, and invalid
+        YamlConfiguration pasteDefault = new YamlConfiguration();
+        pasteDefault.set("mode", "standalone");
+        assertEquals("https://paste.stonyperms.192015145.xyz",
+                PaperConfig.from(pasteDefault, dataFolder, null, null).standalone().webPasteUrl());
+
+        YamlConfiguration pasteCustom = new YamlConfiguration();
+        pasteCustom.set("mode", "standalone");
+        pasteCustom.set("standalone.web-paste-url", "https://paste.example.com/");
+        assertEquals("https://paste.example.com",
+                PaperConfig.from(pasteCustom, dataFolder, null, null).standalone().webPasteUrl());
+
+        for (String off : new String[]{"", "disabled", "none", "off"}) {
+            YamlConfiguration pasteOff = new YamlConfiguration();
+            pasteOff.set("mode", "standalone");
+            pasteOff.set("standalone.web-paste-url", off);
+            assertEquals("", PaperConfig.from(pasteOff, dataFolder, null, null).standalone().webPasteUrl());
+        }
+
+        // Blank/null YAML web-paste-url: is dropped by Bukkit's YamlConfiguration on load, so verify via config.yml on disk
+        Path blankDir = dataFolder.resolve("blank-paste");
+        Files.createDirectories(blankDir);
+        Path blankFile = blankDir.resolve("config.yml");
+        Files.writeString(blankFile, "mode: standalone\nstandalone:\n  web-paste-url:\n");
+        YamlConfiguration blankKey = YamlConfiguration.loadConfiguration(blankFile.toFile());
+        assertEquals("", PaperConfig.from(blankKey, blankDir, null, null).standalone().webPasteUrl());
+
+        // Also verify explicit null with bundled defaults attached (matching Paper runtime reloadConfig())
+        Files.writeString(blankFile, "mode: standalone\nstandalone:\n  web-paste-url: null\n");
+        YamlConfiguration explicitNullKey = YamlConfiguration.loadConfiguration(blankFile.toFile());
+        try (var in = PaperConfigTest.class.getClassLoader().getResourceAsStream("config.yml");
+             var reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(in), java.nio.charset.StandardCharsets.UTF_8)) {
+            explicitNullKey.setDefaults(YamlConfiguration.loadConfiguration(reader));
+        }
+        assertEquals("", PaperConfig.from(explicitNullKey, blankDir, null, null).standalone().webPasteUrl());
+
+        // Omitting web-paste-url in config.yml still falls back to the default public relay
+        Path omittedDir = dataFolder.resolve("omitted-paste");
+        Files.createDirectories(omittedDir);
+        Path omittedFile = omittedDir.resolve("config.yml");
+        Files.writeString(omittedFile, "mode: standalone\nstandalone:\n  default-group: default\n");
+        YamlConfiguration omittedKey = YamlConfiguration.loadConfiguration(omittedFile.toFile());
+        assertEquals("https://paste.stonyperms.192015145.xyz",
+                PaperConfig.from(omittedKey, omittedDir, null, null).standalone().webPasteUrl());
+
+        YamlConfiguration badPaste = new YamlConfiguration();
+        badPaste.set("mode", "standalone");
+        badPaste.set("standalone.web-paste-url", "http://paste.example.com");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(badPaste, dataFolder, null, null));
+
+        YamlConfiguration controlPaste = new YamlConfiguration();
+        controlPaste.set("mode", "standalone");
+        controlPaste.set("standalone.web-paste-url", "\thttps://paste.example.com");
+        assertThrows(PaperConfig.PaperConfigException.class,
+                () -> PaperConfig.from(controlPaste, dataFolder, null, null));
 
         // Database port out of range
         for (int badPort : new int[]{-1, 70000}) {

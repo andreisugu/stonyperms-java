@@ -28,10 +28,12 @@ class FabricConfigTest {
         assertTrue(Files.exists(tomlFile));
         String raw = Files.readString(tomlFile);
         assertTrue(raw.contains("config_version = 3"));
+        assertTrue(raw.contains("web_paste_url = \"https://paste.stonyperms.192015145.xyz\""));
         assertTrue(raw.contains("[standalone.database]"));
         assertTrue(raw.contains("[bridge]"));
 
         assertTrue(config.isStandalone());
+        assertEquals("https://paste.stonyperms.192015145.xyz", config.standalone().webPasteUrl());
         assertEquals(FabricConfig.Mode.STANDALONE, config.mode());
         assertNull(config.apiUrl());
         assertTrue(config.writeEnabled());
@@ -332,6 +334,14 @@ class FabricConfigTest {
                 mode = "standalone"
                 [standalone]
                 web_base_url = "javascript:alert(1)"
+                """);
+        assertThrows(FabricConfig.ConfigException.class,
+                () -> FabricConfig.load(configDir, null, null));
+
+        Files.writeString(configDir.resolve(FabricConfig.FILE_NAME), """
+                mode = "standalone"
+                [standalone]
+                web_paste_url = "\\thttps://paste.example.com"
                 """);
         assertThrows(FabricConfig.ConfigException.class,
                 () -> FabricConfig.load(configDir, null, null));

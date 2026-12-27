@@ -2,17 +2,23 @@ package dev.stonyperms.paper;
 
 import dev.stonyperms.core.DisplayFormat;
 import dev.stonyperms.core.local.DatabaseConfig;
+import dev.stonyperms.core.local.PasteE2E;
 import dev.stonyperms.core.local.StandaloneConfig;
 import dev.stonyperms.core.server.HttpServerConfig;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 
 public record PaperConfig(
         Mode mode,
@@ -197,6 +203,15 @@ public record PaperConfig(
             String primaryCalc = safeTrim(config.getString("standalone.primary-group-calculation", "stored"));
             boolean auditLog = config.getBoolean("standalone.audit-log", true);
             String webBaseUrl = safeTrim(config.getString("standalone.web-base-url", StandaloneConfig.DEFAULT_WEB_URL));
+            String webPasteUrl;
+            if ((config.contains("standalone.web-paste-url") && config.get("standalone.web-paste-url") == null)
+                    || (!config.isSet("standalone.web-paste-url") && hasExplicitNullWebPasteUrl(dataFolder))) {
+                // Bukkit's YamlConfiguration drops keys with null/blank YAML values on load,
+                // so also inspect config.yml directly to distinguish explicit opt-out from omission.
+                webPasteUrl = "";
+            } else {
+                webPasteUrl = config.getString("standalone.web-paste-url", PasteE2E.DEFAULT_PUBLIC_PASTE_URL);
+            }
             long expiryCleanupSeconds = Math.max(0L, config.getLong("standalone.expiry-cleanup-seconds", 60L));
             StandaloneConfig.StackConfig stack = new StandaloneConfig.StackConfig(
                     firstBool(config, false, "standalone.stack.prefix-enabled", "standalone.stack.prefix.enabled"),
@@ -211,7 +226,7 @@ public record PaperConfig(
             try {
                 standaloneCfg = new StandaloneConfig(
                         storageType, storagePath, dbCfg, defaultGroup, primaryCalc, stack,
-                        auditLog, webBaseUrl, expiryCleanupSeconds);
+                        auditLog, webBaseUrl, expiryCleanupSeconds, webPasteUrl);
             } catch (IllegalArgumentException error) {
                 throw new PaperConfigException(error.getMessage(), error);
             }
@@ -410,6 +425,34 @@ public record PaperConfig(
             if (c <= 0x20 || c == 0x7F) {
                 throw new PaperConfigException(label + " must not contain whitespace or control characters");
             }
+        }
+    }
+
+    private static boolean hasExplicitNullWebPasteUrl(Path dataFolder) {
+        if (dataFolder == null) {
+            return false;
+        }
+        Path configFile = dataFolder.resolve("config.yml");
+        if (!Files.isRegularFile(configFile)) {
+            return false;
+        }
+        try (Reader reader = Files.newBufferedReader(configFile, StandardCharsets.UTF_8)) {
+            LoaderOptions options = new LoaderOptions();
+            options.setAllowDuplicateKeys(false);
+            Object loaded = new Yaml(new SafeConstructor(options)).load(reader);
+            if (!(loaded instanceof Map<?, ?> root)) {
+                return false;
+            }
+            if (root.containsKey("standalone.web-paste-url") && root.get("standalone.web-paste-url") == null) {
+                return true;
+            }
+            Object standalone = root.get("standalone");
+            if (standalone instanceof Map<?, ?> section) {
+                return section.containsKey("web-paste-url") && section.get("web-paste-url") == null;
+            }
+            return false;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
         }
     }
 

@@ -39,6 +39,8 @@ public final class StonyPermsClient implements StonyPermsBackend {
     private static final String USER_AGENT = "stonyperms-java/0.2";
     /** Hard cap on any hub response body to prevent a misbehaving server from exhausting heap. */
     static final long MAX_RESPONSE_BYTES = 16L * 1024L * 1024L;
+    /** Minimum per-request timeout for hub web session / applyedits endpoints that may call a paste relay. */
+    static final Duration MIN_WEB_SESSION_TIMEOUT = Duration.ofSeconds(12);
 
     private final URI baseUri;
     private final String readToken;
@@ -1266,11 +1268,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (extraPermissions != null && !extraPermissions.isEmpty()) body.put("extraPermissions", extraPermissions);
         if (extraContexts != null && !extraContexts.isEmpty()) body.put("extraContexts", extraContexts);
 
-        HttpRequest request = writeRequest("/v1/editor/sessions", actor, null)
+        Duration timeout = webSessionTimeout();
+        HttpRequest request = writeRequest("/v1/editor/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
                 .build();
-        HttpResponse<String> response = sendExpecting(request, 200, 201);
+        HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "editor session");
         require(obj, "token", "editor session");
         require(obj, "url", "editor session");
@@ -1284,11 +1287,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         body.put("code", requireId(code, "applyedits code"));
         if (actor != null && !actor.isBlank()) body.put("actor", actor.trim());
 
-        HttpRequest request = writeRequest("/v1/editor/applyedits", actor, null)
+        Duration timeout = webSessionTimeout();
+        HttpRequest request = writeRequest("/v1/editor/applyedits", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
                 .build();
-        HttpResponse<String> response = sendExpecting(request, 200);
+        HttpResponse<String> response = sendExpecting(request, timeout, 200);
         return gson.fromJson(parseObject(response.body(), "apply edits"), EditorApplyResult.class);
     }
 
@@ -1327,11 +1331,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (targetPlayer != null && !targetPlayer.isBlank()) body.put("player", targetPlayer.trim());
         if (contexts != null && !contexts.isEmpty()) body.put("contexts", contexts);
 
-        HttpRequest request = writeRequest("/v1/tree/sessions", actor, null)
+        Duration timeout = webSessionTimeout();
+        HttpRequest request = writeRequest("/v1/tree/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
                 .build();
-        HttpResponse<String> response = sendExpecting(request, 200, 201);
+        HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "tree session");
         require(obj, "token", "tree session");
         require(obj, "url", "tree session");
@@ -1345,11 +1350,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (actor != null && !actor.isBlank()) body.put("actor", actor.trim());
         if (commandAlias != null && !commandAlias.isBlank()) body.put("commandAlias", commandAlias.trim());
 
-        HttpRequest request = writeRequest("/v1/verbose/sessions", actor, null)
+        Duration timeout = webSessionTimeout();
+        HttpRequest request = writeRequest("/v1/verbose/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
                 .build();
-        HttpResponse<String> response = sendExpecting(request, 200, 201);
+        HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "verbose session");
         require(obj, "token", "verbose session");
         require(obj, "url", "verbose session");
@@ -1378,9 +1384,18 @@ public final class StonyPermsClient implements StonyPermsBackend {
         return MutationResult.forGroup(parsed.revision, isReplayed(response), false, parsed.group);
     }
 
+    private Duration webSessionTimeout() {
+        return requestTimeout.compareTo(MIN_WEB_SESSION_TIMEOUT) < 0 ? MIN_WEB_SESSION_TIMEOUT : requestTimeout;
+    }
+
     private HttpResponse<String> sendExpecting(HttpRequest request, int... expectedStatuses)
             throws IOException, InterruptedException {
-        HttpResponse<String> response = send(request);
+        return sendExpecting(request, requestTimeout, expectedStatuses);
+    }
+
+    private HttpResponse<String> sendExpecting(HttpRequest request, Duration timeout, int... expectedStatuses)
+            throws IOException, InterruptedException {
+        HttpResponse<String> response = send(request, timeout);
         for (int status : expectedStatuses) {
             if (response.statusCode() == status) {
                 return response;
@@ -1455,13 +1470,17 @@ public final class StonyPermsClient implements StonyPermsBackend {
     }
 
     private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
+        return send(request, requestTimeout);
+    }
+
+    private HttpResponse<String> send(HttpRequest request, Duration timeout) throws IOException, InterruptedException {
         CompletableFuture<HttpResponse<String>> future =
                 http.sendAsync(request, boundedUtf8BodyHandler(MAX_RESPONSE_BYTES));
         try {
-            return future.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException error) {
             future.cancel(true);
-            throw new IOException("StonyPerms API request exceeded " + requestTimeout.toMillis() + " ms", error);
+            throw new IOException("StonyPerms API request exceeded " + timeout.toMillis() + " ms", error);
         } catch (ExecutionException error) {
             Throwable cause = error.getCause();
             if (cause instanceof IOException io) {
@@ -1558,8 +1577,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
     }
 
     private HttpRequest.Builder writeRequest(String path, String actor, String idempotencyKey) {
+        return writeRequest(path, actor, idempotencyKey, requestTimeout);
+    }
+
+    private HttpRequest.Builder writeRequest(String path, String actor, String idempotencyKey, Duration timeout) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUri + path))
-                .timeout(requestTimeout)
+                .timeout(timeout)
                 .header("Accept", "application/json")
                 .header("Authorization", "Bearer " + writeToken)
                 .header("User-Agent", USER_AGENT);

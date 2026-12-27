@@ -58,10 +58,12 @@ Endpoints mapped in `StonyPermsClient`:
 - **Groups:** `POST /v1/groups`, `PATCH /v1/groups/{name}`, `DELETE /v1/groups/{name}`, `POST/DELETE /v1/groups/{name}/permissions`, `POST /v1/groups/{name}/parents`, `DELETE /v1/groups/{name}/parents/{parent}`, `PUT/DELETE /v1/groups/{name}/meta/{key}`, `POST /v1/groups/{name}/prefixes`, `DELETE /v1/groups/{name}/prefixes/{priority}`, `POST /v1/groups/{name}/suffixes`, `DELETE /v1/groups/{name}/suffixes/{priority}`.
 - **Tracks:** `POST /v1/tracks`, `PUT /v1/tracks/{name}`, `DELETE /v1/tracks/{name}`.
 - **StonyPermsWeb:** `POST /v1/editor/sessions`, `POST /v1/editor/applyedits`, `POST /v1/tree/sessions`, `POST /v1/verbose/sessions`.
+  - `POST /v1/editor/applyedits` accepts `sp_` (in-memory single-use hub code), `sp1_` / `sp2_` (portable offline / delta codes, capped at 64 KiB decompressed), and `p1_{id}.{key}` (`SP1E` zero-knowledge encrypted relay code fetched solely from the hub's local `web_paste_url`, capped at 1 MiB wire / 1 MiB JSON, deleted best-effort after apply).
+  - Relay-related errors: `400 paste_relay_disabled` (when `p1_` is used while `web_paste_url` is disabled), `404 paste_not_found`, `502 paste_relay_error` (timeout, redirect, or non-2xx), and `413 portable_payload_too_large` (fallback payload exceeds 64 KiB).
 - **Admin:** `GET /v1/logs` (`limit`, `targetType`, `target`, `actor`), `POST /v1/reload`.
 
 ## Client Behavior & Compatibility
 
-- Timeouts: `connectTimeoutMs` (default 1500 ms) and `requestTimeoutMs` (default 2500 ms) on standard requests; no redirects (`Redirect.NEVER`).
+- Timeouts: `connectTimeoutMs` (default 1500 ms) and `requestTimeoutMs` (default 2500 ms) on standard requests; web session and `applyedits` endpoints enforce a minimum `12s` request timeout because hubs may call an `SP1E` paste relay. Redirects are disabled (`Redirect.NEVER`).
 - `4xx`/`5xx` and malformed JSON throw `ApiException(status, errorCode, message)` cleanly parsed from the JSON `{"error":"...","message":"..."}` envelope without leaking secrets.
 - `schemaVersion` must equal `1`; unknown JSON fields are ignored cleanly by Gson.

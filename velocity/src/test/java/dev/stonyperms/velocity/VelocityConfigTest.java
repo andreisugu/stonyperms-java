@@ -39,6 +39,7 @@ class VelocityConfigTest {
         assertEquals("json", cfg.standalone().storageType());
         assertEquals("default", cfg.standalone().defaultGroup());
         assertEquals("stored", cfg.standalone().primaryGroupCalculation());
+        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
         assertTrue(cfg.standaloneWriteEnabled());
     }
 
@@ -133,6 +134,7 @@ class VelocityConfigTest {
         assertFalse(cfg.standaloneWriteEnabled());
         assertFalse(cfg.standalone().auditLogEnabled());
         assertEquals("https://perms.example.com", cfg.standalone().webBaseUrl());
+        assertEquals("https://paste.stonyperms.192015145.xyz", cfg.standalone().webPasteUrl());
         assertEquals(120L, cfg.standalone().expiryCleanupSeconds());
         assertEquals("super-secret-pw", cfg.standalone().database().resolvePassword(null, null));
         assertEquals(5432, cfg.standalone().database().port());
@@ -236,7 +238,7 @@ class VelocityConfigTest {
     }
 
     @Test
-    void rejectsScrewupsInStandaloneDatabaseAndWebUrl() {
+    void rejectsScrewupsInStandaloneDatabaseAndWebUrl() throws Exception {
         // Invalid storage_type
         assertThrows(VelocityConfig.ConfigException.class, () -> VelocityConfig.parse("""
                 mode = "standalone"
@@ -259,6 +261,23 @@ class VelocityConfigTest {
                     web_base_url = "%s"
                     """.formatted(badUrl), dataDir, "0.5.0"), "Expected failure for web_base_url=" + badUrl);
         }
+
+        // Valid / disabled / invalid web_paste_url
+        assertEquals("https://paste.example.com", VelocityConfig.parse("""
+                mode = "standalone"
+                [standalone]
+                web_paste_url = "https://paste.example.com/"
+                """, dataDir, "0.5.0").standalone().webPasteUrl());
+        assertEquals("", VelocityConfig.parse("""
+                mode = "standalone"
+                [standalone]
+                web_paste_url = ""
+                """, dataDir, "0.5.0").standalone().webPasteUrl());
+        assertThrows(VelocityConfig.ConfigException.class, () -> VelocityConfig.parse("""
+                mode = "standalone"
+                [standalone]
+                web_paste_url = "http://paste.example.com"
+                """, dataDir, "0.5.0"));
 
         // Database port out of range & SQL injection table_prefix
         assertThrows(VelocityConfig.ConfigException.class, () -> VelocityConfig.parse("""

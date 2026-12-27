@@ -104,6 +104,7 @@ not use per-server contexts, it can be empty.
   literal StonyPerms node for it.
 - `apply-to-ops: true` (default) applies StonyPerms attachments to ops; `false` skips ops entirely and leaves them vanilla.
 - On Folia, attachments, refreshes, and chat/tablist updates are scheduled on the player's region thread via `EntityScheduler`; global ticks use `GlobalRegionScheduler`; bridge/SSE/SQL I/O uses `AsyncScheduler`. See [`limitations.md`](limitations.md#folia-regionized-multithreading-support).
+- In `standalone` mode, configure the `SP1E` paste relay via `standalone.web-paste-url` in `plugins/StonyPerms/config.yml` (defaults to `"https://paste.stonyperms.192015145.xyz"`; set `""`, `"disabled"`, `"none"`, `"off"`, or YAML `null` to opt out).
 
 ## 3. Fabric / Quilt
 
@@ -173,7 +174,20 @@ Drop `stonyperms-java-velocity-<version>.jar` into Velocity's `plugins/` folder 
 
 - Defaults to `mode = "standalone"` with local JSON/SQLite/MySQL/MariaDB/PostgreSQL storage, live `server=<backend>` contexts, and `/stonyperms` + `/sp`. Set `[standalone] write_enabled = false` for a read-only standalone hub.
 - Enable `[http_api]` (`enabled = true`, configure `token` / `token_file`, optionally `write_enabled = true` + distinct `write_token`) to expose the full Gate-compatible HTTP/SSE API (`GET /v1/events`, `/v1/*`) and embedded StonyPermsWeb UI with live-save — Paper / Folia, Fabric / Quilt, and Pumpkin backends point directly at Velocity's `http_api.listen` URL without needing Gate.
+- When `[http_api].enabled = false`, standalone `/sp editor`, `/sp tree`, and `/sp verbose paste` use `[standalone].web_paste_url` (see [Standalone Web Editor & `SP1E` Paste Relay](#3d-standalone-web-editor--sp1e-paste-relay) below).
 - Set `mode = "bridge"` and configure `[bridge]` if you instead want Velocity to connect as a client to an upstream Gate or Velocity hub.
+
+## 3d. Standalone Web Editor & `SP1E` Paste Relay
+
+When no proxy HTTP hub is exposed (`standalone` mode on Paper / Folia, Fabric / Quilt, NeoForge, or Velocity with `[http_api].enabled = false`), `/sp editor`, `/sp tree`, and `/sp verbose paste` upload an AES-256-GCM encrypted `SP1E` envelope to an ephemeral paste relay and emit short clickable `#p={id}.{key}` URLs (with decryption keys kept strictly in `#fragment`).
+
+- **Configuration key:**
+  - **Paper / Folia (`plugins/StonyPerms/config.yml`):** `standalone.web-paste-url: "https://paste.stonyperms.192015145.xyz"`
+  - **Fabric / Quilt & NeoForge (`config/stonyperms.toml`), Velocity (`plugins/stonyperms/config.toml`):** `web_paste_url = "https://paste.stonyperms.192015145.xyz"` under `[standalone]`
+- **Self-hosting:** Point the key at your own `https://` relay origin (loopback `http://127.0.0.1`, `http://localhost`, or `http://[::1]` is allowed for local testing). Custom relay origins are appended as `&relay=<encoded>` inside `#fragment`.
+- **Opt-out:** Set to `""`, `"disabled"`, `"none"`, or `"off"` (or explicit YAML `null` / blank `web-paste-url:` on Paper) to skip all external requests and always generate inline `#data=sp1_...` links.
+- **Applying edits:** Run `/sp applyedits p1_<id>.<key>` (or `/stonyperms applyedits p1_<id>.<key>`). The server fetches the encrypted blob exclusively from its locally configured `web_paste_url` / `web-paste-url`, decrypts and applies it, then issues a best-effort `DELETE /v1/pastes/{id}`. Portable `sp1_...` / `sp2_...` codes, in-memory `sp_...` codes, and standalone `applyedits file <name>` (`imports/<name>.spedit`) remain supported.
+- **Automatic fallback:** If the relay is disabled, unreachable, times out, or returns a non-2xx status, session commands log a warning and automatically fall back to inline `#data=sp1_...` URLs (when within the 64 KiB offline limit; larger snapshots return a `413` error suggesting a filter or relay/hub).
 
 ## 4. Upgrading from StonyPermsBridge
 

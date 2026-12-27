@@ -319,7 +319,10 @@ class ConformanceSuiteTest {
         ExpectedSpecFile exp = GSON.fromJson(readSpec("conformance/expected.json"), ExpectedSpecFile.class);
         UUID uid = UUID.fromString(exp.userUuid);
 
-        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(tempDir), null)) {
+        StandaloneConfig cfg = new StandaloneConfig(
+                "json", tempDir, DatabaseConfig.defaults(), "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true, StandaloneConfig.DEFAULT_WEB_URL, 60L, "");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(cfg, null)) {
             for (ExpectedScenario sc : exp.scenarios) {
                 Map<String, String> contexts = sc.contexts == null ? Map.of() : sc.contexts;
                 Snapshot snap = mgr.effectiveSnapshot(uid, contexts);

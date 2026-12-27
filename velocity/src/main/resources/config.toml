@@ -43,6 +43,10 @@ write_enabled = true
 audit_log = true
 # Fallback web UI origin when [http_api].enabled = false.
 web_base_url = "https://stonyperms.192015145.xyz"
+# Zero-knowledge E2E-encrypted ephemeral paste relay (SP1E) for short /sp editor,
+# /sp tree, /sp verbose paste links and /sp applyedits p1_... codes when [http_api].enabled = false.
+# Set to "" or "disabled" to skip external requests and always use inline #data=sp1_... links.
+web_paste_url = "https://paste.stonyperms.192015145.xyz"
 expiry_cleanup_seconds = 60
 
 [standalone.database]

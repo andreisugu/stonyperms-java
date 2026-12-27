@@ -105,6 +105,34 @@ class WebSessionsCommandAndClientTest {
         }
     }
 
+    @Test
+    void webSessionEndpointsUseAtLeast12SecondTimeoutAndHoverPreviewAllowsDefaultPasteUrls() throws Exception {
+        String url98 = "https://stonyperms.192015145.xyz/editor#p=Ab3xK9mQ2pLw.EBceJSwzOkFIT1ZdZGtyeYCHjpWco6qxuL_GzdTb4uk";
+        assertEquals(98, url98.length());
+        assertEquals(url98, CommandPlatform.urlHoverPreview(url98));
+        String url130 = "https://stonyperms.192015145.xyz/" + "a".repeat(97);
+        assertEquals(130, url130.length());
+        assertTrue(CommandPlatform.urlHoverPreview(url130).endsWith("... (130 chars)"));
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/editor/sessions", exchange -> {
+            try {
+                Thread.sleep(750);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            respond(exchange, 201,
+                    "{\"token\":\"slow1\",\"url\":\"http://127.0.0.1:8737/editor#p=Ab3xK9mQ2pLw.k\",\"expiresAt\":9999999,\"liveSave\":false}");
+        });
+        server.start();
+
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsClient client = new StonyPermsClient(
+                base, "read-token-0123456789", "write-token-0123456789", Duration.ofSeconds(2), Duration.ofMillis(300))) {
+            assertEquals("slow1", client.createEditorSession("Console", "sp", "", "", "", List.of(), Map.of()).token());
+        }
+    }
+
     private static void respond(HttpExchange exchange, int status, String json) throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json");

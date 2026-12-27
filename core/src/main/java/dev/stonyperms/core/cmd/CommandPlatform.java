@@ -51,10 +51,10 @@ public interface CommandPlatform {
 
     /** Returns a compact single-line preview of a URL suitable for chat hover tooltips. */
     static String urlHoverPreview(String url) {
-        if (url == null || url.length() <= 88) {
+        if (url == null || url.length() <= 120) {
             return url == null ? "" : url;
         }
-        return url.substring(0, 84) + "... (" + url.length() + " chars)";
+        return url.substring(0, 116) + "... (" + url.length() + " chars)";
     }
 
     /** Sends a clickable URL message on platforms that support rich text components. */

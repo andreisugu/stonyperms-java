@@ -11,7 +11,12 @@ on:
         required: true
         type: string
       publish_curseforge:
-        description: 'Also upload Fabric & NeoForge jars to CurseForge'
+        description: 'Also upload Fabric/NeoForge & Paper jars to CurseForge'
+        required: false
+        type: boolean
+        default: false
+      publish_hangar:
+        description: 'Also upload Paper/Folia & Velocity jars to Hangar'
         required: false
         type: boolean
         default: false
@@ -181,3 +186,15 @@ jobs:
             --version "$VERSION" \
             --dist dist \
             --changelog curseforge-changelog.md
+
+      - name: Publish Paper & Velocity to Hangar
+        if: github.event_name == 'push' || inputs.publish_hangar
+        env:
+          HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}
+        run: |
+          python3 ./scripts/publish-hangar.py \
+            --project StonyPerms \
+            --version "$VERSION" \
+            --external-base-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}" \
+            --changelog curseforge-changelog.md \
+            --page docs/storefront/hangar.md

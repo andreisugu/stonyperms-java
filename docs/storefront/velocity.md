@@ -1,11 +1,8 @@
 ![StonyPerms Velocity](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-velocity.png)
 
-[![Latest Release](https://img.shields.io/github/v/release/andreisugu/stonyperms-java?style=flat-square&label=Release)](https://github.com/andreisugu/stonyperms-java/releases/latest)
 [![Velocity](https://img.shields.io/badge/Velocity-4.4.1-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
 [![Java](https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
-[![StonyPermsWeb](https://img.shields.io/badge/StonyPermsWeb-Live_Demo-94df03?style=flat-square&logoColor=181a1f)](https://stonyperms.192015145.xyz/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-Join_Support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
 **StonyPerms Velocity** is a full proxy permissions engine, Gate-compatible HTTP + live SSE permissions hub, and embedded **StonyPermsWeb** UI host for **Velocity 4.4.x** (built against Velocity API `4.4.1`, Java `25+`).
 
@@ -31,13 +28,13 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 - **Multi-Backend Storage (JSON + HikariCP `7.1.0` SQL):**
   - **JSON** *(default)* — crash-safe atomic flat files interchangeable with StonyPerms Gate and Pumpkin.
   - **SQLite** (`3.54.1.0`), **MariaDB / MySQL** (`4.0.0`), and **PostgreSQL** (`42.7.14`) implementing canonical schema v1.
-- **Complete Admin CLI:** Registers `/spv` and `/stonypermsvelocity` (leaving `/sp` and `/stonyperms` free for backend game servers) with full `user`, `group`, `track`, `check`, `search`, `bulkupdate`, `export`/`import`, `networksync`, `verbose`, `editor`, `tree`, and `log` trees.
+- **Complete Admin CLI & Interactive Help:** Registers `/spv` and `/stonypermsvelocity` (leaving `/sp` and `/stonyperms` free for backend game servers) with full `user`, `group`, `track`, `check`, `search`, `bulkupdate`, `export`/`import`, `networksync`, `verbose`, `editor`, `tree`, and `log` trees, 4-page / 9-topic clickable help (`/spv help <topic>`), smart error hints with runnable examples, inline clickable pagination & `bulkupdate` confirm buttons, and full tab-completion.
 
 ---
 
 ## Installation & Quick Start
 
-1. Download `stonyperms-java-velocity-<version>.jar` from [GitHub Releases](https://github.com/andreisugu/stonyperms-java/releases/latest) (or the [rolling nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly)).
+1. Download the latest `stonyperms-java-velocity` jar from the **Versions / Files** tab above.
 2. Drop the jar into Velocity's `plugins/` directory (requires **Velocity 4.4.x** and **Java 25+**).
 3. Start Velocity once to generate `plugins/stonyperms/config.toml`.
 
@@ -76,16 +73,25 @@ Aliases on Velocity: `/spv`, `/stonypermsvelocity` (`/sp` and `/stonyperms` are 
 
 ---
 
+## Privacy, Security & Network Access
+
+- **Open source & zero telemetry:** Licensed under Apache-2.0 with zero analytics, zero background update checks, zero obfuscation, and zero dynamic binary downloads.
+- **Explicit, admin-controlled network access only:**
+  - The optional HTTP + SSE hub (`[http_api]`) is **disabled by default** and binds to `127.0.0.1:8737`; optional `bridge` mode connects only to your configured upstream hub URL.
+  - When `[http_api]` is disabled and an admin explicitly runs `/spv editor`, `/spv tree`, or `/spv verbose paste`, StonyPerms encrypts the session **locally** with AES-256-GCM (the 256-bit key stays strictly in the URL `#fragment`, never sent to any server; 1-hour expiry; deleted on apply) and uploads only ciphertext to the open-source relay `https://stonyperms-paste.192015145.xyz`. Set `web_paste_url = ""` to opt out completely (offline `#data=sp1_` URLs) or point it at your own self-hosted relay.
+
+---
+
 ## StonyPerms Family
 
-| Variant | Platform | Downloads |
+| Variant | Platform | Source & Docs |
 | :--- | :--- | :--- |
-| **StonyPerms Velocity** *(this listing)* | Velocity `4.4.1` (Java 25+) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) · [Nightly](https://github.com/andreisugu/stonyperms-java/releases/tag/nightly) |
-| **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms NeoForge** | NeoForge `26.4.1` (`PermissionAPI`) | [Latest](https://github.com/andreisugu/stonyperms-java/releases/latest) |
-| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [Latest](https://github.com/andreisugu/stonyperms-gate/releases/latest) |
-| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [Latest](https://github.com/andreisugu/stonyperms-pumpkin/releases/latest) |
+| **StonyPerms Velocity** *(this listing)* | Velocity `4.4.1` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api`) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms NeoForge** | NeoForge `26.4.1` (`PermissionAPI`) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Gate** | Minekube Gate Proxy (Go) | [GitHub](https://github.com/andreisugu/stonyperms-gate) |
+| **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [GitHub](https://github.com/andreisugu/stonyperms-pumpkin) |
 
 ---
 

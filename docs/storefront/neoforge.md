@@ -40,7 +40,7 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (`meta.nickname` / `meta.nick`).
 - **Self-Contained `jarJar` Packaging:** Bundles `core`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods.
-- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge `PermissionNode`s for `/stonyperms editor` and `/stonyperms tree`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat links, and posts `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
+- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge `PermissionNode`s for `/stonyperms editor` and `/stonyperms tree`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat buttons (Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes standalone; opt-out or self-hostable with automatic offline fallback), and posts `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
 
 ---
 

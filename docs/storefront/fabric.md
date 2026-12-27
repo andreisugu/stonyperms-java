@@ -52,7 +52,7 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
 - **Chat & Display Name Formatting:** Built-in prefix/suffix chat and display formatting with synced nickname support (`meta.nickname` / `meta.nick`).
 - **Self-Contained Jar-in-Jar:** Bundles `fabric-permissions-api` (`0.7.2`), `core`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers cleanly via Fabric Jar-in-Jar — only **Fabric API** is needed alongside StonyPerms.
-- **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/) from `/stonyperms editor` (or `/sp editor`), and hook into `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
+- **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/), Permission Tree, and Verbose Viewer from `/stonyperms editor` (or `/sp editor` standalone) with clickable chat buttons — Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes (opt-out or self-hostable, automatic offline fallback) standalone — and hook into `StonyPermsFabricMod.api()` + `StonyPermsEvents.USER_UPDATED` / `CHANGE_RECEIVED`.
 
 ---
 

@@ -135,7 +135,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 
 - **Native Velocity Permissions (\`PermissionsSetupEvent\`):** On-demand \`PermissionProvider\` with exact nodes, wildcards (\`*\`, \`prefix.*\`), explicit denials, shorthand expansion (\`{a,b}\`, \`(a|b)\`, \`{1-N}\`), RE2 regular expressions (\`r=...\`), and live \`server=<backend>\` contexts.
 - **Full Gate-Compatible HTTP + Live SSE Hub (\`[http_api]\`):** Opt-in embedded HTTP/HTTPS server exposing \`/v1/*\` snapshots, \`GET /v1/events\` SSE live invalidation, dual-tier read/write bearer tokens with rotation, per-IP rate limits, \`ETag\` caching, and idempotent audited writes.
-- **Bundled StonyPermsWeb UI with Live Save:** Serves the full Web Permissions Editor (\`/sp editor\`), Verbose Viewer (\`/sp verbose paste\`), and Permission Tree (\`/sp tree\`) directly from Velocity with one-click **Live Save**, or portable \`sp1_\` apply codes when the HTTP server is disabled. Try the [live demo](https://stonyperms.192015145.xyz/).
+- **Bundled StonyPermsWeb UI with Live Save & Zero-Knowledge E2E Paste:** Serves the full Web Permissions Editor (\`/sp editor\`), Verbose Viewer (\`/sp verbose paste\`), and Permission Tree (\`/sp tree\`) directly from Velocity with one-click **Live Save** — or **SP1E zero-knowledge AES-256-GCM encrypted links** (short \`p1_\` apply codes, key kept in the browser \`#fragment\`, self-hostable or opt-out) with automatic offline \`sp1_\`/\`sp2_\` fallback when the HTTP server is disabled. Try the [live demo](https://stonyperms.192015145.xyz/).
 - **Multi-Backend Storage (JSON + HikariCP \`${HIKARI_VER}\` SQL):**
   - **JSON** *(default)* — crash-safe atomic flat files interchangeable with StonyPerms Gate and Pumpkin.
   - **SQLite** (\`${SQLITE_VER}\`), **MariaDB / MySQL** (\`${MARIADB_VER}\`), and **PostgreSQL** (\`${POSTGRES_VER}\`) implementing canonical schema v1.
@@ -250,7 +250,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), drop \`lp-migration.json.gz
 - **Native Bukkit Permission Materialization:** Applies resolved permissions, wildcards (\`*\`, \`plugin.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), contexts (\`server\`, \`world\`), and temporary expiries directly into per-player Bukkit \`PermissionAttachment\`s.
 - **Vault & PlaceholderAPI Built In:** Zero-shade soft integrations for **Vault** (\`Permission\` and \`Chat\`) and **PlaceholderAPI** (\`${PAPI_VER}\` compatible, \`%stonyperms_*%\` placeholders).
 - **Chat & Tablist Formatting:** Built-in prefix/suffix chat and tablist formatting with network nickname support (\`meta.nickname\` / \`meta.nick\`).
-- **StonyPermsWeb Editor Integration:** Running \`/stonyperms editor\` (or \`/sp editor\` standalone) collects registered Bukkit plugin permissions and live world names automatically and opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure links.
+- **StonyPermsWeb Editor Integration (Live Save & Zero-Knowledge E2E Paste):** Running \`/stonyperms editor\`, \`/stonyperms tree\`, or \`/stonyperms verbose paste\` (or \`/sp ...\` standalone) collects registered Bukkit plugin permissions and live world names automatically and opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure buttons — using Live Save through a Gate/Velocity hub, or **SP1E zero-knowledge AES-256-GCM encrypted links** with short \`p1_\` apply codes (opt-out or self-hostable, automatic offline \`#data=sp1_\` fallback) in standalone mode.
 - **Resilient Failure Handling:** Configurable \`fail-closed\`, \`use-stale-on-error\`, \`stale-grace-seconds\`, and \`apply-to-ops\` policies so transient network glitches never lock out online players.
 - **Developer API:** Exposes \`StonyPermsAPI\` via Bukkit \`ServicesManager\` and fires \`StonyPermsUserUpdateEvent\`.
 
@@ -387,7 +387,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players automatically when updated permission snapshots arrive after join or live SSE push.
 - **Chat & Display Name Formatting:** Built-in prefix/suffix chat and display formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
 - **Self-Contained Jar-in-Jar:** Bundles \`fabric-permissions-api\` (\`${FABRIC_PERMS_VER}\`), \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers cleanly via Fabric Jar-in-Jar — only **Fabric API** is needed alongside StonyPerms.
-- **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/) from \`/stonyperms editor\` (or \`/sp editor\`), and hook into \`StonyPermsFabricMod.api()\` + \`StonyPermsEvents.USER_UPDATED\` / \`CHANGE_RECEIVED\`.
+- **StonyPermsWeb Integration & Mod API:** Open the [StonyPermsWeb Editor](https://stonyperms.192015145.xyz/), Permission Tree, and Verbose Viewer from \`/stonyperms editor\` (or \`/sp editor\` standalone) with clickable chat buttons — Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short \`p1_\` apply codes (opt-out or self-hostable, automatic offline fallback) standalone — and hook into \`StonyPermsFabricMod.api()\` + \`StonyPermsEvents.USER_UPDATED\` / \`CHANGE_RECEIVED\`.
 
 ---
 
@@ -497,7 +497,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
 - **Self-Contained \`jarJar\` Packaging:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods.
-- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge \`PermissionNode\`s for \`/stonyperms editor\` and \`/stonyperms tree\`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat links, and posts \`NeoForgeEvents\` on \`NeoForge.EVENT_BUS\`.
+- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge \`PermissionNode\`s for \`/stonyperms editor\` and \`/stonyperms tree\`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat buttons (Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short \`p1_\` apply codes standalone; opt-out or self-hostable with automatic offline fallback), and posts \`NeoForgeEvents\` on \`NeoForge.EVENT_BUS\`.
 
 ---
 

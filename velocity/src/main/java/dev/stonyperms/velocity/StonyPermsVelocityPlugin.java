@@ -74,6 +74,13 @@ import java.util.function.Predicate;
 )
 public final class StonyPermsVelocityPlugin {
 
+    /**
+     * Primary command and aliases registered on Velocity. {@code /stonyperms} is intentionally
+     * not claimed on the proxy so it always passes through to backend game servers.
+     */
+    static final String VELOCITY_PRIMARY_COMMAND = "spv";
+    static final String[] VELOCITY_COMMAND_ALIASES = {"stonypermsvelocity", "sp", "perm", "perms"};
+
     private static final List<String> CONFLICTING_PLUGIN_IDS = List.of(
             "luckperms", "bungeeperms", "ultrapermissions", "powerfulperms");
 
@@ -150,8 +157,8 @@ public final class StonyPermsVelocityPlugin {
         }
 
         CommandMeta meta = proxy.getCommandManager()
-                .metaBuilder("stonyperms")
-                .aliases("sp")
+                .metaBuilder(VELOCITY_PRIMARY_COMMAND)
+                .aliases(VELOCITY_COMMAND_ALIASES)
                 .plugin(this)
                 .build();
         proxy.getCommandManager().register(meta, new VelocityCommand(() -> this.commandHandler));

@@ -88,4 +88,19 @@ class VelocityHardeningTest {
         assertTrue(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                 .serialize(consoleComp).contains(portable));
     }
+
+    @Test
+    void velocityProxyAliasesIncludeSpvAndDoNotShadowBackendStonyperms() {
+        List<String> all = new java.util.ArrayList<>();
+        all.add(StonyPermsVelocityPlugin.VELOCITY_PRIMARY_COMMAND);
+        all.addAll(java.util.Arrays.asList(StonyPermsVelocityPlugin.VELOCITY_COMMAND_ALIASES));
+        assertTrue(all.contains("spv"), all.toString());
+        assertTrue(all.contains("stonypermsvelocity"), all.toString());
+        assertTrue(all.contains("sp"), all.toString());
+        assertTrue(all.contains("perm"), all.toString());
+        assertTrue(all.contains("perms"), all.toString());
+        assertFalse(all.contains("stonyperms"), "Velocity must not shadow backend /stonyperms: " + all);
+        assertFalse(all.contains("spb"), "Velocity must not claim /spb: " + all);
+        assertFalse(all.contains("spg"), "Velocity must not claim /spg: " + all);
+    }
 }

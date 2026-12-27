@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Velocity {@link SimpleCommand} registering {@code /stonyperms} and {@code /sp}
- * and forwarding execution and tab-completion to {@link CommandHandler}.
+ * Velocity {@link SimpleCommand} registering {@code /spv}, {@code /stonypermsvelocity},
+ * {@code /sp}, {@code /perm}, and {@code /perms} (intentionally leaving {@code /stonyperms}
+ * free to pass through to backend game servers) and forwarding execution and tab-completion
+ * to {@link CommandHandler}.
  */
 final class VelocityCommand implements SimpleCommand {
 

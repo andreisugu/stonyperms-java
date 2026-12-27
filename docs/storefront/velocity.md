@@ -63,6 +63,8 @@ Create a read token (`openssl rand -hex 32 > plugins/stonyperms/api.token`) and 
 
 ## Common Commands
 
+Aliases on Velocity: `/spv`, `/stonypermsvelocity`, `/sp`, `/perm`, `/perms` (`/stonyperms` is left free to pass through to backend game servers).
+
 | Command | Action |
 | :--- | :--- |
 | `/sp editor` | Open the embedded StonyPermsWeb editor with Live Save |

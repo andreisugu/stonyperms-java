@@ -782,52 +782,54 @@ class CommandHandlerTest {
                 CommandHandler handler = new CommandHandler(standaloneApi, new FakePlatform(UUID.randomUUID()));
 
                 // Scoped write-only player (admin=false, write=true): read/write allowed, admin denied
-                FakeSender writeOnly = new FakeSender("Writer", false, true);
-                handler.execute(writeOnly, "sp", new String[]{"info"});
-                assertFalse(writeOnly.messages.getFirst().contains("do not have permission"), writeOnly.messages.toString());
+                FakeSender writeInfo = new FakeSender("Writer", false, true);
+                handler.execute(writeInfo, "sp", new String[]{"info"});
+                assertFalse(writeInfo.messages.getFirst().contains("do not have permission"), writeInfo.messages.toString());
 
-                writeOnly.messages.clear();
-                handler.execute(writeOnly, "sp", new String[]{"health"});
-                assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(writeOnly.messages.getFirst().contains("Standalone health: ok"), writeOnly.messages.toString());
+                FakeSender writeHealth = new FakeSender("Writer", false, true);
+                handler.execute(writeHealth, "sp", new String[]{"health"});
+                assertTrue(writeHealth.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(writeHealth.messages.getFirst().contains("Standalone health: ok"), writeHealth.messages.toString());
 
-                writeOnly.messages.clear();
-                handler.execute(writeOnly, "sp", new String[]{"group", "default", "info"});
-                assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(writeOnly.messages.getFirst().contains("Group Info: default"), writeOnly.messages.toString());
+                FakeSender writeGroupInfo = new FakeSender("Writer", false, true);
+                handler.execute(writeGroupInfo, "sp", new String[]{"group", "default", "info"});
+                assertTrue(writeGroupInfo.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(writeGroupInfo.messages.getFirst().contains("Group Info: default"), writeGroupInfo.messages.toString());
 
                 for (String[] adminCmd : new String[][]{
                         {"reload"}, {"reloadconfig"}, {"sync"}, {"log"}, {"export", "out.json"}, {"import", "in.json"}
                 }) {
-                    writeOnly.messages.clear();
-                    handler.execute(writeOnly, "sp", adminCmd);
-                    assertFalse(writeOnly.messages.isEmpty(), "expected denial for " + String.join(" ", adminCmd));
-                    assertTrue(writeOnly.messages.getFirst().contains("requires stonyperms.admin"),
-                            String.join(" ", adminCmd) + " -> " + writeOnly.messages);
+                    FakeSender writeDenied = new FakeSender("Writer", false, true);
+                    handler.execute(writeDenied, "sp", adminCmd);
+                    assertFalse(writeDenied.messages.isEmpty(), "expected denial for " + String.join(" ", adminCmd));
+                    assertTrue(writeDenied.messages.getFirst().contains("requires stonyperms.admin"),
+                            String.join(" ", adminCmd) + " -> " + writeDenied.messages);
                 }
 
                 // Standalone lookup errors strip [code] (HTTP 404) bridge jargon
-                FakeSender admin = new FakeSender("Admin", true, true);
-                handler.execute(admin, "sp", new String[]{"group", "nonexistent", "info"});
-                assertTrue(admin.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(admin.messages.getFirst().contains("group not found"), admin.messages.toString());
-                assertFalse(admin.messages.getFirst().contains("HTTP 404"), admin.messages.toString());
+                FakeSender adminLookup = new FakeSender("Admin", true, true);
+                handler.execute(adminLookup, "sp", new String[]{"group", "nonexistent", "info"});
+                assertTrue(adminLookup.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(adminLookup.messages.getFirst().contains("group not found"), adminLookup.messages.toString());
+                assertFalse(adminLookup.messages.getFirst().contains("HTTP 404"), adminLookup.messages.toString());
 
                 // Standalone sync wording does not mention proxy cache
-                admin.messages.clear();
-                handler.execute(admin, "sp", new String[]{"sync"});
-                assertTrue(admin.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(admin.messages.getFirst().contains("standalone storage"), admin.messages.toString());
-                assertFalse(admin.messages.getFirst().contains("proxy"), admin.messages.toString());
+                FakeSender adminSync = new FakeSender("Admin", true, true);
+                handler.execute(adminSync, "sp", new String[]{"sync"});
+                assertTrue(adminSync.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(adminSync.messages.getFirst().contains("standalone storage"), adminSync.messages.toString());
+                assertFalse(adminSync.messages.getFirst().contains("proxy"), adminSync.messages.toString());
 
                 // Missing <node> and invalid boolean/duration errors are explicit
-                admin.messages.clear();
-                handler.execute(admin, "sp", new String[]{"group", "default", "perm", "set"});
-                assertTrue(admin.messages.getFirst().contains("permission set <node>"), admin.messages.toString());
+                FakeSender adminMissingNode = new FakeSender("Admin", true, true);
+                handler.execute(adminMissingNode, "sp", new String[]{"group", "default", "perm", "set"});
+                assertTrue(adminMissingNode.messages.getFirst().contains("permission set <node>"), adminMissingNode.messages.toString());
 
-                admin.messages.clear();
-                handler.execute(admin, "sp", new String[]{"group", "default", "perm", "set", "foo.bar", "notabool"});
-                assertTrue(admin.messages.getFirst().contains("Invalid value or duration 'notabool'"), admin.messages.toString());
+                FakeSender adminBadValue = new FakeSender("Admin", true, true);
+                handler.execute(adminBadValue, "sp", new String[]{"group", "default", "perm", "set", "foo.bar", "notabool"});
+                assertTrue(adminBadValue.messages.getFirst().contains("Invalid value or duration 'notabool'"), adminBadValue.messages.toString());
+                // Drain queued async tasks before closing the local backend
+                executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
             }
         } finally {
             try (var walk = Files.walk(tempDir)) {

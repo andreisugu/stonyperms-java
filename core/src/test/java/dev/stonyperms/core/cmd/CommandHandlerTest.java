@@ -765,4 +765,74 @@ class CommandHandlerTest {
             }
         }
     }
+
+    @Test
+    void standaloneAuthTierParityHealthErrorsAndSyncWording() throws Exception {
+        Path tempDir = Files.createTempDirectory("sp-standalone-parity");
+        executor = Executors.newSingleThreadExecutor();
+        try {
+            var config = new dev.stonyperms.core.local.StandaloneConfig(
+                    tempDir, "default", "stored",
+                    dev.stonyperms.core.local.StandaloneConfig.StackConfig.defaults(),
+                    true, dev.stonyperms.core.local.StandaloneConfig.DEFAULT_WEB_URL, 60L);
+            try (var backend = dev.stonyperms.core.local.LocalStonyPermsBackend.create(config, ignored -> {})) {
+                DefaultStonyPermsAPI standaloneApi = new DefaultStonyPermsAPI(
+                        new PermissionService(backend, new SnapshotCache(60_000), new PermissionResolver(), true, true),
+                        backend, executor, true, "test", ignored -> {}, () -> {});
+                CommandHandler handler = new CommandHandler(standaloneApi, new FakePlatform(UUID.randomUUID()));
+
+                // Scoped write-only player (admin=false, write=true): read/write allowed, admin denied
+                FakeSender writeOnly = new FakeSender("Writer", false, true);
+                handler.execute(writeOnly, "sp", new String[]{"info"});
+                assertFalse(writeOnly.messages.getFirst().contains("do not have permission"), writeOnly.messages.toString());
+
+                writeOnly.messages.clear();
+                handler.execute(writeOnly, "sp", new String[]{"health"});
+                assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(writeOnly.messages.getFirst().startsWith("Standalone health: ok"), writeOnly.messages.toString());
+
+                writeOnly.messages.clear();
+                handler.execute(writeOnly, "sp", new String[]{"group", "default", "info"});
+                assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(writeOnly.messages.getFirst().startsWith("Group: default"), writeOnly.messages.toString());
+
+                for (String[] adminCmd : new String[][]{
+                        {"reload"}, {"reloadconfig"}, {"sync"}, {"log"}, {"export", "out.json"}, {"import", "in.json"}
+                }) {
+                    writeOnly.messages.clear();
+                    handler.execute(writeOnly, "sp", adminCmd);
+                    assertFalse(writeOnly.messages.isEmpty(), "expected denial for " + String.join(" ", adminCmd));
+                    assertTrue(writeOnly.messages.getFirst().contains("requires stonyperms.admin"),
+                            String.join(" ", adminCmd) + " -> " + writeOnly.messages);
+                }
+
+                // Standalone lookup errors strip [code] (HTTP 404) bridge jargon
+                FakeSender admin = new FakeSender("Admin", true, true);
+                handler.execute(admin, "sp", new String[]{"group", "nonexistent", "info"});
+                assertTrue(admin.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(admin.messages.getFirst().contains("group not found"), admin.messages.toString());
+                assertFalse(admin.messages.getFirst().contains("HTTP 404"), admin.messages.toString());
+
+                // Standalone sync wording does not mention proxy cache
+                admin.messages.clear();
+                handler.execute(admin, "sp", new String[]{"sync"});
+                assertTrue(admin.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(admin.messages.getFirst().contains("standalone storage"), admin.messages.toString());
+                assertFalse(admin.messages.getFirst().contains("proxy"), admin.messages.toString());
+
+                // Missing <node> and invalid boolean/duration errors are explicit
+                admin.messages.clear();
+                handler.execute(admin, "sp", new String[]{"group", "default", "perm", "set"});
+                assertTrue(admin.messages.getFirst().contains("permission set <node>"), admin.messages.toString());
+
+                admin.messages.clear();
+                handler.execute(admin, "sp", new String[]{"group", "default", "perm", "set", "foo.bar", "notabool"});
+                assertTrue(admin.messages.getFirst().contains("Invalid value or duration 'notabool'"), admin.messages.toString());
+            }
+        } finally {
+            try (var walk = Files.walk(tempDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
 }

@@ -414,7 +414,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                     return 1;
                 })
                 .then(Commands.literal("status")
-                        .requires(REQUIRE_ADMIN)
+                        .requires(REQUIRE_ADMIN_OR_WRITE)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -423,7 +423,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                             return 1;
                         }))
                 .then(Commands.literal("info")
-                        .requires(REQUIRE_ADMIN)
+                        .requires(REQUIRE_ADMIN_OR_WRITE)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             send(context.getSource(), current == null
@@ -431,8 +431,9 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                     : current.status());
                             return 1;
                         }))
+                .then(sharedSubtree(cmdLabel, "health", false))
                 .then(Commands.literal("refresh")
-                        .requires(REQUIRE_ADMIN)
+                        .requires(REQUIRE_ADMIN_OR_WRITE)
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             if (current == null) {
@@ -456,7 +457,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                     return 1;
                                 })))
                 .then(Commands.literal("check")
-                        .requires(REQUIRE_ADMIN)
+                        .requires(REQUIRE_ADMIN_OR_WRITE)
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("permission", StringArgument.greedyString())
                                         .executes(context -> {
@@ -476,24 +477,13 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                             });
                                             return 1;
                                         }))))
-                .then(Commands.literal("reload")
-                        .requires(REQUIRE_ADMIN)
-                        .executes(context -> {
-                            boolean reloaded = reload(context.getSource().getServer());
-                            send(context.getSource(), reloaded
-                                    ? "StonyPerms Java reloaded"
-                                    : "Reload failed; see server log");
-                            return reloaded ? 1 : 0;
-                        })
-                        .then(Commands.literal("remote")
-                                .requires(REQUIRE_WRITE)
-                                .executes(context -> dispatchShared(context, cmdLabel, "reload", "remote"))))
+                .then(sharedSubtree(cmdLabel, "reload", false))
                 .then(sharedSubtree(cmdLabel, "help", false))
                 .then(sharedSubtree(cmdLabel, "?", false))
                 .then(sharedSubtree(cmdLabel, "search", false))
                 .then(sharedSubtree(cmdLabel, "reloadconfig", false))
-                .then(sharedSubtree(cmdLabel, "sync", true))
-                .then(sharedSubtree(cmdLabel, "networksync", true))
+                .then(sharedSubtree(cmdLabel, "sync", false))
+                .then(sharedSubtree(cmdLabel, "networksync", false))
                 .then(sharedSubtree(cmdLabel, "creategroup", true))
                 .then(sharedSubtree(cmdLabel, "deletegroup", true))
                 .then(sharedSubtree(cmdLabel, "listgroups", false))
@@ -509,8 +499,8 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 .then(sharedSubtree(cmdLabel, "g", false))
                 .then(sharedSubtree(cmdLabel, "track", false))
                 .then(sharedSubtree(cmdLabel, "t", false))
-                // Read-only diagnostics: Brigadier no longer blocks read-only standalone admins;
-                // CommandHandler.requireDiagnostic remains the single source of truth.
+                // Admin/diagnostic subtrees delegate to CommandHandler so scoped write-only
+                // callers receive clean permission denials instead of Brigadier syntax errors.
                 .then(sharedSubtree(cmdLabel, "log", false))
                 .then(sharedSubtree(cmdLabel, "logs", false))
                 .then(sharedSubtree(cmdLabel, "history", false))
@@ -521,8 +511,8 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 .then(sharedSubtree(cmdLabel, "tree", false))
                 .then(sharedSubtree(cmdLabel, "verbose", false))
                 .then(sharedSubtree(cmdLabel, "v", false))
-                .then(sharedSubtree(cmdLabel, "export", true))
-                .then(sharedSubtree(cmdLabel, "import", true));
+                .then(sharedSubtree(cmdLabel, "export", false))
+                .then(sharedSubtree(cmdLabel, "import", false));
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> sharedSubtree(

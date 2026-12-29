@@ -14,6 +14,7 @@ public final class ApiException extends IOException {
 
     private final int status;
     private final String errorCode;
+    private final String rawMessage;
 
     public ApiException(int status, String message) {
         this(status, null, message);
@@ -23,6 +24,7 @@ public final class ApiException extends IOException {
         super(formatMessage(status, sanitizeCode(errorCode), message));
         this.status = status;
         this.errorCode = sanitizeCode(errorCode);
+        this.rawMessage = message == null ? "" : message.trim();
     }
 
     public int status() {
@@ -31,6 +33,11 @@ public final class ApiException extends IOException {
 
     public String errorCode() {
         return errorCode;
+    }
+
+    /** Returns the human-readable error message without the HTTP status/code wrapper. */
+    public String rawMessage() {
+        return rawMessage;
     }
 
     /** Parses only a safe structured {"error":"<code>"} identifier; never includes raw text. */

@@ -178,4 +178,22 @@ class VelocityHardeningTest {
         assertEquals("Page 2/4 - run /sp help 3 for next page.",
                 net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(console));
     }
+
+    @Test
+    void sendMessagePreservesLiteralLegacyCodesWithoutColorBleed() {
+        var proxy = mock(com.velocitypowered.api.proxy.ProxyServer.class);
+        var plugin = mock(StonyPermsVelocityPlugin.class);
+        VelocityCommandPlatform platform = new VelocityCommandPlatform(proxy, plugin);
+
+        CommandSource source = mock(CommandSource.class);
+        var captor = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
+        platform.sendMessage(source, "  prefixes: [100]='&a[VIP] '");
+        org.mockito.Mockito.verify(source).sendMessage(captor.capture());
+
+        net.kyori.adventure.text.Component sent = captor.getValue();
+        assertNull(sent.color(), "plain text component must not apply or bleed legacy colors");
+        assertTrue(sent.children().isEmpty(), "plain text component must not split on legacy codes");
+        assertEquals("  prefixes: [100]='&a[VIP] '",
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(sent));
+    }
 }

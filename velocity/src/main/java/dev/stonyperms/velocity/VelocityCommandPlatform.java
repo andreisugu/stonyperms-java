@@ -74,7 +74,7 @@ final class VelocityCommandPlatform implements CommandPlatform {
     @Override
     public void sendMessage(Object sender, String message) {
         if (sender instanceof CommandSource source && message != null) {
-            source.sendMessage(LEGACY.deserialize(message));
+            source.sendMessage(Component.text(message));
         }
     }
 

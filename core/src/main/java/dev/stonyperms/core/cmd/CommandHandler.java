@@ -99,24 +99,29 @@ public final class CommandHandler {
                 return true;
             }
             case "status", "info" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 for (String line : platform.statusSummary().split("\n")) {
                     platform.sendMessage(sender, line);
                 }
                 return true;
             }
+            case "health" -> {
+                if (!requireRead(sender)) return true;
+                handleHealth(sender);
+                return true;
+            }
             case "refresh" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 handleRefresh(sender, args);
                 return true;
             }
             case "check" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 handleCheck(sender, label, args);
                 return true;
             }
             case "search" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 handleSearch(sender, label, args);
                 return true;
             }
@@ -125,7 +130,7 @@ public final class CommandHandler {
                 return true;
             }
             case "sync", "networksync" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireAdminWrite(sender)) return true;
                 handleSync(sender);
                 return true;
             }
@@ -145,7 +150,7 @@ public final class CommandHandler {
                 return true;
             }
             case "listgroups", "groups" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 handleListGroups(sender, label);
                 return true;
             }
@@ -160,7 +165,7 @@ public final class CommandHandler {
                 return true;
             }
             case "listtracks", "tracks" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireRead(sender)) return true;
                 handleListTracks(sender, label);
                 return true;
             }
@@ -177,7 +182,7 @@ public final class CommandHandler {
                 return true;
             }
             case "log", "logs", "history" -> {
-                if (!requireDiagnostic(sender)) return true;
+                if (!requireAdminLog(sender)) return true;
                 handleLog(sender, label, args);
                 return true;
             }
@@ -202,12 +207,12 @@ public final class CommandHandler {
                 return true;
             }
             case "export" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireAdmin(sender)) return true;
                 handleExport(sender, label, args);
                 return true;
             }
             case "import" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireAdminWrite(sender)) return true;
                 handleImport(sender, label, args);
                 return true;
             }
@@ -225,6 +230,28 @@ public final class CommandHandler {
     // -------------------------------------------------------------------------
     // Basic diagnostics & network operations
     // -------------------------------------------------------------------------
+
+    private void handleHealth(Object sender) {
+        api.fetchHealth().whenComplete((health, error) -> {
+            if (error != null) {
+                platform.sendMessage(sender, "Health failed: " + formatError(error));
+                return;
+            }
+            String label = api.isStandalone() ? "Standalone health" : "Hub health";
+            if (api.isStandalone()) {
+                platform.sendMessage(sender, label + ": " + health.status()
+                        + " | schema " + health.schemaVersion()
+                        + " | revision " + health.revision()
+                        + " | write " + health.writeEnabled());
+            } else {
+                platform.sendMessage(sender, label + ": " + health.status()
+                        + " | schema " + health.schemaVersion()
+                        + " | revision " + health.revision()
+                        + " | write " + health.writeEnabled()
+                        + " | sse " + health.sseEnabled());
+            }
+        });
+    }
 
     private void handleRefresh(Object sender, List<String> args) {
         if (args.size() >= 2) {
@@ -265,7 +292,7 @@ public final class CommandHandler {
 
     private void handleReload(Object sender, List<String> args) {
         if (args.size() >= 2 && args.get(1).equalsIgnoreCase("remote")) {
-            if (!requireWrite(sender)) return;
+            if (!requireAdminWrite(sender)) return;
             String actor = platform.actorName(sender);
             api.triggerRemoteReload(actor, null).whenComplete((result, error) -> {
                 if (error != null) {
@@ -292,7 +319,10 @@ public final class CommandHandler {
                 platform.sendMessage(sender, "Sync failed: " + formatError(error));
             } else {
                 platform.requestRefreshAll();
-                platform.sendMessage(sender, "Synced StonyPerms proxy & local cache (revision " + result.revision() + ")");
+                String msg = api.isStandalone()
+                        ? "Reloaded StonyPerms standalone storage from disk (revision " + result.revision() + ")"
+                        : "Synced StonyPerms proxy & local cache (revision " + result.revision() + ")";
+                platform.sendMessage(sender, msg);
             }
         });
     }
@@ -581,7 +611,7 @@ public final class CommandHandler {
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
 
         if (action.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             api.fetchUserRecord(target).whenComplete((user, error) -> {
                 if (error != null) {
                     platform.sendMessage(sender, "User lookup failed: " + formatError(error));
@@ -606,7 +636,7 @@ public final class CommandHandler {
                 return;
             }
             case "showtracks" -> {
-                if (!requireAdmin(sender)) return;
+                if (!requireRead(sender)) return;
                 handleUserShowTracks(sender, target);
                 return;
             }
@@ -691,7 +721,7 @@ public final class CommandHandler {
         }
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             handleListGroups(sender, label);
             return;
         }
@@ -699,7 +729,7 @@ public final class CommandHandler {
         String group = first;
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
         if (action.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             api.fetchGroup(group).whenComplete((g, error) -> {
                 if (error != null) {
                     platform.sendMessage(sender, "Group lookup failed: " + formatError(error));
@@ -710,7 +740,7 @@ public final class CommandHandler {
             return;
         }
         if (action.equals("members") || action.equals("listmembers")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             api.fetchGroupMembers(group).whenComplete((members, error) -> {
                 if (error != null) {
                     platform.sendMessage(sender, "Group members lookup failed: " + formatError(error));
@@ -727,7 +757,7 @@ public final class CommandHandler {
             return;
         }
         if (action.equals("showtracks")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             handleGroupShowTracks(sender, group);
             return;
         }
@@ -826,7 +856,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             int page = args.size() >= 5 ? parsePositiveInt(args.get(4), 1) : 1;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
@@ -851,7 +881,7 @@ public final class CommandHandler {
         }
 
         if (sub.equals("check")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             if (args.size() < 5) {
                 platform.sendMessage(sender, "Usage: /" + label + " " + kind + target + " permission check <permission>");
                 return;
@@ -936,8 +966,17 @@ public final class CommandHandler {
 
         if (!requireWrite(sender)) return;
         if (args.size() < 5) {
-            platform.sendMessage(sender,
-                    "Usage: /" + label + " " + kind + target + " permission <info|check|set|settemp|unset|unsettemp|clear> ...");
+            String usage = switch (sub) {
+                case "set" -> "Usage: /" + label + " " + kind + target
+                        + " permission set <node> [true|false] [duration] [contexts...]";
+                case "settemp" -> "Usage: /" + label + " " + kind + target
+                        + " permission settemp <node> [true|false] <duration> [contexts...]";
+                case "unset", "unsettemp" -> "Usage: /" + label + " " + kind + target
+                        + " permission " + sub + " <node> [contexts...]";
+                default -> "Usage: /" + label + " " + kind + target
+                        + " permission <info|check|set|settemp|unset|unsettemp|clear> ...";
+            };
+            platform.sendMessage(sender, usage);
             return;
         }
         String actor = platform.actorName(sender);
@@ -997,7 +1036,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
                     if (err != null) {
@@ -1138,7 +1177,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
                     if (err != null) {
@@ -1386,7 +1425,7 @@ public final class CommandHandler {
         }
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             handleListTracks(sender, label);
             return;
         }
@@ -1394,7 +1433,7 @@ public final class CommandHandler {
         String track = first;
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
         if (action.equals("info")) {
-            if (!requireAdmin(sender)) return;
+            if (!requireRead(sender)) return;
             api.fetchTrack(track).whenComplete((t, error) -> {
                 if (error != null) {
                     platform.sendMessage(sender, "Track lookup failed: " + formatError(error));
@@ -1993,11 +2032,11 @@ public final class CommandHandler {
 
     public List<String> tabComplete(Object sender, String[] rawArgs) {
         boolean canAdmin = platform.hasAdminPermission(sender);
+        boolean canRead = canAdmin || platform.hasWritePermission(sender);
         boolean canWrite = platform.hasWritePermission(sender) && api.isWriteEnabled();
-        boolean canDiagnostic = api.isStandalone()
-                ? (canAdmin || platform.hasWritePermission(sender))
-                : canWrite;
-        if (!canAdmin && !platform.hasWritePermission(sender)) {
+        boolean canDiagnostic = api.isStandalone() ? canRead : canWrite;
+        boolean canLog = canAdmin && (api.isStandalone() || api.isWriteEnabled());
+        if (!canRead) {
             return List.of();
         }
 
@@ -2005,20 +2044,29 @@ public final class CommandHandler {
         if (args.size() <= 1) {
             String prefix = args.isEmpty() ? "" : args.getFirst();
             List<String> top = new ArrayList<>();
+            top.addAll(List.of("help", "status", "info", "health", "refresh", "check", "search",
+                    "listgroups", "listtracks", "user", "group", "track"));
             if (canAdmin) {
-                top.addAll(List.of("help", "status", "info", "refresh", "check", "search", "reload",
-                        "listgroups", "listtracks", "user", "group", "track"));
-            } else {
-                top.addAll(List.of("user", "group", "track"));
+                top.add("reload");
+                top.add("reloadconfig");
+                if (api.isStandalone()) {
+                    top.add("export");
+                }
+            }
+            if (canLog) {
+                top.add("log");
             }
             if (canDiagnostic) {
-                top.addAll(List.of("log", "tree", "verbose"));
+                top.addAll(List.of("tree", "verbose"));
             }
             if (canWrite) {
-                top.addAll(List.of("sync", "networksync", "creategroup", "deletegroup", "createtrack", "deletetrack",
+                top.addAll(List.of("creategroup", "deletegroup", "createtrack", "deletetrack",
                         "bulkupdate", "editor", "applyedits"));
-                if (api.isStandalone()) {
-                    top.addAll(List.of("export", "import"));
+                if (canAdmin) {
+                    top.addAll(List.of("sync", "networksync"));
+                    if (api.isStandalone()) {
+                        top.add("import");
+                    }
                 }
             }
             return filter(top, prefix);
@@ -2031,13 +2079,13 @@ public final class CommandHandler {
         if ((root.equals("help") || root.equals("?")) && idx >= 1) {
             return filter(HELP_SUGGESTIONS, current);
         }
-        if ((root.equals("refresh") || root.equals("check")) && idx == 1 && canAdmin) {
+        if ((root.equals("refresh") || root.equals("check")) && idx == 1 && canRead) {
             return filter(platform.onlinePlayerNames(), current);
         }
-        if (root.equals("check") && idx == 2 && canAdmin) {
+        if (root.equals("check") && idx == 2 && canRead) {
             return filter(platform.collectKnownPermissions(), current);
         }
-        if (root.equals("reload") && idx == 1 && canWrite) {
+        if (root.equals("reload") && idx == 1 && canAdmin && canWrite) {
             return filter(List.of("remote"), current);
         }
         if (root.equals("bulkupdate") && canWrite) {
@@ -2054,56 +2102,53 @@ public final class CommandHandler {
                 return filter(platform.onlinePlayerNames(), current);
             }
             if (idx == 2) {
-                List<String> subs = new ArrayList<>();
-                if (canAdmin) subs.addAll(List.of("info", "permission", "parent", "group", "meta", "showtracks"));
+                List<String> subs = new ArrayList<>(List.of("info", "permission", "parent", "group", "meta", "showtracks"));
                 if (canWrite) subs.addAll(List.of("promote", "demote", "editor", "clear", "clone", "primarygroup"));
                 return filter(subs, current);
             }
             if (idx == 3) {
-                return tabCompleteEntitySub(true, args.get(2).toLowerCase(Locale.ROOT), canAdmin, canWrite, current);
+                return tabCompleteEntitySub(true, args.get(2).toLowerCase(Locale.ROOT), canRead, canWrite, current);
             }
             if (canWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("group") || root.equals("g")) {
-            if (idx == 1 && canAdmin) {
+            if (idx == 1 && canRead) {
                 List<String> opts = new ArrayList<>(List.of("list"));
                 opts.addAll(platform.knownGroupNames());
                 return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
-                List<String> subs = new ArrayList<>();
-                if (canAdmin) subs.addAll(List.of("info", "listmembers", "members", "showtracks", "permission", "parent", "meta"));
+                List<String> subs = new ArrayList<>(List.of("info", "listmembers", "members", "showtracks", "permission", "parent", "meta"));
                 if (canWrite) subs.addAll(List.of("create", "delete", "rename", "clone", "clear", "setweight", "setdisplayname", "prefix", "suffix", "editor"));
                 return filter(subs, current);
             }
             if (idx == 3) {
-                return tabCompleteEntitySub(false, args.get(2).toLowerCase(Locale.ROOT), canAdmin, canWrite, current);
+                return tabCompleteEntitySub(false, args.get(2).toLowerCase(Locale.ROOT), canRead, canWrite, current);
             }
             if (canWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("track") || root.equals("t")) {
-            if (idx == 1 && canAdmin) {
+            if (idx == 1 && canRead) {
                 List<String> opts = new ArrayList<>(List.of("list"));
                 opts.addAll(platform.knownTrackNames());
                 return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
-                List<String> subs = new ArrayList<>();
-                if (canAdmin) subs.add("info");
+                List<String> subs = new ArrayList<>(List.of("info"));
                 if (canWrite) subs.addAll(List.of("create", "delete", "rename", "set", "append", "insert", "remove", "clear", "clone", "editor"));
                 return filter(subs, current);
             }
         }
         if (root.equals("log") || root.equals("logs") || root.equals("history")) {
-            if (canDiagnostic && idx == 1) {
+            if (canLog && idx == 1) {
                 return filter(List.of("recent", "search", "userhistory", "grouphistory", "trackhistory", "notify",
                         "10", "20", "50", "targetType=user", "targetType=group"), current);
             }
-            if (canDiagnostic && idx >= 2) {
+            if (canLog && idx >= 2) {
                 return tabCompleteLogArgs(args, idx, current);
             }
         }
@@ -2115,10 +2160,10 @@ public final class CommandHandler {
                 return filter(platform.onlinePlayerNames(), current);
             }
         }
-        if (root.equals("export") && canWrite && idx == 1) {
+        if (root.equals("export") && canAdmin && idx == 1) {
             return filter(List.of("backup.json", "backup.json.gz"), current);
         }
-        if (root.equals("import") && canWrite) {
+        if (root.equals("import") && canAdmin && canWrite) {
             if (idx == 1) {
                 return filter(List.of("luckperms"), current);
             }
@@ -2527,12 +2572,35 @@ public final class CommandHandler {
         return rem > 0 ? " (expires in " + DurationParser.formatDuration(rem) + ")" : " (expired)";
     }
 
+    private boolean requireRead(Object sender) {
+        if (platform.hasAdminPermission(sender) || platform.hasWritePermission(sender)) {
+            return true;
+        }
+        platform.sendMessage(sender, "You do not have permission (requires stonyperms.write or stonyperms.admin).");
+        return false;
+    }
+
     private boolean requireAdmin(Object sender) {
         if (platform.hasAdminPermission(sender)) {
             return true;
         }
         platform.sendMessage(sender, "You do not have permission (requires stonyperms.admin).");
         return false;
+    }
+
+    private boolean requireAdminWrite(Object sender) {
+        return requireAdmin(sender) && requireWrite(sender);
+    }
+
+    private boolean requireAdminLog(Object sender) {
+        if (!requireAdmin(sender)) {
+            return false;
+        }
+        if (!api.isStandalone() && !api.isWriteEnabled()) {
+            platform.sendMessage(sender, writeDisabledMessage());
+            return false;
+        }
+        return true;
     }
 
     private boolean requireWrite(Object sender) {
@@ -2976,6 +3044,7 @@ public final class CommandHandler {
         return switch (topic) {
             case "general" -> new HelpContent("General", 1, List.of(
                     runEntry(label, "info", "Show system stats, mode, and write state"),
+                    runEntry(label, "health", "Check local store or hub health and revision"),
                     runEntry(label, "listgroups", "List all groups with weights"),
                     runEntry(label, "listtracks", "List all tracks and their group order"),
                     entry(label, "user <player> [info|permission|parent|meta|promote|demote|...]",
@@ -3176,16 +3245,31 @@ public final class CommandHandler {
 
     private static PermArgs parsePermArgs(List<String> args, int startIdx, boolean requirePositiveDuration) {
         boolean value = true;
+        boolean parsedBool = false;
         int idx = startIdx;
         if (idx < args.size()) {
             String tok = args.get(idx).toLowerCase(Locale.ROOT);
             if (tok.equals("true") || tok.equals("false")) {
                 value = Boolean.parseBoolean(tok);
+                parsedBool = true;
                 idx++;
             }
         }
-        DurationModifierContexts dc = parseDurationModifierContexts(args, idx, requirePositiveDuration);
-        return new PermArgs(value, dc.durationSeconds, dc.modifier, dc.contexts);
+        try {
+            DurationModifierContexts dc = parseDurationModifierContexts(args, idx, requirePositiveDuration);
+            return new PermArgs(value, dc.durationSeconds, dc.modifier, dc.contexts);
+        } catch (IllegalArgumentException err) {
+            if (!parsedBool && idx < args.size()
+                    && !ContextParser.isContextToken(args.get(idx))
+                    && !isModifierToken(args.get(idx))
+                    && err.getMessage() != null
+                    && err.getMessage().startsWith("Invalid duration")) {
+                throw new IllegalArgumentException(
+                        "Invalid value or duration '" + args.get(idx)
+                                + "': expected true, false, or a duration like 30m, 1h, 7d");
+            }
+            throw err;
+        }
     }
 
     private static MetaSetArgs parseMetaSetArgs(List<String> args, int keyIdx) {
@@ -3290,9 +3374,15 @@ public final class CommandHandler {
         return cur;
     }
 
-    private static String formatError(Throwable error) {
+    private String formatError(Throwable error) {
         Throwable cause = unwrap(error);
-        if (cause instanceof ApiException || cause instanceof IllegalArgumentException || cause instanceof IllegalStateException) {
+        if (cause instanceof ApiException apiEx) {
+            if (api.isStandalone() && apiEx.rawMessage() != null && !apiEx.rawMessage().isBlank()) {
+                return apiEx.rawMessage();
+            }
+            return apiEx.getMessage();
+        }
+        if (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException) {
             return cause.getMessage();
         }
         return cause.getClass().getSimpleName()

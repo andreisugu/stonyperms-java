@@ -1307,6 +1307,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                 var mgr = localBackend.manager();
                 StringBuilder sb = new StringBuilder();
                 sb.append("StonyPerms standalone\n");
+                sb.append("  version: v").append(getPluginMeta().getVersion()).append('\n');
                 sb.append("  mode: standalone\n");
                 sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
                 sb.append("  storage: ").append(mgr.storage().describeTarget()).append('\n');
@@ -1314,6 +1315,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                         .append(" (users=").append(mgr.usersCount())
                         .append(", groups=").append(mgr.groupsCount())
                         .append(", tracks=").append(mgr.tracksCount()).append(")\n");
+                sb.append("  declared perms: ").append(getServer().getPluginManager().getPermissions().size()).append('\n');
                 sb.append("  server context: ")
                         .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append('\n');
                 sb.append("  cached snapshots: ").append(service.cache().size()).append('\n');
@@ -1340,8 +1342,10 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
             }
             StringBuilder sb = new StringBuilder();
             sb.append("StonyPerms Java\n");
+            sb.append("  version: v").append(getPluginMeta().getVersion()).append('\n');
             sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
             sb.append("  api: ").append(paperConfig.apiUrl()).append('\n');
+            sb.append("  declared perms: ").append(getServer().getPluginManager().getPermissions().size()).append('\n');
             sb.append("  server context: ")
                     .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append('\n');
             sb.append("  cached snapshots: ").append(service.cache().size()).append('\n');

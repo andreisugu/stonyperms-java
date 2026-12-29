@@ -181,6 +181,7 @@ public final class StonyPermsNeoForgeMod {
             NeoForgeConfig config = NeoForgeConfig.load(FMLPaths.CONFIGDIR.get());
             NeoForgeRuntime fresh = new NeoForgeRuntime(
                     config, LOGGER, FMLPaths.CONFIGDIR.get().resolve("stonyperms/data"));
+            fresh.setPluginVersion(resolveModVersion());
             seedRegisteredPermissionNodes(fresh);
             runtime = fresh;
             fresh.start(server);
@@ -330,6 +331,19 @@ public final class StonyPermsNeoForgeMod {
             }
         }
         return found;
+    }
+
+    private static String resolveModVersion() {
+        try {
+            ModList modList = ModList.get();
+            if (modList != null) {
+                return modList.getModContainerById("stonyperms")
+                        .map(c -> c.getModInfo().getVersion().toString())
+                        .orElse("dev");
+            }
+        } catch (Throwable ignored) {
+        }
+        return "dev";
     }
 
     private static void warnConflictingMods() {
@@ -694,6 +708,7 @@ public final class StonyPermsNeoForgeMod {
             NeoForgeConfig config = NeoForgeConfig.load(FMLPaths.CONFIGDIR.get());
             NeoForgeRuntime fresh = new NeoForgeRuntime(
                     config, LOGGER, FMLPaths.CONFIGDIR.get().resolve("stonyperms/data"));
+            fresh.setPluginVersion(resolveModVersion());
             seedRegisteredPermissionNodes(fresh);
             fresh.start(server);
             runtime = fresh;

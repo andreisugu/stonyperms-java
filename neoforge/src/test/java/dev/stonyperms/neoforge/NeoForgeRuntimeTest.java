@@ -43,11 +43,15 @@ class NeoForgeRuntimeTest {
 
         NeoForgeConfig cfg = NeoForgeConfig.load(dir, null, null);
         try (NeoForgeRuntime runtime = new NeoForgeRuntime(cfg, LoggerFactory.getLogger("test"))) {
-            runtime.recordObservedPermissions(List.of("mod.b", "mod.a", "  mod.a  ", ""));
+            runtime.setPluginVersion("0.5.9");
+            runtime.recordObservedPermissions(List.of("mod.b", "mod.a", "  mod.a  ", "", "bad\nperm"));
             assertEquals(List.of("mod.a", "mod.b"), runtime.knownPermissions());
             assertEquals(Map.of("server", "neotest"), runtime.defaultContexts());
-            assertTrue(runtime.status().contains("StonyPerms standalone (NeoForge)"));
-            assertTrue(runtime.status().contains("server=neotest"));
+            String status = runtime.status();
+            assertTrue(status.contains("StonyPerms standalone (NeoForge)"));
+            assertTrue(status.contains("version=v0.5.9"), status);
+            assertTrue(status.contains("observedPerms=2"), status);
+            assertTrue(status.contains("server=neotest"));
         }
     }
 }

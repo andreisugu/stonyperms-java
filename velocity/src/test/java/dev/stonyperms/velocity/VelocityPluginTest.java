@@ -201,11 +201,20 @@ class VelocityPluginTest {
                 assertTrue(sessionJson.body().contains("\"lobby\""));
                 assertTrue(sessionJson.body().contains("\"survival\""));
 
-                // 4b. Verify Velocity CLI autocomplete includes reported backend catalog nodes
+                // 4b. Verify Velocity CLI autocomplete includes reported backend catalog and stored nodes
                 plugin.standaloneBackend().manager().registerBackendCatalog(
                         "lobby", List.of("backend.catalog.test"), Map.of());
-                assertTrue(plugin.collectKnownPermissionsWithCatalog().contains("backend.catalog.test"));
-                assertFalse(plugin.collectKnownPermissionsWithCatalog().contains("minecraft.command.gamemode"));
+                plugin.standaloneBackend().manager().setGroupPermission(
+                        "default", "minecraft:command.gamemode", true, 0L, 0L, Map.of(), null, "test");
+                var known = plugin.collectKnownPermissionsWithCatalog();
+                assertTrue(known.contains("backend.catalog.test"));
+                assertTrue(known.contains("minecraft:command.gamemode"));
+                assertFalse(known.contains("minecraft.command.gamemode"));
+                String status = plugin.statusSummary();
+                assertTrue(status.contains("version=v"), status);
+                assertTrue(status.contains("platform=Velocity"), status);
+                assertTrue(status.contains("catalog=1s/1p"), status);
+                assertTrue(status.contains("groups="), status);
 
                 // 5. Verify EVERY web asset required by StonyPermsHttpServer is bundled and served 200
                 for (String relPath : dev.stonyperms.core.server.StonyPermsHttpServer.requiredWebAssetPaths()) {

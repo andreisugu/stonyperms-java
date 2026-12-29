@@ -346,6 +346,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
             FabricRuntime fresh = new FabricRuntime(
                     config, LOGGER, loaderName, FabricLoader.getInstance().getConfigDir().resolve("stonyperms/data"));
+            fresh.setPluginVersion(resolveModVersion());
             runtime = fresh;
             fresh.start(server);
             if (config.isStandalone()) {
@@ -594,6 +595,12 @@ public final class StonyPermsFabricMod implements ModInitializer {
         return parts.toArray(String[]::new);
     }
 
+    private static String resolveModVersion() {
+        return FabricLoader.getInstance().getModContainer("stonyperms")
+                .map(c -> c.getMetadata().getVersion().getFriendlyString())
+                .orElse("dev");
+    }
+
     private static ServerPlayer resolvePlayer(PermissionContext ctx, MinecraftServer srv) {
         if (ctx.get(PermissionContext.ENTITY) instanceof ServerPlayer entityPlayer) {
             return entityPlayer;
@@ -673,6 +680,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             FabricConfig config = FabricConfig.load(FabricLoader.getInstance().getConfigDir());
             FabricRuntime fresh = new FabricRuntime(
                     config, LOGGER, loaderName, FabricLoader.getInstance().getConfigDir().resolve("stonyperms/data"));
+            fresh.setPluginVersion(resolveModVersion());
             fresh.start(server);
             runtime = fresh;
             if (old != null) {

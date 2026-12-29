@@ -377,6 +377,46 @@ public final class LocalPermissionManager implements AutoCloseable {
         return new BackendCatalogSnapshot(List.copyOf(permSet), Map.copyOf(contexts));
     }
 
+    /** Returns the count of fresh backend catalogs and unique permission nodes across them. */
+    public int[] backendCatalogStats() {
+        long cutoff = nowEpoch() - MAX_BACKEND_CATALOG_AGE_SECONDS;
+        TreeSet<String> permSet = new TreeSet<>();
+        int servers = 0;
+        synchronized (webStateLock) {
+            backendCatalogs.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
+            for (BackendCatalog cat : backendCatalogs.values()) {
+                servers++;
+                permSet.addAll(cat.permissions());
+            }
+        }
+        return new int[]{servers, permSet.size()};
+    }
+
+    /** Returns sorted unique permission node keys stored on groups and users. */
+    public List<String> storedPermissionKeys() {
+        TreeSet<String> keys = new TreeSet<>();
+        rw.readLock().lock();
+        try {
+            for (GroupRecord g : groups.values()) {
+                for (Node n : g.nodes()) {
+                    if (!n.key().isEmpty()) {
+                        keys.add(n.key());
+                    }
+                }
+            }
+            for (UserRecord u : users.values()) {
+                for (Node n : u.nodes()) {
+                    if (!n.key().isEmpty()) {
+                        keys.add(n.key());
+                    }
+                }
+            }
+        } finally {
+            rw.readLock().unlock();
+        }
+        return List.copyOf(keys);
+    }
+
     /** Ensures a user exists if the identifier is a valid UUID (matching Gate's write-route semantics). */
     public void ensureUserIfUuidMissing(UUID uuid, String actor) throws IOException {
         if (uuid == null || NIL_UUID.equals(uuid)) {

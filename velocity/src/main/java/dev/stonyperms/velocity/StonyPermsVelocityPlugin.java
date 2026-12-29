@@ -606,6 +606,7 @@ public final class StonyPermsVelocityPlugin {
         TreeSet<String> perms = new TreeSet<>(collectKnownPermissions());
         LocalStonyPermsBackend local = this.localBackend;
         if (local != null) {
+            perms.addAll(local.manager().storedPermissionKeys());
             perms.addAll(local.manager().backendCatalogSnapshot().permissions());
         }
         return List.copyOf(perms);
@@ -633,21 +634,37 @@ public final class StonyPermsVelocityPlugin {
         if (cfg == null) {
             return "not initialized";
         }
+        String version = BuildConstants.VERSION;
+        int observed = observedPermissions.size();
         if (cfg.isStandalone()) {
             LocalStonyPermsBackend local = this.localBackend;
             StonyPermsHttpServer srv = this.httpServer;
             String storage = local != null ? local.manager().storage().describeTarget() : "unknown";
-            String rev = local != null ? "rev=" + local.manager().revision() : "";
+            String counts = "";
+            String catalog = "0s/0p";
+            if (local != null) {
+                var mgr = local.manager();
+                int[] stats = mgr.backendCatalogStats();
+                catalog = stats[0] + "s/" + stats[1] + "p";
+                counts = ", rev=" + mgr.revision()
+                        + ", users=" + mgr.usersCount()
+                        + ", groups=" + mgr.groupsCount()
+                        + ", tracks=" + mgr.tracksCount();
+            }
             String http = srv != null
                     ? "http=" + srv.publicBaseUrl() + " (write=" + cfg.httpServerConfig().writeEnabled()
                             + ", sse=" + cfg.httpServerConfig().sseEnabled() + ")"
                     : "http=disabled";
-            return "mode=standalone, storage=" + storage + ", " + rev + ", " + http
-                    + ", online=" + (proxy != null ? proxy.getPlayerCount() : 0);
+            return "StonyPerms System Info\n"
+                    + "  version=v" + version + ", platform=Velocity, mode=standalone, storage=" + storage
+                    + counts + ", observedPerms=" + observed + ", catalog=" + catalog
+                    + ", " + http + ", online=" + (proxy != null ? proxy.getPlayerCount() : 0);
         }
         StonyPermsEventStream stream = this.eventStream;
         String sse = stream == null ? "disabled" : (stream.connected() ? "connected" : "disconnected");
-        return "mode=bridge, api=" + cfg.bridgeUrl() + ", sse=" + sse
+        return "StonyPerms System Info\n"
+                + "  version=v" + version + ", platform=Velocity, mode=bridge, api=" + cfg.bridgeUrl()
+                + ", observedPerms=" + observed + ", sse=" + sse
                 + ", write=" + cfg.bridgeWriteEnabled()
                 + (lastError.isEmpty() ? "" : ", lastError=" + lastError);
     }

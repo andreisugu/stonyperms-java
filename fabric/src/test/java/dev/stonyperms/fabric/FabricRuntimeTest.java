@@ -162,8 +162,12 @@ class FabricRuntimeTest {
             rt.api().addParent(id.toString(), "vip", ParentMode.ADD, 0L, Map.of(), true).join();
             assertEquals(Tri.TRUE, rt.resolveOffline(id, "fabric.sqlite").value());
 
+            rt.setPluginVersion("0.5.9");
             rt.recordObservedPermission("mod.beta");
             rt.recordObservedPermission("mod.alpha");
+            rt.recordObservedPermission("bad\nperm");
+            assertTrue(rt.status().contains("version=v0.5.9"), rt.status());
+            assertTrue(rt.status().contains("observedPerms=2"), rt.status());
             var platform = new StonyPermsFabricMod.FabricCommandPlatform(null, rt);
             assertEquals(List.of("mod.alpha", "mod.beta"), platform.collectKnownPermissions());
         }

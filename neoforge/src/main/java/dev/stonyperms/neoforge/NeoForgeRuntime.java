@@ -60,6 +60,8 @@ public final class NeoForgeRuntime implements AutoCloseable {
     private final Set<String> observedPermissions = ConcurrentHashMap.newKeySet();
     private final AtomicLong lastFailureLogAt = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicBoolean catalogDirty = new AtomicBoolean(false);
+    private volatile String pluginVersion = "dev";
     private volatile MinecraftServer server;
     private volatile StonyPermsEventStream eventStream;
     private volatile String lastError = "";
@@ -226,6 +228,23 @@ public final class NeoForgeRuntime implements AutoCloseable {
                     5,
                     300,
                     TimeUnit.SECONDS);
+            scheduler.scheduleWithFixedDelay(
+                    () -> {
+                        MinecraftServer srv = this.server;
+                        if (srv != null && !closed.get() && catalogDirty.compareAndSet(true, false)) {
+                            srv.execute(this::reportCatalog);
+                        }
+                    },
+                    30,
+                    30,
+                    TimeUnit.SECONDS);
+        }
+    }
+
+    /** Sets the mod version displayed in /sp info and /sp status. */
+    public void setPluginVersion(String version) {
+        if (version != null && !version.isBlank()) {
+            this.pluginVersion = version.trim();
         }
     }
 
@@ -238,7 +257,15 @@ public final class NeoForgeRuntime implements AutoCloseable {
         if (clean.isEmpty() || clean.length() > 256 || observedPermissions.size() >= 20000) {
             return;
         }
-        observedPermissions.add(clean);
+        for (int i = 0; i < clean.length(); i++) {
+            char c = clean.charAt(i);
+            if (c < 0x20 || c == 0x7f) {
+                return;
+            }
+        }
+        if (observedPermissions.add(clean)) {
+            catalogDirty.set(true);
+        }
     }
 
     public void recordObservedPermissions(Collection<String> permissions) {
@@ -283,6 +310,7 @@ public final class NeoForgeRuntime implements AutoCloseable {
             try {
                 client.reportCatalog(catalogServer, permissions, contexts);
             } catch (Exception error) {
+                catalogDirty.set(true);
                 if (config.debug()) {
                     logger.debug("Backend catalog push failed: {}", error.getMessage());
                 }
@@ -638,11 +666,13 @@ public final class NeoForgeRuntime implements AutoCloseable {
         String error = lastError.isEmpty() ? "none" : lastError;
         if (config.isStandalone() && localBackend != null) {
             var mgr = localBackend.manager();
-            return "StonyPerms standalone (NeoForge): storage=" + mgr.storage().describeTarget()
+            return "StonyPerms standalone (NeoForge): version=v" + pluginVersion
+                    + ", storage=" + mgr.storage().describeTarget()
                     + ", revision=" + mgr.revision()
                     + ", users=" + mgr.usersCount()
                     + ", groups=" + mgr.groupsCount()
                     + ", tracks=" + mgr.tracksCount()
+                    + ", observedPerms=" + observedPermissions.size()
                     + ", server=" + (config.serverName().isEmpty() ? "(none)" : config.serverName())
                     + ", cached=" + cache.size()
                     + ", failClosed=" + config.failClosed()
@@ -661,7 +691,9 @@ public final class NeoForgeRuntime implements AutoCloseable {
         } else {
             sseState = "connecting";
         }
-        return "StonyPerms Java (NeoForge): api=" + config.apiUrl()
+        return "StonyPerms Java (NeoForge): version=v" + pluginVersion
+                + ", api=" + config.apiUrl()
+                + ", observedPerms=" + observedPermissions.size()
                 + ", server=" + (config.serverName().isEmpty() ? "(none)" : config.serverName())
                 + ", cached=" + cache.size()
                 + ", refreshing=" + refreshGate.inFlight()

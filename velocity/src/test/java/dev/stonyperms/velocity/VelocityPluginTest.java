@@ -200,6 +200,13 @@ class VelocityPluginTest {
                 assertEquals(200, sessionJson.statusCode());
                 assertTrue(sessionJson.body().contains("\"lobby\""));
                 assertTrue(sessionJson.body().contains("\"survival\""));
+
+                // 4b. Verify Velocity CLI autocomplete includes reported backend catalog nodes
+                plugin.standaloneBackend().manager().registerBackendCatalog(
+                        "lobby", List.of("backend.catalog.test"), Map.of());
+                assertTrue(plugin.collectKnownPermissionsWithCatalog().contains("backend.catalog.test"));
+                assertFalse(plugin.collectKnownPermissionsWithCatalog().contains("minecraft.command.gamemode"));
+
                 // 5. Verify EVERY web asset required by StonyPermsHttpServer is bundled and served 200
                 for (String relPath : dev.stonyperms.core.server.StonyPermsHttpServer.requiredWebAssetPaths()) {
                     String route = "index.html".equals(relPath) ? "/" : "/" + relPath;

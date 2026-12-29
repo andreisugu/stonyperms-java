@@ -617,4 +617,43 @@ class LocalPermissionManagerTest {
             assertTrue(mgr.fetchUser(uid.toString()).nodes().stream().anyMatch(n -> n.key().equals("new.perm")));
         }
     }
+
+    @Test
+    void defaultGroupStartsEmptyAndEditorExcludesHardcodedForeignNodes(@TempDir Path tempDir) throws Exception {
+        Path jsonDir = tempDir.resolve("json");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(jsonDir), null)) {
+            assertTrue(mgr.fetchGroup("default").nodes().isEmpty(),
+                    "JSON default group must start with no seeded permission nodes");
+            mgr.setWebRuntimeConfig("https://stonyperms.example.com", true, "0.5.8");
+            var editor = mgr.createEditorSession("Tester", "sp", "all", "", "", List.of("declared.mod.use"), Map.of());
+            var session = mgr.getEditorSession(editor.token()).orElseThrow();
+            assertTrue(session.knownPermissions.contains("*"));
+            assertTrue(session.knownPermissions.contains("stonyperms.admin"));
+            assertTrue(session.knownPermissions.contains("declared.mod.use"));
+            for (String forbidden : List.of(
+                    "gate.*", "gate.command.server", "gate.command.glist", "gate.command.ping",
+                    "gate.command.alert", "gate.command.find", "gate.command.send",
+                    "minecraft.command.gamemode", "minecraft.command.teleport",
+                    "minecraft.command.kick", "minecraft.command.ban")) {
+                assertFalse(session.knownPermissions.contains(forbidden),
+                        "editor knownPermissions must not hardcode " + forbidden);
+            }
+            var tree = mgr.createTreeSession(".", "Tester", "sp", List.of("declared.mod.use"));
+            var treeData = mgr.getTreeSession(tree.token()).orElseThrow();
+            assertTrue(treeData.permissions.contains("declared.mod.use"));
+            assertFalse(treeData.permissions.contains("gate.command.server"));
+            assertFalse(treeData.permissions.contains("minecraft.command.gamemode"));
+        }
+
+        Path sqlFile = tempDir.resolve("sql/stonyperms.db");
+        DatabaseConfig dbCfg = new DatabaseConfig(sqlFile.toString(), "", 3306, "", "", "", "", "sp_", "disable", 2, 1, 1800L, 10);
+        StandaloneConfig sqlCfg = new StandaloneConfig(
+                "sqlite", tempDir.resolve("sql"), dbCfg, "default", "stored",
+                StandaloneConfig.StackConfig.defaults(), true,
+                "https://stonyperms.example.com", 0L, "");
+        try (LocalPermissionManager mgr = new LocalPermissionManager(sqlCfg, null)) {
+            assertTrue(mgr.fetchGroup("default").nodes().isEmpty(),
+                    "SQLite default group must start with no seeded permission nodes");
+        }
+    }
 }

@@ -149,9 +149,12 @@ Requirements on the Fabric (or Quilt) server:
 - Offline checks use the last snapshot fetched for that UUID.
 - The same Fabric mod jar loads natively on Quilt Loader with standard **Fabric API**; there is no separate Quilt artifact (QSL/QFAPI are discontinued). Quilt Loader consumes the standard `fabric.mod.json` metadata; `fabric-permissions-api` exclusivity is unchanged (StonyPerms must be the only non-`DEFAULT` provider). See [`limitations.md`](limitations.md) for current Quilt Loader version readiness.
 - Mods that never call `fabric-permissions-api` are not covered. That includes
-  vanilla `/gamemode`-style permission-level checks in 26.4. A future mixin
-  can map `ServerPlayer.permissions()`/command levels to StonyPerms nodes; it
-  is intentionally not part of this first slice.
+  vanilla `/gamemode`-style permission-level checks in 26.4 unless you install
+  **[VanillaPermissions](https://github.com/DrexHD/VanillaPermissions)** (`DrexHD/VanillaPermissions`,
+  mod id `vanilla-permissions`, e.g. `0.4.1+26.4`), which routes vanilla commands and bypasses
+  through `fabric-permissions-api` as `minecraft.command.<cmd>` (same requirement as LuckPerms
+  on Fabric). Autocomplete records only nodes actually queried at runtime by installed mods —
+  use `/sp verbose record` to discover checks that have not fired yet.
 - Do not run another `PermissionCheckEvent` provider (for example a second
   permissions mod) expecting deterministic ordering: the first non-`DEFAULT`
   listener wins. Run the bridge as the only provider.

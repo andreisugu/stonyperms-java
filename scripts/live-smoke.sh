@@ -845,14 +845,20 @@ EOF
         # Real MC 26.4.1 headless player login, tablist/team prefix, formatted chat, & non-OP clickable /stonyperms editor
         if [[ "$RUN_INTEROP" == true ]]; then
             # TAB owns tablist display when co-loaded; verify formatted chat + click URL + PlaceholderAPI expansion.
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-prefix "" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$PAPER_PORT" --expect-prefix "" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp --expect-absent-root-cmd tp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm minecraft.command.teleport --expect-toggle-root tp ||
                 fail "Paper MC 26.4.1 headless player bot test failed"
             printf 'papi list\n' >&4
             wait_for_log "$PAPER_DIR/server.log" 'stonyperms' 15 "$PAPER_PID" "Paper PlaceholderAPI expansion list"
             printf 'papi parse SmokePlayer %%stonyperms_prefix%%\n' >&4
             wait_for_log "$PAPER_DIR/server.log" '\[VIP\]' 15 "$PAPER_PID" "Paper PlaceholderAPI expansion"
         else
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$PAPER_PORT" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$PAPER_PORT" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp --expect-absent-root-cmd tp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm minecraft.command.teleport --expect-toggle-root tp ||
                 fail "Paper MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$PAPER_PORT" "paper"
@@ -951,10 +957,16 @@ EOF
 
         # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
         if [[ "$RUN_INTEROP" == true ]]; then
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-prefix "" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$FABRIC_PORT" --expect-prefix "" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm smoke.live.tree ||
                 fail "Fabric MC 26.4.1 headless player bot test failed"
         else
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$FABRIC_PORT" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$FABRIC_PORT" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm smoke.live.tree ||
                 fail "Fabric MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$FABRIC_PORT" "fabric"
@@ -1069,10 +1081,16 @@ EOF
 
         # Real MC 26.4.1 headless player login, scoreboard team prefix, formatted chat, & non-OP clickable /stonyperms editor
         if [[ "$RUN_INTEROP" == true ]]; then
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-prefix "" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$NEO_PORT" --expect-prefix "" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm smoke.live.tree ||
                 fail "NeoForge MC 26.4.1 headless player bot test failed"
         else
-            python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" --port "$NEO_PORT" --expect-click-url ||
+            STONYPERMS_TOGGLE_TOKEN="$HUB_WRITE_TOKEN" python3 "$REPO_ROOT/scripts/mc2641-smoke-bot.py" \
+                --port "$NEO_PORT" --expect-click-url \
+                --expect-root-cmd stonyperms --expect-root-cmd sp \
+                --toggle-hub-url "$HUB_URL" --toggle-perm smoke.live.tree ||
                 fail "NeoForge MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$NEO_PORT" "neoforge"

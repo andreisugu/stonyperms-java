@@ -168,7 +168,7 @@ final class VelocityCommandPlatform implements CommandPlatform {
 
     @Override
     public List<String> collectKnownPermissions() {
-        return plugin.collectKnownPermissions();
+        return plugin.collectKnownPermissionsWithCatalog();
     }
 
     @Override

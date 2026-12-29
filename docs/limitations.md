@@ -96,6 +96,7 @@ Wildcards are expanded against that declared universe:
 ## Fabric / Quilt: `fabric-permissions-api` scope & provider exclusivity
 
 - Listeners cover `PermissionCheckEvent`, `OptionRequestEvent`, `OfflinePermissionCheckEvent`, and `OfflineOptionRequestEvent`. Mods relying purely on raw vanilla permission levels without `fabric-permissions-api` are not intercepted (intentionally avoiding fragile NMS/mixin `ServerPlayer.permissions()` overrides).
+- **Vanilla command permissions (`minecraft.command.*`) on Fabric / Quilt:** Just like LuckPerms on Fabric, StonyPerms does not inject permission checks into vanilla commands on its own. Install **[VanillaPermissions](https://github.com/DrexHD/VanillaPermissions)** (`DrexHD/VanillaPermissions`, mod id `vanilla-permissions`, e.g. `0.4.1+26.4`) alongside StonyPerms to expose `minecraft.command.<cmd>`, sub-nodes (such as `minecraft.command.gamemode.creative`), and `minecraft.bypass.*` nodes through `fabric-permissions-api` (MC `26.4` also adds `minecraft.commands.entity_selectors` natively). StonyPerms does not hardcode a static vanilla command list — autocomplete and hub catalogs strictly record permissions actually queried at runtime by installed mods (use `/sp verbose record` to discover checks that have not fired yet).
 - `fabric-permissions-api` uses the first non-`DEFAULT` listener; never run a second standalone permission provider mod alongside the bridge.
 - **Quilt Loader compatibility (standard Fabric API):**
   - The same `stonyperms-java-fabric-*.jar` runs on **Quilt Loader** via its built-in Fabric mod compatibility layer; `fabric.mod.json` (`environment: "server"`, plus the declared `fabricloader >=0.18.4`, `fabric-api`, `fabric-permissions-api-v0`, `minecraft ~26.4`, and `java >=25` dependencies) is consumed as-is. There is no separate Quilt artifact or Quilt-only entrypoint; at runtime StonyPerms detects `quilt_loader` and reports `loader=Quilt`.
@@ -106,7 +107,7 @@ Wildcards are expanded against that declared universe:
 ## NeoForge: `PermissionAPI` auto-activated handler & beta line
 
 - NeoForge selects the active `IPermissionHandler` via `permissionHandler` in `config/neoforge-synced.toml` (defaults to `neoforge:default_handler`). During `PermissionGatherEvent.Handler`, StonyPerms **automatically** switches `neoforge:default_handler` to `stonyperms:handler` so other mods calling `PermissionAPI.getPermission(...)` route through StonyPerms without manual configuration. If another permission mod has explicitly set a non-default `permissionHandler`, StonyPerms preserves it; set `permissionHandler = "stonyperms:handler"` manually only when overriding that third-party handler.
-- Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted.
+- Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted. Upstream NeoForge does not wrap vanilla commands in `PermissionNode`s (and `DrexHD/VanillaPermissions` is Fabric/Quilt-only), so vanilla commands remain OP-level-only unless another mod routes them through `PermissionAPI`.
 - NeoForge `26.4.1.5-beta` is currently on a beta API line for Minecraft `26.4.1`; pin your NeoForge server build close to the tested version.
 
 ## Single-token bridge token files
@@ -129,6 +130,12 @@ Wildcards are expanded against that declared universe:
 
 - SSE (`GET /v1/events`) pushes changes immediately when connected, dropping events only if a single slow subscriber fills its 64-event proxy buffer. Periodic polling (`refresh-seconds = 30`) with `If-None-Match` (`304 Not Modified`) heals any missed frame.
 - Proxy `expiry_cleanup` ticks once per minute; the Java `PermissionResolver` also checks `expiry` locally at evaluation time so expired nodes stop granting immediately even before the next refresh tick.
+
+## Mid-session command-tree refreshes (`0x11`)
+
+- **Paper / Folia, Fabric / Quilt, and NeoForge:** Automatically resend `ClientboundCommandsPacket` (`0x11`) mid-session via `player.updateCommands()` / `sendCommands(player)` when permissions change, so newly granted or revoked commands update in client tab-complete without reconnecting.
+- **Velocity and Gate:** Neither proxy API exposes a standalone `updateCommands()` call. When a player is connected to a bridged Paper, Fabric, or NeoForge backend with SSE enabled, even proxy-only permission changes bounce through the backend's `updateCommands()` push and re-inject proxy commands live. On backends without a StonyPerms SSE bridge (or on PumpkinMC), proxy command suggestions refresh on server switch or reconnect.
+- **PumpkinMC:** PumpkinMC's WIT v0.2 plugin API exposes no `send_commands`/`update_commands` method to WASM plugins. Execution permission checks update immediately, while connected clients refresh command suggestions on reconnect.
 
 ## Prefix, suffix, and metadata formatting
 

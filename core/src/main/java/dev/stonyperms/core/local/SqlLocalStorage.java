@@ -417,10 +417,7 @@ public final class SqlLocalStorage implements LocalStorage {
                 if (groupCount == 0) {
                     GroupRecord def = new GroupRecord(
                             "default", "&7Member", 0, List.of(),
-                            List.of(
-                                    new Node("gate.command.server", true, 0L, Map.of()),
-                                    new Node("gate.command.glist", true, 0L, Map.of()),
-                                    new Node("gate.command.ping", true, 0L, Map.of())),
+                            List.of(),
                             Map.of(),
                             List.of(new PriorityMeta(10, "&7[Member] ", 0L, Map.of())),
                             List.of(),

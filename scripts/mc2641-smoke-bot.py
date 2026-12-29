@@ -16,10 +16,13 @@ Zero external dependencies (Python 3 stdlib only).
 
 import argparse
 import hashlib
+import json
+import os
 import socket
 import struct
 import sys
 import time
+import urllib.request
 import uuid
 import zlib
 
@@ -107,6 +110,67 @@ def unpack_varint(data: bytes, offset: int = 0) -> tuple[int, int]:
 def pack_string(s: str) -> bytes:
     raw = s.encode("utf-8")
     return pack_varint(len(raw)) + raw
+
+
+def unpack_string(data: bytes, offset: int) -> tuple[str, int]:
+    length, offset = unpack_varint(data, offset)
+    end = offset + length
+    if length < 0 or end > len(data):
+        raise ValueError("String exceeds packet payload")
+    return data[offset:end].decode("utf-8"), end
+
+
+def extract_root_literals(payload: bytes) -> set[str]:
+    """Decode direct root literal children from a BFS-encoded ClientboundCommandsPacket (0x11)."""
+    if not payload:
+        raise ValueError("Empty ClientboundCommandsPacket")
+    _, off = unpack_varint(payload, 0)  # total node count
+    root_flags = payload[off]
+    off += 1
+    if (root_flags & 0x03) != 0:
+        raise ValueError(f"Expected root node at index 0, got flags=0x{root_flags:02x}")
+    child_count, off = unpack_varint(payload, off)
+    child_indices = []
+    for _ in range(child_count):
+        idx, off = unpack_varint(payload, off)
+        child_indices.append(idx)
+    if root_flags & 0x08:
+        _, off = unpack_varint(payload, off)
+    expected_indices = list(range(1, child_count + 1))
+    if child_indices != expected_indices:
+        raise ValueError(
+            f"Root children are not contiguous BFS indices (got first 10={child_indices[:10]})"
+        )
+    roots: set[str] = set()
+    for _ in range(child_count):
+        flags = payload[off]
+        off += 1
+        if (flags & 0x03) != 1:
+            raise ValueError(f"Expected literal child node under root, got flags=0x{flags:02x}")
+        sub_count, off = unpack_varint(payload, off)
+        for _ in range(sub_count):
+            _, off = unpack_varint(payload, off)
+        if flags & 0x08:
+            _, off = unpack_varint(payload, off)
+        name, off = unpack_string(payload, off)
+        roots.add(name)
+    return roots
+
+
+def post_group_permission(hub_url: str, token: str, group: str, perm: str, value: bool) -> None:
+    url = f"{hub_url.rstrip('/')}/v1/groups/{group}/permissions"
+    body = json.dumps({"key": perm, "value": value}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        resp.read()
 
 
 def recv_exact(sock: socket.socket, n: int) -> bytes:
@@ -274,12 +338,17 @@ def run_bot(args) -> int:
         saw_chat_formatted = False
         saw_command_reply = False
         saw_click_url = False
+        play_cmd_packets: list[bytes] = []
 
         sent_chat = False
         sent_cmd = False
         join_at = 0.0
         chat_sent_at = 0.0
         deadline = time.monotonic() + args.timeout
+
+        need_play_cmds = bool(
+            args.expect_root_cmd or args.expect_absent_root_cmd or args.toggle_hub_url
+        )
 
         client.sock.settimeout(0.5)
         while time.monotonic() < deadline:
@@ -308,11 +377,95 @@ def run_bot(args) -> int:
             if (
                 joined
                 and saw_commands
+                and (not need_play_cmds or play_cmd_packets)
                 and (not args.expect_prefix or saw_prefix_display)
                 and (not args.expect_chat or saw_chat_formatted)
                 and (not args.expect_command_reply or saw_command_reply)
                 and (not args.expect_click_url or saw_click_url)
             ):
+                if need_play_cmds:
+                    initial_roots = extract_root_literals(play_cmd_packets[-1])
+                    missing = [c for c in args.expect_root_cmd if c not in initial_roots]
+                    unexpected = [c for c in args.expect_absent_root_cmd if c in initial_roots]
+                    if missing or unexpected:
+                        raise RuntimeError(
+                            f"Initial 0x11 root mismatch: missing={missing} unexpected={unexpected} "
+                            f"root_count={len(initial_roots)}"
+                        )
+                    print(
+                        f"[mc-bot] Verified initial 0x11 roots ({len(initial_roots)} total): "
+                        f"present={args.expect_root_cmd} absent={args.expect_absent_root_cmd}",
+                        flush=True,
+                    )
+
+                if args.toggle_hub_url:
+                    token = os.environ.get("STONYPERMS_TOGGLE_TOKEN", "")
+                    if not token or not args.toggle_perm:
+                        raise RuntimeError("toggle requires STONYPERMS_TOGGLE_TOKEN env and --toggle-perm")
+
+                    def wait_cmd_push(start_count: int, timeout_s: float = 8.0) -> list[bytes]:
+                        wait_end = time.monotonic() + timeout_s
+                        last_seen: float | None = None
+                        seen = start_count
+                        while time.monotonic() < wait_end:
+                            if last_seen is not None and (time.monotonic() - last_seen) >= 1.2:
+                                break
+                            try:
+                                pid, payload = client.recv_packet()
+                            except socket.timeout:
+                                continue
+                            if pid == CB_PLAY_DISCONNECT:
+                                raise RuntimeError(f"Play disconnect: {extract_printable(payload)}")
+                            elif pid == CB_PLAY_KEEP_ALIVE:
+                                client.send_packet(SB_PLAY_KEEP_ALIVE, payload)
+                            elif pid == CB_PLAY_PING:
+                                client.send_packet(SB_PLAY_PONG, payload)
+                            elif pid == CB_PLAY_COMMANDS:
+                                play_cmd_packets.append(payload)
+                                seen = len(play_cmd_packets)
+                                last_seen = time.monotonic()
+                        return play_cmd_packets[start_count:]
+
+                    n0 = len(play_cmd_packets)
+                    post_group_permission(
+                        args.toggle_hub_url, token, args.toggle_group, args.toggle_perm, True
+                    )
+                    grant_pkts = wait_cmd_push(n0)
+                    if not grant_pkts:
+                        raise RuntimeError(
+                            f"No mid-session 0x11 packet pushed after granting {args.toggle_perm}"
+                        )
+                    if args.expect_toggle_root:
+                        grant_roots = extract_root_literals(grant_pkts[-1])
+                        if args.expect_toggle_root not in grant_roots:
+                            raise RuntimeError(
+                                f"Expected '{args.expect_toggle_root}' in pushed 0x11 after granting "
+                                f"{args.toggle_perm} (got {len(grant_roots)} roots)"
+                            )
+
+                    n1 = len(play_cmd_packets)
+                    post_group_permission(
+                        args.toggle_hub_url, token, args.toggle_group, args.toggle_perm, False
+                    )
+                    deny_pkts = wait_cmd_push(n1)
+                    if not deny_pkts:
+                        raise RuntimeError(
+                            f"No mid-session 0x11 packet pushed after denying {args.toggle_perm}"
+                        )
+                    if args.expect_toggle_root:
+                        deny_roots = extract_root_literals(deny_pkts[-1])
+                        if args.expect_toggle_root in deny_roots:
+                            raise RuntimeError(
+                                f"Expected '{args.expect_toggle_root}' removed from pushed 0x11 after denying "
+                                f"{args.toggle_perm}"
+                            )
+                    print(
+                        f"[mc-bot] PASS live 0x11 push: perm={args.toggle_perm} "
+                        f"root={args.expect_toggle_root or '<push-only>'} "
+                        f"grant_pushes={len(grant_pkts)} deny_pushes={len(deny_pkts)}",
+                        flush=True,
+                    )
+
                 print(
                     f"[mc-bot] PASS: joined={joined} commands={saw_commands} "
                     f"prefix_display={saw_prefix_display} formatted_chat={saw_chat_formatted} "
@@ -339,6 +492,7 @@ def run_bot(args) -> int:
                 print("[mc-bot] Entered PLAY state", flush=True)
             elif pid == CB_PLAY_COMMANDS:
                 saw_commands = True
+                play_cmd_packets.append(payload)
             elif pid in (CB_PLAY_SET_PLAYER_TEAM, CB_PLAY_PLAYER_INFO_UPDATE):
                 txt = extract_printable(payload)
                 if args.expect_prefix and args.expect_prefix in txt:
@@ -388,6 +542,12 @@ def main() -> int:
     p.add_argument("--command", default="stonyperms editor")
     p.add_argument("--expect-command-reply", default="/editor?session=")
     p.add_argument("--expect-click-url", action="store_true")
+    p.add_argument("--expect-root-cmd", action="append", default=[])
+    p.add_argument("--expect-absent-root-cmd", action="append", default=[])
+    p.add_argument("--toggle-hub-url", default="")
+    p.add_argument("--toggle-group", default="vip")
+    p.add_argument("--toggle-perm", default="")
+    p.add_argument("--expect-toggle-root", default="")
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
     try:

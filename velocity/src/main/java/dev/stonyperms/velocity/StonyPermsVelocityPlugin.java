@@ -602,6 +602,15 @@ public final class StonyPermsVelocityPlugin {
         return List.copyOf(perms);
     }
 
+    List<String> collectKnownPermissionsWithCatalog() {
+        TreeSet<String> perms = new TreeSet<>(collectKnownPermissions());
+        LocalStonyPermsBackend local = this.localBackend;
+        if (local != null) {
+            perms.addAll(local.manager().backendCatalogSnapshot().permissions());
+        }
+        return List.copyOf(perms);
+    }
+
     /** Returns the standalone backend when running standalone, else null (non-blocking, for tab completion). */
     LocalStonyPermsBackend standaloneBackend() {
         return this.localBackend;

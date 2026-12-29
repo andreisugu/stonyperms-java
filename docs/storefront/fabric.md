@@ -29,6 +29,7 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 - **Fabric Loader or Quilt Loader:** `0.20.1+` on Fabric, or Quilt Loader with matching Fabric compatibility
 - **Fabric API:** `0.170.1+26.4.1` (or matching `26.4.1` release) — used on both Fabric and Quilt Loader (QSL/QFAPI are discontinued)
 - **fabric-permissions-api:** `0.7.2` (`fabric-permissions-api-v0`) — **bundled inside the jar via Jar-in-Jar** (no separate download required)
+- **VanillaPermissions *(optional, recommended)*:** Install [VanillaPermissions](https://github.com/DrexHD/VanillaPermissions) (`DrexHD/VanillaPermissions`) if you want `minecraft.command.<cmd>` and `minecraft.bypass.*` nodes for vanilla commands (same requirement as LuckPerms on Fabric)
 
 ---
 

@@ -113,13 +113,6 @@ public final class LocalPermissionManager implements AutoCloseable {
 
     private static final List<String> DEFAULT_KNOWN_PERMISSIONS = List.of(
             "*",
-            "gate.*",
-            "gate.command.alert",
-            "gate.command.find",
-            "gate.command.glist",
-            "gate.command.ping",
-            "gate.command.send",
-            "gate.command.server",
             "stonyperms.*",
             "stonyperms.admin",
             "stonyperms.applyedits",
@@ -142,12 +135,7 @@ public final class LocalPermissionManager implements AutoCloseable {
             "stonyperms.use",
             "stonyperms.user",
             "stonyperms.verbose",
-            "stonyperms.admin",
-            "stonyperms.write",
-            "minecraft.command.gamemode",
-            "minecraft.command.teleport",
-            "minecraft.command.kick",
-            "minecraft.command.ban");
+            "stonyperms.write");
 
     private final StandaloneConfig config;
     private final LocalStorage storage;

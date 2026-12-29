@@ -378,6 +378,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 - **Fabric Loader or Quilt Loader:** \`${FABRIC_LOADER_VER}+\` on Fabric, or Quilt Loader with matching Fabric compatibility
 - **Fabric API:** \`${FABRIC_API_VER}\` (or matching \`${FABRIC_MC_VER}\` release) — used on both Fabric and Quilt Loader (QSL/QFAPI are discontinued)
 - **fabric-permissions-api:** \`${FABRIC_PERMS_VER}\` (\`fabric-permissions-api-v0\`) — **bundled inside the jar via Jar-in-Jar** (no separate download required)
+- **VanillaPermissions *(optional, recommended)*:** Install [VanillaPermissions](https://github.com/DrexHD/VanillaPermissions) (\`DrexHD/VanillaPermissions\`) if you want \`minecraft.command.<cmd>\` and \`minecraft.bypass.*\` nodes for vanilla commands (same requirement as LuckPerms on Fabric)
 
 ---
 
@@ -513,7 +514,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 - **Full Evaluation Spec:** Exact nodes, wildcards (\`*\`, \`mod.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), expiry, inheritance weights, tracks, and \`server\` / \`world\` / \`dimension-type\` / \`gamemode\` contexts.
 - **Automatic Brigadier Command Tree Sync:** Resends the Brigadier command tree to players when updated snapshots arrive after join or live SSE push.
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (\`meta.nickname\` / \`meta.nick\`).
-- **Self-Contained \`jarJar\` Packaging:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods.
+- **Self-Contained \`jarJar\` Packaging:** Bundles \`core\`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods. *(Note: upstream NeoForge does not wrap vanilla commands in \`PermissionAPI\`; only mods registering \`PermissionNode\`s are intercepted.)*
 - **Interactive \`/sp\` & \`/stonyperms\` CLI:** 4-page / 9-topic clickable help (\`/sp help <topic>\`), runnable error hints, inline clickable pagination & \`bulkupdate\` confirm buttons, and full Brigadier tab-completion across both standalone and bridge modes.
 - **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge \`PermissionNode\`s for \`/sp editor\` and \`/sp tree\`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat buttons (Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short \`p1_\` apply codes standalone; opt-out or self-hostable with automatic offline fallback), and posts \`NeoForgeEvents\` on \`NeoForge.EVENT_BUS\`.
 
@@ -629,7 +630,7 @@ Export from LuckPerms (\`/lp export lp-migration\`), copy \`lp-migration.json.gz
 
 ## Key Features
 
-- **Native Fabric / Quilt \`fabric-permissions-api\` Provider (v0 + v1):** Answers online, offline, and Permission API v1 identifier checks (including \`/\` path normalization and non-boolean typed \`Codec\` meta decoding) plus \`Options\` (\`prefix\`, \`suffix\`, metadata). One Fabric mod jar runs natively on both **Fabric** and **Quilt Loader** with standard **Fabric API** (no discontinued QSL/QFAPI required).
+- **Native Fabric / Quilt \`fabric-permissions-api\` Provider (v0 + v1):** Answers online, offline, and Permission API v1 identifier checks (including \`/\` path normalization and non-boolean typed \`Codec\` meta decoding) plus \`Options\` (\`prefix\`, \`suffix\`, metadata). One Fabric mod jar runs natively on both **Fabric** and **Quilt Loader** with standard **Fabric API** (no discontinued QSL/QFAPI required). For vanilla command nodes (\`minecraft.command.<cmd>\`), install **[VanillaPermissions](https://github.com/DrexHD/VanillaPermissions)** alongside StonyPerms (same requirement as LuckPerms on Fabric); upstream NeoForge does not wrap vanilla commands in \`PermissionAPI\`.
 - **Native NeoForge \`IPermissionHandler\` (\`stonyperms:handler\`, Auto-Activated):** Registers via \`PermissionGatherEvent.Handler\`, automatically activates over \`neoforge:default_handler\` (preserving any explicit third-party handler in \`config/neoforge-synced.toml\`), answers online (\`ServerPlayer\`) and offline (\`UUID\`) \`PermissionNode\` checks (\`BOOLEAN\`, \`STRING\`, \`INTEGER\`, \`COMPONENT\`), and collects registered nodes automatically for \`/sp editor\` and \`/sp tree\`.
 - **Full Evaluation Spec:** Exact nodes, wildcards (\`*\`, \`mod.*\`), explicit denials, shorthand expansion, RE2 regex (\`r=...\`), expiry, inheritance weights, tracks, and \`server\` / \`world\` / \`dimension-type\` / \`gamemode\` contexts.
 - **Automatic Brigadier Command Tree Sync & Formatting:** Resends the Brigadier command tree to players automatically on join and live SSE updates, with built-in prefix/suffix chat, display name / tablist formatting, and synced nicknames (\`meta.nickname\` / \`meta.nick\`).

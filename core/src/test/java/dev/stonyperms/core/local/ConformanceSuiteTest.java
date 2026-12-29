@@ -277,9 +277,12 @@ class ConformanceSuiteTest {
             }
         }
 
-        // Bulk update and search on fresh default storage
+        // Bulk update and search on fresh default storage with fixture gate.command.* nodes
         Path bulkDir = tempDir.resolve("bulk-flow");
         try (LocalPermissionManager mgr = new LocalPermissionManager(StandaloneConfig.defaults(bulkDir), null)) {
+            for (String node : List.of("gate.command.server", "gate.command.glist", "gate.command.ping")) {
+                mgr.setGroupPermission("default", node, true, 0L, 0L, Map.of(), "", "conformance");
+            }
             BulkAndSearchSpec bs = doc.bulkAndSearch;
             SearchResultRecord sr = mgr.search(bs.searchQuery);
             assertEquals(bs.expectedGroupHitCount, sr.groupHits().size(), "search group hits");

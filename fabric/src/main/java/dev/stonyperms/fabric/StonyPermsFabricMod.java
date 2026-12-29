@@ -191,6 +191,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
             if (current == null) {
                 return CompletableFuture.completedFuture(TriState.DEFAULT);
             }
+            current.recordObservedPermission(permission);
             return CompletableFuture.completedFuture(
                     FabricPermissionMapper.map(current.resolveOffline(uuid, permission)));
         });
@@ -214,7 +215,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 if (srv == null) {
                     srv = current.server();
                 }
-                ServerPlayer player = srv == null ? null : srv.getPlayerList().getPlayer(context.uuid());
+                ServerPlayer player = resolvePlayer(context, srv);
                 if (player != null && current.isOpBypassed(srv, player)) {
                     return null;
                 }
@@ -593,6 +594,13 @@ public final class StonyPermsFabricMod implements ModInitializer {
         return parts.toArray(String[]::new);
     }
 
+    private static ServerPlayer resolvePlayer(PermissionContext ctx, MinecraftServer srv) {
+        if (ctx.get(PermissionContext.ENTITY) instanceof ServerPlayer entityPlayer) {
+            return entityPlayer;
+        }
+        return srv == null ? null : srv.getPlayerList().getPlayer(ctx.uuid());
+    }
+
     private static boolean hasAdminPermission(PermissionContext ctx) {
         if (ctx == null || ctx.type() != PermissionContext.Type.PLAYER) {
             return true;
@@ -602,11 +610,11 @@ public final class StonyPermsFabricMod implements ModInitializer {
         if (srv == null && current != null) {
             srv = current.server();
         }
-        ServerPlayer player = srv == null ? null : srv.getPlayerList().getPlayer(ctx.uuid());
+        ServerPlayer player = resolvePlayer(ctx, srv);
         if (player == null) {
             return false;
         }
-        if (srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             return true;
         }
         return Permissions.check(player, "stonyperms.admin", false)
@@ -622,11 +630,11 @@ public final class StonyPermsFabricMod implements ModInitializer {
         if (srv == null && current != null) {
             srv = current.server();
         }
-        ServerPlayer player = srv == null ? null : srv.getPlayerList().getPlayer(ctx.uuid());
+        ServerPlayer player = resolvePlayer(ctx, srv);
         if (player == null) {
             return false;
         }
-        if (srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             return true;
         }
         return Permissions.check(player, "stonyperms.write", false)

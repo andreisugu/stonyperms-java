@@ -280,7 +280,7 @@ public final class FabricRuntime implements AutoCloseable {
         if (!(backend instanceof StonyPermsClient client) || srv == null || closed.get()) {
             return;
         }
-        TreeSet<String> permissions = new TreeSet<>(observedPermissions);
+        TreeSet<String> permissions = new TreeSet<>(knownPermissions());
         TreeSet<String> worldSet = new TreeSet<>();
         TreeSet<String> dimensionSet = new TreeSet<>();
         for (var level : srv.getAllLevels()) {

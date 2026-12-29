@@ -652,7 +652,7 @@ EOF
 
     log "Velocity: exercising /spv CLI (groups, wildcards, negation, contexts, prefix, meta, tracks)..."
     printf 'spv status\n' >&3
-    wait_for_log "$VEL_DIR/server.log" 'storage=sqlite:' 20 "$VEL_PID" "Velocity"
+    wait_for_log "$VEL_DIR/server.log" 'Storage: sqlite:' 20 "$VEL_PID" "Velocity"
 
     {
         printf 'spv group vip create 50\n'
@@ -826,7 +826,7 @@ EOF
     sleep 2
     printf 'stonyperms status\n' >&4
     if [[ -n "$HUB_URL" ]]; then
-        wait_for_log "$PAPER_DIR/server.log" 'sse: connected' 30 "$PAPER_PID" "Paper"
+        wait_for_log "$PAPER_DIR/server.log" 'SSE: connected' 30 "$PAPER_PID" "Paper"
         printf 'stonyperms group list\n' >&4
         wait_for_log "$PAPER_DIR/server.log" 'builder' 20 "$PAPER_PID" "Paper"
 
@@ -862,7 +862,7 @@ EOF
                 fail "Paper MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$PAPER_PORT" "paper"
-        run_hub_sigkill_chaos "$PAPER_DIR/server.log" 4 'sse: connected' "paper" "smoke.chaos.paper"
+        run_hub_sigkill_chaos "$PAPER_DIR/server.log" 4 'SSE: connected' "paper" "smoke.chaos.paper"
     else
         wait_for_log "$PAPER_DIR/server.log" 'StonyPerms' 20 "$PAPER_PID" "Paper"
         printf 'sp group solo create 10\n' >&4
@@ -939,7 +939,7 @@ EOF
     sleep 2
     printf 'stonyperms status\n' >&5
     if [[ -n "$HUB_URL" ]]; then
-        wait_for_log "$FABRIC_DIR/server.log" 'sse=connected.*lastError=none|lastError=none.*sse=connected' 30 "$FABRIC_PID" "Fabric"
+        wait_for_log "$FABRIC_DIR/server.log" 'SSE: connected' 30 "$FABRIC_PID" "Fabric"
         printf 'stonyperms group list\n' >&5
         wait_for_log "$FABRIC_DIR/server.log" 'builder' 20 "$FABRIC_PID" "Fabric"
 
@@ -970,9 +970,9 @@ EOF
                 fail "Fabric MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$FABRIC_PORT" "fabric"
-        run_hub_sigkill_chaos "$FABRIC_DIR/server.log" 5 'sse=connected.*lastError=none|lastError=none.*sse=connected' "fabric" "smoke.chaos.fabric"
+        run_hub_sigkill_chaos "$FABRIC_DIR/server.log" 5 'SSE: connected' "fabric" "smoke.chaos.fabric"
     else
-        wait_for_log "$FABRIC_DIR/server.log" 'lastError=none' 20 "$FABRIC_PID" "Fabric"
+        wait_for_log "$FABRIC_DIR/server.log" 'Mode: standalone' 20 "$FABRIC_PID" "Fabric"
         printf 'sp group solo create 10\n' >&5
         printf 'sp group list\n' >&5
         wait_for_log "$FABRIC_DIR/server.log" 'solo' 15 "$FABRIC_PID" "Fabric standalone /sp"
@@ -1061,7 +1061,7 @@ EOF
     sleep 2
     printf 'stonyperms status\n' >&6
     if [[ -n "$HUB_URL" ]]; then
-        wait_for_log "$NEO_DIR/server.log" 'sse=connected.*lastError=none|lastError=none.*sse=connected' 30 "$NEO_PID" "NeoForge"
+        wait_for_log "$NEO_DIR/server.log" 'SSE: connected' 30 "$NEO_PID" "NeoForge"
         printf 'stonyperms group list\n' >&6
         wait_for_log "$NEO_DIR/server.log" 'builder' 20 "$NEO_PID" "NeoForge"
 
@@ -1094,9 +1094,9 @@ EOF
                 fail "NeoForge MC 26.4.1 headless player bot test failed"
         fi
         run_chaos_bot_burst "$NEO_PORT" "neoforge"
-        run_hub_sigkill_chaos "$NEO_DIR/server.log" 6 'sse=connected.*lastError=none|lastError=none.*sse=connected' "neoforge" "smoke.chaos.neoforge"
+        run_hub_sigkill_chaos "$NEO_DIR/server.log" 6 'SSE: connected' "neoforge" "smoke.chaos.neoforge"
     else
-        wait_for_log "$NEO_DIR/server.log" 'lastError=none' 20 "$NEO_PID" "NeoForge"
+        wait_for_log "$NEO_DIR/server.log" 'Mode: standalone' 20 "$NEO_PID" "NeoForge"
         printf 'sp group solo create 10\n' >&6
         printf 'sp group list\n' >&6
         wait_for_log "$NEO_DIR/server.log" 'solo' 15 "$NEO_PID" "NeoForge standalone /sp"
@@ -1178,7 +1178,7 @@ EOF
     sleep 2
     printf 'stonyperms status\n' >&8
     if [[ -n "$HUB_URL" ]]; then
-        wait_for_log "$FOLIA_DIR/server.log" 'sse: connected' 30 "$FOLIA_PID" "Folia"
+        wait_for_log "$FOLIA_DIR/server.log" 'SSE: connected' 30 "$FOLIA_PID" "Folia"
         printf 'stonyperms group vip permission set smoke.from.folia true\n' >&8
         wait_for_api_contains "${HUB_URL}/v1/groups/vip" "$HUB_READ_TOKEN" '"smoke.from.folia"' 15 "Folia -> Velocity write"
         if [[ "$FOLIA_MC_VER" == "$PAPER_MC_VER" ]]; then
@@ -1186,7 +1186,7 @@ EOF
                 fail "Folia headless player bot test failed"
             run_chaos_bot_burst "$FOLIA_PORT" "folia"
         fi
-        run_hub_sigkill_chaos "$FOLIA_DIR/server.log" 8 'sse: connected' "folia" "smoke.chaos.folia"
+        run_hub_sigkill_chaos "$FOLIA_DIR/server.log" 8 'SSE: connected' "folia" "smoke.chaos.folia"
     else
         wait_for_log "$FOLIA_DIR/server.log" 'StonyPerms' 20 "$FOLIA_PID" "Folia"
     fi
@@ -1305,7 +1305,8 @@ EOF
         sleep 2
         printf 'stonyperms status\n' >&9
         if [[ -n "$HUB_URL" ]]; then
-            wait_for_log "$QUILT_DIR/server.log" 'loader=Quilt.*sse=connected|sse=connected.*loader=Quilt' 30 "$QUILT_PID" "Quilt"
+            wait_for_log "$QUILT_DIR/server.log" 'Platform: Quilt' 30 "$QUILT_PID" "Quilt"
+            wait_for_log "$QUILT_DIR/server.log" 'SSE: connected' 30 "$QUILT_PID" "Quilt"
             printf 'stonyperms group vip permission set smoke.from.quilt true\n' >&9
             wait_for_api_contains "${HUB_URL}/v1/groups/vip" "$HUB_READ_TOKEN" '"smoke.from.quilt"' 15 "Quilt -> Velocity write"
             if [[ "$RUN_INTEROP" == true ]]; then
@@ -1316,9 +1317,9 @@ EOF
                     fail "Quilt headless player bot test failed"
             fi
             run_chaos_bot_burst "$QUILT_PORT" "quilt"
-            run_hub_sigkill_chaos "$QUILT_DIR/server.log" 9 'sse=connected.*lastError=none|lastError=none.*sse=connected' "quilt" "smoke.chaos.quilt"
+            run_hub_sigkill_chaos "$QUILT_DIR/server.log" 9 'SSE: connected' "quilt" "smoke.chaos.quilt"
         else
-            wait_for_log "$QUILT_DIR/server.log" 'loader=Quilt' 20 "$QUILT_PID" "Quilt"
+            wait_for_log "$QUILT_DIR/server.log" 'Platform: Quilt' 20 "$QUILT_PID" "Quilt"
         fi
         assert_no_stonyperms_errors "$QUILT_DIR/server.log" "Quilt"
         stop_server "$QUILT_PID" "$QUILT_FIFO" 9 "stop" "Quilt"

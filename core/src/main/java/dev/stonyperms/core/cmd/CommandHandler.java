@@ -847,7 +847,7 @@ public final class CommandHandler {
         } catch (NumberFormatException error) {
             sendErr(sender, "Expected an integer argument");
         } catch (IllegalArgumentException error) {
-            sendErr(sender, "Invalid argument: " + error.getMessage());
+            sendErr(sender, formatInvalidArgument(error));
         }
     }
 
@@ -995,12 +995,14 @@ public final class CommandHandler {
                     boolean requireDuration = sub.equals("settemp");
                     PermArgs parsed = parsePermArgs(args, 5, requireDuration);
                     if (isUser) {
+                        String durSuffix = parsed.durationSeconds > 0
+                                ? " for " + DurationParser.formatDuration(parsed.durationSeconds)
+                                : "";
                         withOnlineAutoEnsure(target, actor, id -> api.setPermission(
                                 id, key, parsed.value, parsed.durationSeconds, 0L, parsed.contexts, parsed.modifier, actor, null))
                                 .whenComplete((res, err) -> reportUserMutation(
                                         sender, target,
-                                        "Set permission '" + key + "' = " + parsed.value + " ("
-                                                + DurationParser.formatDuration(parsed.durationSeconds) + ")",
+                                        "Set permission '" + key + "' = " + parsed.value + durSuffix,
                                         res, err));
                     } else {
                         api.setGroupPermission(
@@ -1028,7 +1030,7 @@ public final class CommandHandler {
                         "Unknown permission action '" + sub + "'. Expected info|set|settemp|unset|unsettemp");
             }
         } catch (IllegalArgumentException error) {
-            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(),
+            sendErrorWithHint(sender, label, formatInvalidArgument(error),
                     "contexts", PERM_EXAMPLES);
         }
     }
@@ -1170,7 +1172,7 @@ public final class CommandHandler {
                         "Unknown parent action '" + sub + "'. Expected info|add|addtemp|accumulate|replace|deny|set|remove|removetemp|settrack|cleartrack");
             }
         } catch (IllegalArgumentException error) {
-            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(),
+            sendErrorWithHint(sender, label, formatInvalidArgument(error),
                     "contexts", PARENT_EXAMPLES);
         }
     }
@@ -1325,7 +1327,7 @@ public final class CommandHandler {
         } catch (NumberFormatException error) {
             sendErrorWithHint(sender, label, "Priority must be an integer", "meta", META_EXAMPLES);
         } catch (IllegalArgumentException error) {
-            sendErrorWithHint(sender, label, "Invalid argument: " + error.getMessage(), "meta", META_EXAMPLES);
+            sendErrorWithHint(sender, label, formatInvalidArgument(error), "meta", META_EXAMPLES);
         }
     }
 
@@ -3544,6 +3546,17 @@ public final class CommandHandler {
             cur = cur.getCause();
         }
         return cur;
+    }
+
+    private static String formatInvalidArgument(IllegalArgumentException error) {
+        String msg = error.getMessage();
+        if (msg == null || msg.isBlank()) {
+            return "Invalid argument";
+        }
+        if (msg.regionMatches(true, 0, "Invalid ", 0, 8)) {
+            return msg;
+        }
+        return "Invalid argument: " + msg;
     }
 
     private String formatError(Throwable error) {

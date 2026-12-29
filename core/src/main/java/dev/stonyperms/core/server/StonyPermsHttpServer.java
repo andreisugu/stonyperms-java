@@ -1047,13 +1047,13 @@ public final class StonyPermsHttpServer implements AutoCloseable {
         if ("true".equalsIgnoreCase(q.getOrDefault("effective", "").trim())) {
             q.remove("effective");
             UserRecord user = manager.resolveUserByName(username)
-                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user does not exist"));
+                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user not found"));
             writePlayerSnapshot(exchange, user.uuid(), parseContextsFromQuery(q));
             return;
         }
         Map<String, Object> resp = manager.underReadLock(() -> {
             UserRecord user = manager.resolveUserByName(username)
-                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user does not exist"));
+                    .orElseThrow(() -> new ApiException(404, "user_not_found", "user not found"));
             return userRecordMap(manager.revision(), user);
         });
         sendJson(exchange, 200, resp);

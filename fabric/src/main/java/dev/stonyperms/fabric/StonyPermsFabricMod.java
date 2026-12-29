@@ -761,7 +761,14 @@ public final class StonyPermsFabricMod implements ModInitializer {
                             ? new ClickEvent.RunCommand(safeCommand)
                             : new ClickEvent.SuggestCommand(safeCommand))
                     .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover)));
-            MutableComponent msg = Component.literal("  ").append(Component.literal(safeSyntax).setStyle(style));
+            MutableComponent msg;
+            if (safeSyntax.startsWith("Try: ")) {
+                msg = Component.literal("  ")
+                        .append(Component.literal("Try: ").setStyle(Style.EMPTY.withColor(ChatFormatting.GRAY)))
+                        .append(Component.literal(safeSyntax.substring(5)).setStyle(style));
+            } else {
+                msg = Component.literal("  ").append(Component.literal(safeSyntax).setStyle(style));
+            }
             if (!safeDescription.isBlank()) {
                 msg.append(Component.literal(" - " + safeDescription).setStyle(Style.EMPTY.withColor(ChatFormatting.GRAY)));
             }

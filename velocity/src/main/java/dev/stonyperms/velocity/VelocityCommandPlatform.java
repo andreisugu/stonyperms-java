@@ -261,9 +261,18 @@ final class VelocityCommandPlatform implements CommandPlatform {
         if (!safeDescription.isBlank()) {
             hover = hover.append(Component.newline()).append(Component.text(safeDescription, NamedTextColor.GRAY));
         }
-        Component line = Component.text("  ").append(Component.text(safeSyntax, NamedTextColor.AQUA)
-                .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
-                .hoverEvent(HoverEvent.showText(hover)));
+        Component line;
+        if (safeSyntax.startsWith("Try: ")) {
+            line = Component.text("  ")
+                    .append(Component.text("Try: ", NamedTextColor.GRAY))
+                    .append(Component.text(safeSyntax.substring(5), NamedTextColor.AQUA)
+                            .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
+                            .hoverEvent(HoverEvent.showText(hover)));
+        } else {
+            line = Component.text("  ").append(Component.text(safeSyntax, NamedTextColor.AQUA)
+                    .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
+                    .hoverEvent(HoverEvent.showText(hover)));
+        }
         if (safeDescription.isBlank()) {
             return line;
         }

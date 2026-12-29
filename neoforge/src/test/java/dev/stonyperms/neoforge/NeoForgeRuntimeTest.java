@@ -47,11 +47,13 @@ class NeoForgeRuntimeTest {
             runtime.recordObservedPermissions(List.of("mod.b", "mod.a", "  mod.a  ", "", "bad\nperm"));
             assertEquals(List.of("mod.a", "mod.b"), runtime.knownPermissions());
             assertEquals(Map.of("server", "neotest"), runtime.defaultContexts());
-            String status = runtime.status();
-            assertTrue(status.contains("StonyPerms standalone (NeoForge)"));
-            assertTrue(status.contains("version=v0.5.9"), status);
-            assertTrue(status.contains("observedPerms=2"), status);
-            assertTrue(status.contains("server=neotest"));
+            String status = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(runtime.status());
+            assertTrue(status.contains("StonyPerms System Info"), status);
+            assertTrue(status.contains("Platform: NeoForge"), status);
+            assertTrue(status.contains("Mode: standalone"), status);
+            assertTrue(status.contains("Version: v0.5.9"), status);
+            assertTrue(status.contains("Observed Perms: 2"), status);
+            assertTrue(status.contains("Server: neotest"), status);
         }
     }
 }

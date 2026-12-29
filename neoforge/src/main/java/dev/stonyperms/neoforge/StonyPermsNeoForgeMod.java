@@ -412,22 +412,10 @@ public final class StonyPermsNeoForgeMod {
                 })
                 .then(Commands.literal("status")
                         .requires(REQUIRE_ADMIN_OR_WRITE)
-                        .executes(context -> {
-                            NeoForgeRuntime current = runtime;
-                            send(context.getSource(), current == null
-                                    ? "StonyPerms Java is not running"
-                                    : current.status());
-                            return 1;
-                        }))
+                        .executes(context -> dispatchShared(context, cmdLabel, "status", "")))
                 .then(Commands.literal("info")
                         .requires(REQUIRE_ADMIN_OR_WRITE)
-                        .executes(context -> {
-                            NeoForgeRuntime current = runtime;
-                            send(context.getSource(), current == null
-                                    ? "StonyPerms Java is not running"
-                                    : current.status());
-                            return 1;
-                        }))
+                        .executes(context -> dispatchShared(context, cmdLabel, "info", "")))
                 .then(sharedSubtree(cmdLabel, "health", false))
                 .then(Commands.literal("refresh")
                         .requires(REQUIRE_ADMIN_OR_WRITE)
@@ -727,11 +715,38 @@ public final class StonyPermsNeoForgeMod {
         source.sendSuccess(() -> Component.literal(message), false);
     }
 
+    private static MutableComponent legacyToComponent(String legacyText) {
+        MutableComponent root = Component.empty();
+        for (CommandPlatform.LegacySegment seg : CommandPlatform.parseLegacySegments(legacyText)) {
+            Style style = Style.EMPTY;
+            ChatFormatting color = seg.colorCode() != '\0' ? ChatFormatting.getByCode(seg.colorCode()) : null;
+            if (color != null) {
+                style = style.withColor(color);
+            }
+            if (seg.bold()) style = style.withBold(true);
+            if (seg.italic()) style = style.withItalic(true);
+            if (seg.underlined()) style = style.withUnderlined(true);
+            if (seg.strikethrough()) style = style.withStrikethrough(true);
+            if (seg.obfuscated()) style = style.withObfuscated(true);
+            root.append(Component.literal(seg.text()).setStyle(style));
+        }
+        return root;
+    }
+
+    private static void sendFormatted(CommandSourceStack source, String legacyText) {
+        if (source.isPlayer()) {
+            source.sendSuccess(() -> legacyToComponent(legacyText), false);
+        } else {
+            source.sendSuccess(() -> Component.literal(CommandPlatform.stripLegacyCodes(legacyText)), false);
+        }
+    }
+
     private static void sendClickableUrl(CommandSourceStack source, String prefix, String buttonLabel, String url, String hoverHint) {
         String safePrefix = prefix == null ? "" : prefix;
         String safeUrl = url == null ? "" : url;
         if (!source.isPlayer()) {
-            send(source, safePrefix.isEmpty() ? safeUrl : safePrefix + " " + safeUrl);
+            String plainPrefix = CommandPlatform.stripLegacyCodes(safePrefix);
+            send(source, plainPrefix.isEmpty() ? safeUrl : plainPrefix + " " + safeUrl);
             return;
         }
         try {
@@ -752,14 +767,15 @@ public final class StonyPermsNeoForgeMod {
                     .withHoverEvent(new HoverEvent.ShowText(Component.literal("Click to copy the full URL to your clipboard")));
             MutableComponent msg = Component.empty();
             if (!safePrefix.isEmpty()) {
-                msg.append(Component.literal(safePrefix + " "));
+                msg.append(legacyToComponent(safePrefix)).append(Component.literal(" "));
             }
             msg.append(Component.literal(label).setStyle(linkStyle));
             msg.append(Component.literal(" "));
             msg.append(Component.literal(compact ? "[Copy URL]" : "[Copy]").setStyle(copyStyle));
             source.sendSuccess(() -> msg, false);
         } catch (RuntimeException ignored) {
-            send(source, safePrefix.isEmpty() ? safeUrl : safePrefix + " " + safeUrl);
+            String plainPrefix = CommandPlatform.stripLegacyCodes(safePrefix);
+            send(source, plainPrefix.isEmpty() ? safeUrl : plainPrefix + " " + safeUrl);
         }
     }
 
@@ -774,18 +790,17 @@ public final class StonyPermsNeoForgeMod {
                     + (safeDescription.isBlank() ? "" : "\n" + safeDescription);
             Style style = Style.EMPTY
                     .withColor(ChatFormatting.AQUA)
-                    .withUnderlined(true)
                     .withClickEvent(executeOnClick
                             ? new ClickEvent.RunCommand(safeCommand)
                             : new ClickEvent.SuggestCommand(safeCommand))
                     .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover)));
-            MutableComponent msg = Component.literal(safeSyntax).setStyle(style);
+            MutableComponent msg = Component.literal("  ").append(Component.literal(safeSyntax).setStyle(style));
             if (!safeDescription.isBlank()) {
-                msg.append(Component.literal(" - " + safeDescription));
+                msg.append(Component.literal(" - " + safeDescription).setStyle(Style.EMPTY.withColor(ChatFormatting.GRAY)));
             }
             source.sendSuccess(() -> msg, false);
         } catch (RuntimeException ignored) {
-            send(source, safeDescription.isBlank() ? safeSyntax : safeSyntax + " - " + safeDescription);
+            send(source, safeDescription.isBlank() ? "  " + safeSyntax : "  " + safeSyntax + " - " + safeDescription);
         }
     }
 
@@ -796,7 +811,7 @@ public final class StonyPermsNeoForgeMod {
         try {
             MutableComponent msg = Component.empty();
             if (!safePrefix.isEmpty()) {
-                msg.append(Component.literal(safePrefix + " "));
+                msg.append(legacyToComponent(safePrefix)).append(Component.literal(" "));
             }
             for (int i = 0; i < buttons.size(); i++) {
                 if (i > 0) {
@@ -807,7 +822,7 @@ public final class StonyPermsNeoForgeMod {
             source.sendSuccess(() -> msg, false);
         } catch (RuntimeException ignored) {
             String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
-            send(source, plain);
+            send(source, CommandPlatform.stripLegacyCodes(plain));
         }
     }
 
@@ -824,7 +839,6 @@ public final class StonyPermsNeoForgeMod {
         String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
         return Component.literal(label).setStyle(Style.EMPTY
                 .withColor(ChatFormatting.AQUA)
-                .withUnderlined(true)
                 .withClickEvent(button.executeOnClick()
                         ? new ClickEvent.RunCommand(button.command())
                         : new ClickEvent.SuggestCommand(button.command()))
@@ -892,6 +906,18 @@ public final class StonyPermsNeoForgeMod {
                 send(stack, message);
             } else {
                 server.execute(() -> send(stack, message));
+            }
+        }
+
+        @Override
+        public void sendFormatted(Object sender, String legacyFormatted) {
+            if (!(sender instanceof CommandSourceStack stack) || legacyFormatted == null) {
+                return;
+            }
+            if (server.isSameThread()) {
+                StonyPermsNeoForgeMod.sendFormatted(stack, legacyFormatted);
+            } else {
+                server.execute(() -> StonyPermsNeoForgeMod.sendFormatted(stack, legacyFormatted));
             }
         }
 

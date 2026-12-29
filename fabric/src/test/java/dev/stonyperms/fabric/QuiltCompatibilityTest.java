@@ -187,11 +187,13 @@ class QuiltCompatibilityTest {
         try (FabricRuntime quilt = new FabricRuntime(
                 config, LoggerFactory.getLogger("test"), FabricRuntime.LOADER_QUILT)) {
             assertEquals("Quilt", quilt.loaderName());
-            assertTrue(quilt.status().contains("loader=Quilt"), quilt.status());
+            String plain = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(quilt.status());
+            assertTrue(plain.contains("Platform: Quilt"), plain);
         }
         try (FabricRuntime fabric = new FabricRuntime(config, LoggerFactory.getLogger("test"))) {
             assertEquals("Fabric", fabric.loaderName());
-            assertTrue(fabric.status().contains("loader=Fabric"), fabric.status());
+            String plain = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(fabric.status());
+            assertTrue(plain.contains("Platform: Fabric"), plain);
         }
     }
 }

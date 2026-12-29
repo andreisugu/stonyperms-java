@@ -1257,6 +1257,23 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         @Override
+        public void sendFormatted(Object sender, String legacyFormatted) {
+            if (!(sender instanceof CommandSender cs) || legacyFormatted == null) {
+                return;
+            }
+            Component comp = (cs instanceof Player)
+                    ? LEGACY_AMPERSAND.deserialize(legacyFormatted)
+                    : Component.text(CommandPlatform.stripLegacyCodes(legacyFormatted));
+            if (!isEnabled() || scheduler == null) {
+                cs.sendMessage(comp);
+            } else if (cs instanceof Player player) {
+                scheduler.runForPlayer(player, () -> player.sendMessage(comp));
+            } else {
+                scheduler.runGlobal(() -> cs.sendMessage(comp));
+            }
+        }
+
+        @Override
         public List<String> onlinePlayerNames() {
             List<String> names = new ArrayList<>();
             for (Player player : Bukkit.getOnlinePlayers()) {
@@ -1303,61 +1320,63 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
 
         @Override
         public String statusSummary() {
+            String platformName = PaperScheduler.isFolia() ? "Folia" : "Paper";
+            String version = getPluginMeta().getVersion();
             if (paperConfig.isStandalone() && localBackend != null) {
                 var mgr = localBackend.manager();
                 StringBuilder sb = new StringBuilder();
-                sb.append("StonyPerms standalone\n");
-                sb.append("  version: v").append(getPluginMeta().getVersion()).append('\n');
-                sb.append("  mode: standalone\n");
-                sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
-                sb.append("  storage: ").append(mgr.storage().describeTarget()).append('\n');
-                sb.append("  revision: ").append(mgr.revision())
-                        .append(" (users=").append(mgr.usersCount())
-                        .append(", groups=").append(mgr.groupsCount())
-                        .append(", tracks=").append(mgr.tracksCount()).append(")\n");
-                sb.append("  declared perms: ").append(getServer().getPluginManager().getPermissions().size()).append('\n');
-                sb.append("  server context: ")
-                        .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append('\n');
-                sb.append("  cached snapshots: ").append(service.cache().size()).append('\n');
-                sb.append("  attachments: ").append(applier.size()).append('\n');
-                sb.append("  fail-closed: ").append(paperConfig.failClosed()).append('\n');
-                sb.append("  write: ").append(api.isWriteEnabled()
-                        ? "enabled (actor=" + paperConfig.effectiveDefaultActor() + ")"
-                        : "disabled");
+                sb.append(CommandPlatform.header("StonyPerms System Info")).append('\n');
+                sb.append("&bVersion:&r &ev").append(version).append("&r &8| &bPlatform:&r &f").append(platformName).append("&r\n");
+                sb.append("&bMode:&r &estandalone&r &8| &bStorage:&r &f").append(mgr.storage().describeTarget()).append("&r\n");
+                sb.append("&bRevision:&r &e#").append(mgr.revision())
+                        .append("&r &8(&e").append(mgr.usersCount()).append("&7 users, &e")
+                        .append(mgr.groupsCount()).append("&7 groups, &e")
+                        .append(mgr.tracksCount()).append("&7 tracks&8)&r\n");
+                sb.append("&bDeclared Perms:&r &e").append(getServer().getPluginManager().getPermissions().size())
+                        .append("&r &8| &bServer:&r &f")
+                        .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append("&r\n");
+                sb.append("&bCache:&r &e").append(service.cache().size()).append("&7 snapshot(s)&r &8| &bAttachments:&r &e")
+                        .append(applier.size()).append("&r\n");
+                sb.append("&bFail-Closed:&r ").append(CommandPlatform.formatBool(paperConfig.failClosed()))
+                        .append(" &8| &bWrite:&r ").append(api.isWriteEnabled()
+                                ? "&aenabled&r &7(actor=" + paperConfig.effectiveDefaultActor() + ")&r"
+                                : "&cdisabled&r");
                 if (!lastError.isEmpty()) {
-                    sb.append("\n  last error: ").append(lastError);
+                    sb.append("\n&cLast Error:&r &f").append(lastError).append("&r");
                 }
+                sb.append('\n').append(CommandPlatform.separator());
                 return sb.toString();
             }
             String sseState;
             StonyPermsEventStream stream = eventStream;
             if (!paperConfig.sseEnabled() || stream == null) {
-                sseState = "disabled";
+                sseState = "&7disabled&r";
             } else if (stream.connected()) {
-                sseState = "connected";
+                sseState = "&aconnected&r";
             } else if (!stream.lastError().isEmpty()) {
-                sseState = "disconnected (" + stream.lastError() + ")";
+                sseState = "&cdisconnected (" + stream.lastError() + ")&r";
             } else {
-                sseState = "connecting";
+                sseState = "&econnecting&r";
             }
             StringBuilder sb = new StringBuilder();
-            sb.append("StonyPerms Java\n");
-            sb.append("  version: v").append(getPluginMeta().getVersion()).append('\n');
-            sb.append("  platform: ").append(PaperScheduler.isFolia() ? "Folia" : "Paper").append('\n');
-            sb.append("  api: ").append(paperConfig.apiUrl()).append('\n');
-            sb.append("  declared perms: ").append(getServer().getPluginManager().getPermissions().size()).append('\n');
-            sb.append("  server context: ")
-                    .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append('\n');
-            sb.append("  cached snapshots: ").append(service.cache().size()).append('\n');
-            sb.append("  attachments: ").append(applier.size()).append('\n');
-            sb.append("  fail-closed: ").append(paperConfig.failClosed())
-                    .append(", stale grace: ").append(paperConfig.staleGraceSeconds()).append("s\n");
-            sb.append("  write: ").append(api.isWriteEnabled() ? "enabled (actor=" + paperConfig.effectiveDefaultActor() + ")" : "disabled")
-                    .append('\n');
-            sb.append("  sse: ").append(sseState);
+            sb.append(CommandPlatform.header("StonyPerms System Info")).append('\n');
+            sb.append("&bVersion:&r &ev").append(version).append("&r &8| &bPlatform:&r &f").append(platformName).append("&r\n");
+            sb.append("&bMode:&r &ebridge&r &8| &bAPI:&r &f").append(paperConfig.apiUrl()).append("&r\n");
+            sb.append("&bDeclared Perms:&r &e").append(getServer().getPluginManager().getPermissions().size())
+                    .append("&r &8| &bServer:&r &f")
+                    .append(paperConfig.serverName().isEmpty() ? "(none)" : paperConfig.serverName()).append("&r\n");
+            sb.append("&bCache:&r &e").append(service.cache().size()).append("&7 snapshot(s)&r &8| &bAttachments:&r &e")
+                    .append(applier.size()).append("&r\n");
+            sb.append("&bFail-Closed:&r ").append(CommandPlatform.formatBool(paperConfig.failClosed()))
+                    .append(" &8| &bStale Grace:&r &e").append(paperConfig.staleGraceSeconds()).append("s&r\n");
+            sb.append("&bWrite:&r ").append(api.isWriteEnabled()
+                            ? "&aenabled&r &7(actor=" + paperConfig.effectiveDefaultActor() + ")&r"
+                            : "&cdisabled&r")
+                    .append(" &8| &bSSE:&r ").append(sseState);
             if (!lastError.isEmpty()) {
-                sb.append("\n  last error: ").append(lastError);
+                sb.append("\n&cLast Error:&r &f").append(lastError).append("&r");
             }
+            sb.append('\n').append(CommandPlatform.separator());
             return sb.toString();
         }
 
@@ -1488,8 +1507,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         String safePrefix = prefix == null ? "" : prefix;
         String safeUrl = url == null ? "" : url;
         if (!isPlayer) {
-            return Component.text(safePrefix + " ", NamedTextColor.GREEN)
-                    .append(Component.text(safeUrl, NamedTextColor.AQUA));
+            String plainPrefix = CommandPlatform.stripLegacyCodes(safePrefix);
+            return Component.text(plainPrefix.isEmpty() ? safeUrl : plainPrefix + " " + safeUrl);
         }
         String hint = (hoverHint == null || hoverHint.isBlank()) ? "Click to open in browser" : hoverHint;
         boolean compact = CommandPlatform.isCompactUrl(safeUrl);
@@ -1506,7 +1525,11 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
                         compact ? NamedTextColor.YELLOW : NamedTextColor.GRAY)
                 .clickEvent(ClickEvent.copyToClipboard(safeUrl))
                 .hoverEvent(HoverEvent.showText(Component.text("Click to copy the full URL to your clipboard", NamedTextColor.GRAY)));
-        return Component.text(safePrefix + " ", NamedTextColor.GREEN)
+        Component prefixComp = safePrefix.contains("&")
+                ? LEGACY_AMPERSAND.deserialize(safePrefix)
+                : Component.text(safePrefix, NamedTextColor.GREEN);
+        return prefixComp
+                .append(Component.space())
                 .append(link)
                 .append(Component.space())
                 .append(copyBtn);
@@ -1535,10 +1558,9 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         if (!safeDescription.isBlank()) {
             hover = hover.append(Component.newline()).append(Component.text(safeDescription, NamedTextColor.GRAY));
         }
-        Component line = Component.text(safeSyntax, NamedTextColor.AQUA)
-                .decoration(TextDecoration.UNDERLINED, true)
+        Component line = Component.text("  ").append(Component.text(safeSyntax, NamedTextColor.AQUA)
                 .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
-                .hoverEvent(HoverEvent.showText(hover));
+                .hoverEvent(HoverEvent.showText(hover)));
         if (safeDescription.isBlank()) {
             return line;
         }
@@ -1551,7 +1573,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         String safePrefix = prefix == null ? "" : prefix;
         if (!isPlayer || buttons == null || buttons.isEmpty()) {
             String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
-            return LEGACY_AMPERSAND.deserialize(plain);
+            return Component.text(CommandPlatform.stripLegacyCodes(plain));
         }
         Component row = safePrefix.isBlank()
                 ? Component.empty()
@@ -1578,7 +1600,6 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
         return LEGACY_AMPERSAND.deserialize(label)
                 .colorIfAbsent(NamedTextColor.AQUA)
-                .decoration(TextDecoration.UNDERLINED, true)
                 .clickEvent(button.executeOnClick()
                         ? ClickEvent.runCommand(button.command())
                         : ClickEvent.suggestCommand(button.command()))

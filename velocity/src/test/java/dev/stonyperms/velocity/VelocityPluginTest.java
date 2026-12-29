@@ -210,11 +210,11 @@ class VelocityPluginTest {
                 assertTrue(known.contains("backend.catalog.test"));
                 assertTrue(known.contains("minecraft:command.gamemode"));
                 assertFalse(known.contains("minecraft.command.gamemode"));
-                String status = plugin.statusSummary();
-                assertTrue(status.contains("version=v"), status);
-                assertTrue(status.contains("platform=Velocity"), status);
-                assertTrue(status.contains("catalog=1s/1p"), status);
-                assertTrue(status.contains("groups="), status);
+                String status = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(plugin.statusSummary());
+                assertTrue(status.contains("Version: v"), status);
+                assertTrue(status.contains("Platform: Velocity"), status);
+                assertTrue(status.contains("Backend Catalogs: 1 server(s), 1 node(s)"), status);
+                assertTrue(status.contains("groups"), status);
 
                 // 5. Verify EVERY web asset required by StonyPermsHttpServer is bundled and served 200
                 for (String relPath : dev.stonyperms.core.server.StonyPermsHttpServer.requiredWebAssetPaths()) {

@@ -91,12 +91,12 @@ class CommandHelpAndQolTest {
         QolSender bare = new QolSender("Admin", true, false);
         handler.execute(bare, "sp", new String[0]);
         assertTrue(bare.awaitMessages(1, 5, TimeUnit.SECONDS));
-        assertEquals("=== StonyPerms Help: General (Page 1/4) ===", bare.messages.getFirst());
+        assertTrue(bare.messages.getFirst().contains("StonyPerms Help: General (Page 1/4)"), bare.messages.getFirst());
 
         QolSender page1 = new QolSender("Admin", true, false);
         handler.execute(page1, "sp", new String[]{"help", "1"});
         assertTrue(awaitMatching(page1, m -> m.startsWith("Page 1/4"), 5000));
-        assertEquals("=== StonyPerms Help: General (Page 1/4) ===", page1.messages.getFirst());
+        assertTrue(page1.messages.getFirst().contains("StonyPerms Help: General (Page 1/4)"), page1.messages.getFirst());
         assertTrue(page1.messages.contains("Topics: general, user, group, track, meta, bulkupdate, editor, log, contexts"),
                 page1.messages.toString());
         assertTrue(page1.messages.contains("Page 1/4 - run /sp help 2 for next page."), page1.messages.toString());
@@ -106,7 +106,7 @@ class CommandHelpAndQolTest {
         QolSender page4 = new QolSender("Admin", true, false);
         handler.execute(page4, "sp", new String[]{"help", "4"});
         assertTrue(awaitMatching(page4, m -> m.startsWith("Page 4/4"), 5000));
-        assertEquals("=== StonyPerms Help: Tracks (Page 4/4) ===", page4.messages.getFirst());
+        assertTrue(page4.messages.getFirst().contains("StonyPerms Help: Tracks (Page 4/4)"), page4.messages.getFirst());
         assertTrue(page4.messages.contains("Page 4/4"), page4.messages.toString());
         assertFalse(page4.messages.stream().anyMatch(m -> m.contains("for next page")), page4.messages.toString());
 
@@ -161,13 +161,13 @@ class CommandHelpAndQolTest {
                 rich.commandLines.toString());
 
         List<CommandPlatform.ChatButton> topicButtons = rich.buttonRows.stream()
-                .filter(r -> "Topics:".equals(r.prefix()))
+                .filter(r -> CommandPlatform.stripLegacyCodes(r.prefix()).equals("Topics:"))
                 .findFirst()
                 .orElseThrow()
                 .buttons();
         assertEquals(9, topicButtons.size());
         CommandPlatform.ChatButton bulkChip = topicButtons.stream()
-                .filter(b -> "[bulkupdate]".equals(b.label()))
+                .filter(b -> "[bulk]".equals(b.label()))
                 .findFirst()
                 .orElseThrow();
         assertTrue(bulkChip.active());
@@ -179,7 +179,7 @@ class CommandHelpAndQolTest {
         assertFalse(userChip.active());
         assertEquals("/sp help user", userChip.command());
         // Named topics are not part of the 1..4 pagination sequence.
-        assertTrue(rich.buttonRows.stream().noneMatch(r -> "Pages:".equals(r.prefix())));
+        assertEquals(1, rich.buttonRows.size());
 
         rich.commandLines.clear();
         rich.buttonRows.clear();
@@ -187,20 +187,20 @@ class CommandHelpAndQolTest {
         handler.execute(player, "sp", new String[]{"help", "2"});
         assertTrue(player.awaitMessages(1, 5, TimeUnit.SECONDS));
         assertTrue(awaitSize(rich.buttonRows, 2, 5000));
-        assertEquals("=== StonyPerms Help: Users (Page 2/4) ===", player.messages.getFirst());
+        assertTrue(player.messages.getFirst().contains("StonyPerms Help: Users (Page 2/4)"), player.messages.getFirst());
         List<CommandPlatform.ChatButton> pages = rich.buttonRows.stream()
-                .filter(r -> "Pages:".equals(r.prefix()))
+                .filter(r -> r.prefix().isEmpty())
                 .findFirst()
                 .orElseThrow()
                 .buttons();
         assertEquals(6, pages.size());
         assertEquals("[◀ Prev]", pages.get(0).label());
         assertEquals("/sp help 1", pages.get(0).command());
-        assertEquals("1", pages.get(1).label());
-        assertEquals("2", pages.get(2).label());
+        assertEquals("[1]", pages.get(1).label());
+        assertEquals("[2]", pages.get(2).label());
         assertTrue(pages.get(2).active());
-        assertEquals("3", pages.get(3).label());
-        assertEquals("4", pages.get(4).label());
+        assertEquals("[3]", pages.get(3).label());
+        assertEquals("[4]", pages.get(4).label());
         assertEquals("[Next ▶]", pages.get(5).label());
         assertEquals("/sp help 3", pages.get(5).command());
     }
@@ -212,7 +212,7 @@ class CommandHelpAndQolTest {
         assertEquals("[◀ Prev]", one.get(0).label());
         assertFalse(one.get(0).active());
         assertNull(one.get(0).command());
-        assertEquals("1", one.get(1).label());
+        assertEquals("[1]", one.get(1).label());
         assertTrue(one.get(1).active());
         assertEquals("[Next ▶]", one.get(2).label());
         assertNull(one.get(2).command());
@@ -228,7 +228,7 @@ class CommandHelpAndQolTest {
 
         List<CommandPlatform.ChatButton> ten = CommandHandler.buildPaginationButtons("/sp help", 5, 10);
         assertEquals(9, ten.size());
-        assertEquals(List.of("[◀ Prev]", "1", "...", "4", "5", "6", "...", "10", "[Next ▶]"),
+        assertEquals(List.of("[◀ Prev]", "[1]", "...", "[4]", "[5]", "[6]", "...", "[10]", "[Next ▶]"),
                 ten.stream().map(CommandPlatform.ChatButton::label).toList());
         assertTrue(ten.get(4).active());
         assertEquals("/sp help 10", ten.get(7).command());
@@ -261,7 +261,7 @@ class CommandHelpAndQolTest {
                 new String[]{"bulkupdate", "all", "delete", "where", "permission", "~~", "oldplugin.*"});
         assertTrue(player.awaitMessages(1, 5, TimeUnit.SECONDS));
         assertTrue(awaitSize(rich.buttonRows, 1, 5000));
-        assertTrue(rich.buttonRows.stream().anyMatch(r -> "Confirm:".equals(r.prefix())
+        assertTrue(rich.buttonRows.stream().anyMatch(r -> "Confirm:".equals(CommandPlatform.stripLegacyCodes(r.prefix()))
                         && r.buttons().stream().anyMatch(b -> "[Confirm Bulk Update]".equals(b.label())
                         && b.command() != null && b.command().matches("/sp bulkupdate confirm [0-9a-f]{8}"))),
                 rich.buttonRows.toString());
@@ -292,7 +292,7 @@ class CommandHelpAndQolTest {
         QolSender console = new QolSender("Admin", true, true);
         handler.execute(console, "sp", new String[]{"bulkupdate"});
         assertTrue(awaitMatching(console, m -> m.contains("See: /sp help bulkupdate"), 5000));
-        assertTrue(console.messages.getFirst().startsWith("Usage: /sp bulkupdate"), console.messages.getFirst());
+        assertTrue(console.messages.getFirst().contains("Usage: /sp bulkupdate"), console.messages.getFirst());
         assertTrue(console.messages.stream()
                 .anyMatch(m -> m.contains("Try: /sp bulkupdate groups update server survival where server == lobby")),
                 console.messages.toString());
@@ -319,7 +319,7 @@ class CommandHelpAndQolTest {
         handler.execute(verboseSender, "sp", new String[]{"verbose", "bogus"});
         // verbose error hint sends 4 plain lines: usage, 2 Try examples, See footer.
         assertTrue(verboseSender.awaitMessages(4, 5, TimeUnit.SECONDS));
-        assertTrue(verboseSender.messages.getFirst().startsWith("Usage: /sp verbose"),
+        assertTrue(verboseSender.messages.getFirst().contains("Usage: /sp verbose"),
                 verboseSender.messages.getFirst());
         assertTrue(verboseSender.messages.stream()
                 .anyMatch(m -> m.contains("Try: /sp verbose record Steve fly.*")),
@@ -353,14 +353,14 @@ class CommandHelpAndQolTest {
 
         QolSender info = new QolSender("Admin", true, false);
         handler.execute(info, "sp", new String[]{"user", "Steve", "info"});
-        // user info sends exactly 4 lines for this fixture: header, primaryGroup, parents, nodes.
-        assertTrue(info.awaitMessages(4, 5, TimeUnit.SECONDS));
+        // user info card emits 9 lines for this fixture (header, uuid, primaryGroup, sep, parents hdr+item, nodes hdr+item, sep).
+        assertTrue(info.awaitMessages(9, 5, TimeUnit.SECONDS));
         assertTrue(info.messages.stream().anyMatch(m -> m.contains("expires in") && !m.contains("@")),
                 info.messages.toString());
 
         QolSender members = new QolSender("Admin", true, false);
         handler.execute(members, "sp", new String[]{"group", "vip", "listmembers"});
-        assertTrue(members.awaitMessages(2, 5, TimeUnit.SECONDS));
+        assertTrue(members.awaitMessages(3, 5, TimeUnit.SECONDS));
         assertTrue(members.messages.stream().anyMatch(m -> m.contains("[expires in") && !m.contains("expires@")),
                 members.messages.toString());
     }
@@ -383,8 +383,8 @@ class CommandHelpAndQolTest {
         richHandler.execute(player, "sp", new String[]{"listgroups"});
         assertTrue(player.awaitMessages(2, 5, TimeUnit.SECONDS));
         assertTrue(awaitSize(rich.buttonRows, 1, 5000));
-        assertTrue(player.messages.stream().anyMatch(m -> m.contains("vip (weight=50")), player.messages.toString());
-        assertTrue(rich.buttonRows.stream().anyMatch(r -> r.buttons().stream()
+        assertTrue(rich.buttonRows.stream().anyMatch(r -> CommandPlatform.stripLegacyCodes(r.prefix()).contains("vip")
+                && r.buttons().stream()
                 .anyMatch(b -> "[Info]".equals(b.label()) && "/sp group vip info".equals(b.command()))
                 && r.buttons().stream()
                 .anyMatch(b -> "[Members]".equals(b.label()) && "/sp group vip listmembers".equals(b.command()))),
@@ -393,23 +393,23 @@ class CommandHelpAndQolTest {
         QolSender trackPlayer = new QolSender("Admin", true, false);
         richHandler.execute(trackPlayer, "sp", new String[]{"listtracks"});
         assertTrue(awaitSize(rich.commandLines, 1, 5000));
-        assertTrue(rich.commandLines.stream().anyMatch(c -> "staff: default -> vip".equals(c[0])
-                && "/sp track staff info".equals(c[1]) && "true".equals(c[3])), rich.commandLines.toString());
+        assertTrue(rich.commandLines.stream().anyMatch(c -> "staff".equals(c[0])
+                && "/sp track staff info".equals(c[1]) && "default -> vip".equals(c[2]) && "true".equals(c[3])),
+                rich.commandLines.toString());
 
         // Console keeps the clean plain lines with zero chip spam.
         PlainQolPlatform plain = new PlainQolPlatform();
         CommandHandler plainHandler = new CommandHandler(api, plain);
         QolSender console = new QolSender("Admin", true, false);
         plainHandler.execute(console, "sp", new String[]{"listgroups"});
-        assertTrue(console.awaitMessages(2, 5, TimeUnit.SECONDS));
-        assertEquals(2, console.messages.size(), console.messages.toString());
+        assertTrue(console.awaitMessages(3, 5, TimeUnit.SECONDS));
         assertTrue(console.messages.stream().anyMatch(m -> m.contains("  vip (weight=50")),
                 console.messages.toString());
 
         QolSender trackConsole = new QolSender("Admin", true, false);
         plainHandler.execute(trackConsole, "sp", new String[]{"listtracks"});
-        assertTrue(trackConsole.awaitMessages(2, 5, TimeUnit.SECONDS));
-        assertTrue(trackConsole.messages.stream().anyMatch(m -> m.equals("  staff: default -> vip")),
+        assertTrue(trackConsole.awaitMessages(3, 5, TimeUnit.SECONDS));
+        assertTrue(trackConsole.messages.stream().anyMatch(m -> m.equals("  staff - default -> vip")),
                 trackConsole.messages.toString());
     }
 
@@ -431,14 +431,14 @@ class CommandHelpAndQolTest {
 
         QolSender userSender = new QolSender("Admin", true, false);
         handler.execute(userSender, "sp", new String[]{"user", "Steve", "perms", "info"});
-        assertTrue(userSender.awaitMessages(2, 5, TimeUnit.SECONDS));
-        assertTrue(userSender.messages.stream().anyMatch(m -> m.contains("permissions (Page")),
+        assertTrue(userSender.awaitMessages(3, 5, TimeUnit.SECONDS));
+        assertTrue(userSender.messages.stream().anyMatch(m -> m.contains("Permissions (Page")),
                 userSender.messages.toString());
 
         QolSender groupSender = new QolSender("Admin", true, false);
         handler.execute(groupSender, "sp", new String[]{"group", "vip", "perms", "info"});
-        assertTrue(groupSender.awaitMessages(2, 5, TimeUnit.SECONDS));
-        assertTrue(groupSender.messages.stream().anyMatch(m -> m.contains("permissions (Page")),
+        assertTrue(groupSender.awaitMessages(3, 5, TimeUnit.SECONDS));
+        assertTrue(groupSender.messages.stream().anyMatch(m -> m.contains("Permissions (Page")),
                 groupSender.messages.toString());
     }
 

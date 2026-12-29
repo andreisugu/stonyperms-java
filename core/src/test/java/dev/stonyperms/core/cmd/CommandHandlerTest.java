@@ -466,7 +466,7 @@ class CommandHandlerTest {
 
             FakeSender s8 = new FakeSender("Admin", true, true);
             handler.execute(s8, "sp", new String[]{"user", "Steve", "m", "info"});
-            assertTrue(s8.awaitMessages(5, 5, TimeUnit.SECONDS));
+            assertTrue(s8.awaitMessages(10, 5, TimeUnit.SECONDS));
             assertTrue(s8.messages.stream().anyMatch(m -> m.contains("nick = Stevie")), s8.messages.toString());
 
             FakeSender s9 = new FakeSender("Admin", true, true);
@@ -664,7 +664,7 @@ class CommandHandlerTest {
             FakeSender logSender = new FakeSender("Admin", true, false);
             handler.execute(logSender, "sp", new String[]{"log", "5"});
             assertTrue(logSender.awaitMessages(1, 5, TimeUnit.SECONDS));
-            assertTrue(logSender.messages.getFirst().contains("StonyPerms audit logs"), logSender.messages.toString());
+            assertTrue(logSender.messages.getFirst().contains("Audit Logs"), logSender.messages.toString());
 
             FakeSender treeSender = new FakeSender("Admin", true, false);
             handler.execute(treeSender, "sp", new String[]{"tree", "."});
@@ -789,12 +789,12 @@ class CommandHandlerTest {
                 writeOnly.messages.clear();
                 handler.execute(writeOnly, "sp", new String[]{"health"});
                 assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(writeOnly.messages.getFirst().startsWith("Standalone health: ok"), writeOnly.messages.toString());
+                assertTrue(writeOnly.messages.getFirst().contains("Standalone health: ok"), writeOnly.messages.toString());
 
                 writeOnly.messages.clear();
                 handler.execute(writeOnly, "sp", new String[]{"group", "default", "info"});
                 assertTrue(writeOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
-                assertTrue(writeOnly.messages.getFirst().startsWith("Group: default"), writeOnly.messages.toString());
+                assertTrue(writeOnly.messages.getFirst().contains("Group Info: default"), writeOnly.messages.toString());
 
                 for (String[] adminCmd : new String[][]{
                         {"reload"}, {"reloadconfig"}, {"sync"}, {"log"}, {"export", "out.json"}, {"import", "in.json"}

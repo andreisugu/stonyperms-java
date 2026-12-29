@@ -663,46 +663,57 @@ public final class NeoForgeRuntime implements AutoCloseable {
     }
 
     public String status() {
-        String error = lastError.isEmpty() ? "none" : lastError;
         if (config.isStandalone() && localBackend != null) {
             var mgr = localBackend.manager();
-            return "StonyPerms standalone (NeoForge): version=v" + pluginVersion
-                    + ", storage=" + mgr.storage().describeTarget()
-                    + ", revision=" + mgr.revision()
-                    + ", users=" + mgr.usersCount()
-                    + ", groups=" + mgr.groupsCount()
-                    + ", tracks=" + mgr.tracksCount()
-                    + ", observedPerms=" + observedPermissions.size()
-                    + ", server=" + (config.serverName().isEmpty() ? "(none)" : config.serverName())
-                    + ", cached=" + cache.size()
-                    + ", failClosed=" + config.failClosed()
-                    + ", applyToOps=" + config.applyToOps()
-                    + ", write=" + (api.isWriteEnabled() ? "enabled" : "disabled")
-                    + ", lastError=" + error;
+            StringBuilder sb = new StringBuilder();
+            sb.append(dev.stonyperms.core.cmd.CommandPlatform.header("StonyPerms System Info")).append('\n');
+            sb.append("&bVersion:&r &ev").append(pluginVersion).append("&r &8| &bPlatform:&r &fNeoForge&r\n");
+            sb.append("&bMode:&r &estandalone&r &8| &bStorage:&r &f").append(mgr.storage().describeTarget()).append("&r\n");
+            sb.append("&bRevision:&r &e#").append(mgr.revision())
+                    .append("&r &8(&e").append(mgr.usersCount()).append("&7 users, &e")
+                    .append(mgr.groupsCount()).append("&7 groups, &e")
+                    .append(mgr.tracksCount()).append("&7 tracks&8)&r\n");
+            sb.append("&bObserved Perms:&r &e").append(observedPermissions.size())
+                    .append("&r &8| &bServer:&r &f")
+                    .append(config.serverName().isEmpty() ? "(none)" : config.serverName()).append("&r\n");
+            sb.append("&bCache:&r &e").append(cache.size()).append("&7 snapshot(s)&r &8| &bFail-Closed:&r ")
+                    .append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(config.failClosed())).append('\n');
+            sb.append("&bApply to Ops:&r ").append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(config.applyToOps()))
+                    .append(" &8| &bWrite:&r ").append(api.isWriteEnabled() ? "&aenabled&r" : "&cdisabled&r");
+            if (!lastError.isEmpty()) {
+                sb.append("\n&cLast Error:&r &f").append(lastError).append("&r");
+            }
+            sb.append('\n').append(dev.stonyperms.core.cmd.CommandPlatform.separator());
+            return sb.toString();
         }
         String sseState;
         StonyPermsEventStream stream = eventStream;
         if (!config.sseEnabled() || stream == null) {
-            sseState = "disabled";
+            sseState = "&7disabled&r";
         } else if (stream.connected()) {
-            sseState = "connected";
+            sseState = "&aconnected&r";
         } else if (!stream.lastError().isEmpty()) {
-            sseState = "disconnected(" + stream.lastError() + ")";
+            sseState = "&cdisconnected (" + stream.lastError() + ")&r";
         } else {
-            sseState = "connecting";
+            sseState = "&econnecting&r";
         }
-        return "StonyPerms Java (NeoForge): version=v" + pluginVersion
-                + ", api=" + config.apiUrl()
-                + ", observedPerms=" + observedPermissions.size()
-                + ", server=" + (config.serverName().isEmpty() ? "(none)" : config.serverName())
-                + ", cached=" + cache.size()
-                + ", refreshing=" + refreshGate.inFlight()
-                + ", failClosed=" + config.failClosed()
-                + ", applyToOps=" + config.applyToOps()
-                + ", write=" + (api.isWriteEnabled() ? "enabled" : "disabled")
-                + ", sse=" + sseState
-                + ", staleGrace=" + config.staleGraceSeconds() + "s"
-                + ", lastError=" + error;
+        StringBuilder sb = new StringBuilder();
+        sb.append(dev.stonyperms.core.cmd.CommandPlatform.header("StonyPerms System Info")).append('\n');
+        sb.append("&bVersion:&r &ev").append(pluginVersion).append("&r &8| &bPlatform:&r &fNeoForge&r\n");
+        sb.append("&bMode:&r &ebridge&r &8| &bAPI:&r &f").append(config.apiUrl()).append("&r\n");
+        sb.append("&bObserved Perms:&r &e").append(observedPermissions.size())
+                .append("&r &8| &bServer:&r &f")
+                .append(config.serverName().isEmpty() ? "(none)" : config.serverName()).append("&r\n");
+        sb.append("&bCache:&r &e").append(cache.size()).append("&7 snapshot(s)&r &8| &bFail-Closed:&r ")
+                .append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(config.failClosed()))
+                .append(" &8| &bStale Grace:&r &e").append(config.staleGraceSeconds()).append("s&r\n");
+        sb.append("&bWrite:&r ").append(api.isWriteEnabled() ? "&aenabled&r" : "&cdisabled&r")
+                .append(" &8| &bSSE:&r ").append(sseState);
+        if (!lastError.isEmpty()) {
+            sb.append("\n&cLast Error:&r &f").append(lastError).append("&r");
+        }
+        sb.append('\n').append(dev.stonyperms.core.cmd.CommandPlatform.separator());
+        return sb.toString();
     }
 
     public LocalStonyPermsBackend localBackend() {

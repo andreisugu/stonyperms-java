@@ -122,7 +122,9 @@ class FabricRuntimeTest {
         UUID id = UUID.randomUUID();
         try (FabricRuntime rt = new FabricRuntime(cfg, LoggerFactory.getLogger("test"))) {
             assertTrue(rt.api().isStandalone());
-            assertTrue(rt.status().contains("StonyPerms standalone"));
+            String plainStatus = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(rt.status());
+            assertTrue(plainStatus.contains("StonyPerms System Info"), plainStatus);
+            assertTrue(plainStatus.contains("Mode: standalone"), plainStatus);
 
             rt.api().createGroup("vip", 50, "&aVIP", "test", null).join();
             rt.api().setGroupPermission("vip", "fabric.fly", true, 0L, 0L, Map.of(), "test", null).join();
@@ -166,8 +168,9 @@ class FabricRuntimeTest {
             rt.recordObservedPermission("mod.beta");
             rt.recordObservedPermission("mod.alpha");
             rt.recordObservedPermission("bad\nperm");
-            assertTrue(rt.status().contains("version=v0.5.9"), rt.status());
-            assertTrue(rt.status().contains("observedPerms=2"), rt.status());
+            String plainStatus = dev.stonyperms.core.cmd.CommandPlatform.stripLegacyCodes(rt.status());
+            assertTrue(plainStatus.contains("Version: v0.5.9"), plainStatus);
+            assertTrue(plainStatus.contains("Observed Perms: 2"), plainStatus);
             var platform = new StonyPermsFabricMod.FabricCommandPlatform(null, rt);
             assertEquals(List.of("mod.alpha", "mod.beta"), platform.collectKnownPermissions());
         }

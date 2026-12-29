@@ -79,6 +79,16 @@ final class VelocityCommandPlatform implements CommandPlatform {
     }
 
     @Override
+    public void sendFormatted(Object sender, String legacyFormatted) {
+        if (sender instanceof CommandSource source && legacyFormatted != null) {
+            Component comp = (source instanceof Player)
+                    ? LEGACY.deserialize(legacyFormatted)
+                    : Component.text(CommandPlatform.stripLegacyCodes(legacyFormatted));
+            source.sendMessage(comp);
+        }
+    }
+
+    @Override
     public void sendUrlMessage(Object sender, String prefix, String url, String hoverHint) {
         sendUrlMessage(sender, prefix, "Open Link", url, hoverHint);
     }
@@ -92,11 +102,13 @@ final class VelocityCommandPlatform implements CommandPlatform {
     }
 
     static Component buildUrlComponent(boolean isPlayer, String prefix, String buttonLabel, String url, String hoverHint) {
-        Component base = LEGACY.deserialize(prefix == null ? "" : prefix);
+        String safePrefix = prefix == null ? "" : prefix;
         String safeUrl = url == null ? "" : url;
         if (!isPlayer) {
-            return base.append(Component.space()).append(Component.text(safeUrl, NamedTextColor.AQUA));
+            String plainPrefix = CommandPlatform.stripLegacyCodes(safePrefix);
+            return Component.text(plainPrefix.isEmpty() ? safeUrl : plainPrefix + " " + safeUrl);
         }
+        Component base = LEGACY.deserialize(safePrefix);
         String hint = (hoverHint == null || hoverHint.isBlank()) ? "Click to open in browser" : hoverHint;
         boolean compact = CommandPlatform.isCompactUrl(safeUrl);
         String label = compact
@@ -199,9 +211,6 @@ final class VelocityCommandPlatform implements CommandPlatform {
             return;
         }
         if (!isPlayer(sender) || command == null || command.isBlank()) {
-            // Mirror CommandPlatform.sendCommandLine's plain layout, but send a plain Component
-            // instead of routing through sendMessage(): Velocity's sendMessage() runs
-            // LEGACY.deserialize, which would eat literal &a/&e/&6 codes inside command examples.
             String safeSyntax = displaySyntax == null ? "" : displaySyntax;
             String plain = (description == null || description.isBlank())
                     ? "  " + safeSyntax
@@ -219,14 +228,12 @@ final class VelocityCommandPlatform implements CommandPlatform {
             return;
         }
         if (!isPlayer(sender)) {
-            // Mirror CommandPlatform.sendButtonRow's fallback, but send a plain Component instead
-            // of routing through sendMessage() so literal & codes inside fallback command text
-            // (e.g. "Run /spv ... to apply.") stay literal on the console path.
             String plain = (consoleFallback != null && !consoleFallback.isBlank())
                     ? consoleFallback
                     : (prefix == null ? "" : prefix);
-            if (!plain.isBlank()) {
-                source.sendMessage(Component.text(plain));
+            String stripped = CommandPlatform.stripLegacyCodes(plain);
+            if (!stripped.isBlank()) {
+                source.sendMessage(Component.text(stripped));
             }
             return;
         }
@@ -254,10 +261,9 @@ final class VelocityCommandPlatform implements CommandPlatform {
         if (!safeDescription.isBlank()) {
             hover = hover.append(Component.newline()).append(Component.text(safeDescription, NamedTextColor.GRAY));
         }
-        Component line = Component.text(safeSyntax, NamedTextColor.AQUA)
-                .decoration(TextDecoration.UNDERLINED, true)
+        Component line = Component.text("  ").append(Component.text(safeSyntax, NamedTextColor.AQUA)
                 .clickEvent(executeOnClick ? ClickEvent.runCommand(safeCommand) : ClickEvent.suggestCommand(safeCommand))
-                .hoverEvent(HoverEvent.showText(hover));
+                .hoverEvent(HoverEvent.showText(hover)));
         if (safeDescription.isBlank()) {
             return line;
         }
@@ -270,7 +276,7 @@ final class VelocityCommandPlatform implements CommandPlatform {
         String safePrefix = prefix == null ? "" : prefix;
         if (!isPlayer || buttons == null || buttons.isEmpty()) {
             String plain = (consoleFallback != null && !consoleFallback.isBlank()) ? consoleFallback : safePrefix;
-            return LEGACY.deserialize(plain);
+            return Component.text(CommandPlatform.stripLegacyCodes(plain));
         }
         Component row = safePrefix.isBlank()
                 ? Component.empty()
@@ -297,7 +303,6 @@ final class VelocityCommandPlatform implements CommandPlatform {
         String hover = button.hoverText() == null || button.hoverText().isBlank() ? label : button.hoverText();
         return LEGACY.deserialize(label)
                 .colorIfAbsent(NamedTextColor.AQUA)
-                .decoration(TextDecoration.UNDERLINED, true)
                 .clickEvent(button.executeOnClick()
                         ? ClickEvent.runCommand(button.command())
                         : ClickEvent.suggestCommand(button.command()))

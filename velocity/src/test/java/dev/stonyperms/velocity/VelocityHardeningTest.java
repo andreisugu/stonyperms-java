@@ -109,14 +109,14 @@ class VelocityHardeningTest {
                 .serialize(run);
         assertTrue(runPlain.contains("/sp info"), runPlain);
         assertTrue(runPlain.contains("Show system stats"), runPlain);
-        assertNotNull(run.clickEvent());
-        assertEquals(net.kyori.adventure.text.event.ClickEvent.runCommand("/sp info"), run.clickEvent());
-        assertNotNull(run.hoverEvent());
+        assertNotNull(run.children().get(0).clickEvent());
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.runCommand("/sp info"), run.children().get(0).clickEvent());
+        assertNotNull(run.children().get(0).hoverEvent());
 
         net.kyori.adventure.text.Component suggest = VelocityCommandPlatform.buildCommandLineComponent(
                 true, "/sp user <player> info", "/sp user Steve info", "Show user info", false);
         assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand("/sp user Steve info"),
-                suggest.clickEvent());
+                suggest.children().get(0).clickEvent());
 
         net.kyori.adventure.text.Component console = VelocityCommandPlatform.buildCommandLineComponent(
                 false, "/sp info", "/sp info", "Show system stats", true);
@@ -135,8 +135,8 @@ class VelocityHardeningTest {
                 .serialize(player);
         assertTrue(playerPlain.contains("&a[VIP] "), playerPlain);
         assertTrue(playerPlain.contains(syntax), playerPlain);
-        assertEquals(net.kyori.adventure.text.format.NamedTextColor.AQUA, player.color());
-        assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand(syntax), player.clickEvent());
+        assertEquals(net.kyori.adventure.text.format.NamedTextColor.AQUA, player.children().get(0).color());
+        assertEquals(net.kyori.adventure.text.event.ClickEvent.suggestCommand(syntax), player.children().get(0).clickEvent());
 
         net.kyori.adventure.text.Component console = VelocityCommandPlatform.buildCommandLineComponent(
                 false, syntax, syntax, "Set a green VIP prefix", false);

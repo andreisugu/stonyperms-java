@@ -632,7 +632,7 @@ public final class StonyPermsVelocityPlugin {
     String statusSummary() {
         VelocityConfig cfg = this.config;
         if (cfg == null) {
-            return "not initialized";
+            return dev.stonyperms.core.cmd.CommandPlatform.PREFIX + "&cStonyPerms is not initialized.&r";
         }
         String version = BuildConstants.VERSION;
         int observed = observedPermissions.size();
@@ -640,33 +640,48 @@ public final class StonyPermsVelocityPlugin {
             LocalStonyPermsBackend local = this.localBackend;
             StonyPermsHttpServer srv = this.httpServer;
             String storage = local != null ? local.manager().storage().describeTarget() : "unknown";
-            String counts = "";
-            String catalog = "0s/0p";
+            StringBuilder sb = new StringBuilder();
+            sb.append(dev.stonyperms.core.cmd.CommandPlatform.header("StonyPerms System Info")).append('\n');
+            sb.append("&bVersion:&r &ev").append(version).append("&r &8| &bPlatform:&r &fVelocity&r\n");
+            sb.append("&bMode:&r &estandalone&r &8| &bStorage:&r &f").append(storage).append("&r\n");
             if (local != null) {
                 var mgr = local.manager();
                 int[] stats = mgr.backendCatalogStats();
-                catalog = stats[0] + "s/" + stats[1] + "p";
-                counts = ", rev=" + mgr.revision()
-                        + ", users=" + mgr.usersCount()
-                        + ", groups=" + mgr.groupsCount()
-                        + ", tracks=" + mgr.tracksCount();
+                sb.append("&bRevision:&r &e#").append(mgr.revision())
+                        .append("&r &8(&e").append(mgr.usersCount()).append("&7 users, &e")
+                        .append(mgr.groupsCount()).append("&7 groups, &e")
+                        .append(mgr.tracksCount()).append("&7 tracks&8)&r\n");
+                sb.append("&bObserved Perms:&r &e").append(observed)
+                        .append("&r &8| &bBackend Catalogs:&r &e").append(stats[0]).append("&7 server(s), &e")
+                        .append(stats[1]).append("&7 node(s)&r\n");
+            } else {
+                sb.append("&bObserved Perms:&r &e").append(observed).append("&r\n");
             }
-            String http = srv != null
-                    ? "http=" + srv.publicBaseUrl() + " (write=" + cfg.httpServerConfig().writeEnabled()
-                            + ", sse=" + cfg.httpServerConfig().sseEnabled() + ")"
-                    : "http=disabled";
-            return "StonyPerms System Info\n"
-                    + "  version=v" + version + ", platform=Velocity, mode=standalone, storage=" + storage
-                    + counts + ", observedPerms=" + observed + ", catalog=" + catalog
-                    + ", " + http + ", online=" + (proxy != null ? proxy.getPlayerCount() : 0);
+            if (srv != null) {
+                sb.append("&bHTTP Hub:&r &f").append(srv.publicBaseUrl())
+                        .append("&r &8(&7write=").append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(cfg.httpServerConfig().writeEnabled()))
+                        .append("&7, sse=").append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(cfg.httpServerConfig().sseEnabled()))
+                        .append("&8)&r\n");
+            } else {
+                sb.append("&bHTTP Hub:&r &7disabled&r\n");
+            }
+            sb.append("&bOnline Players:&r &e").append(proxy != null ? proxy.getPlayerCount() : 0).append("&r\n");
+            sb.append(dev.stonyperms.core.cmd.CommandPlatform.separator());
+            return sb.toString();
         }
         StonyPermsEventStream stream = this.eventStream;
-        String sse = stream == null ? "disabled" : (stream.connected() ? "connected" : "disconnected");
-        return "StonyPerms System Info\n"
-                + "  version=v" + version + ", platform=Velocity, mode=bridge, api=" + cfg.bridgeUrl()
-                + ", observedPerms=" + observed + ", sse=" + sse
-                + ", write=" + cfg.bridgeWriteEnabled()
-                + (lastError.isEmpty() ? "" : ", lastError=" + lastError);
+        String sse = stream == null ? "&7disabled&r" : (stream.connected() ? "&aconnected&r" : "&cdisconnected&r");
+        StringBuilder sb = new StringBuilder();
+        sb.append(dev.stonyperms.core.cmd.CommandPlatform.header("StonyPerms System Info")).append('\n');
+        sb.append("&bVersion:&r &ev").append(version).append("&r &8| &bPlatform:&r &fVelocity&r\n");
+        sb.append("&bMode:&r &ebridge&r &8| &bAPI:&r &f").append(cfg.bridgeUrl()).append("&r\n");
+        sb.append("&bObserved Perms:&r &e").append(observed).append("&r &8| &bSSE:&r ").append(sse).append('\n');
+        sb.append("&bWrite:&r ").append(dev.stonyperms.core.cmd.CommandPlatform.formatBool(cfg.bridgeWriteEnabled()));
+        if (!lastError.isEmpty()) {
+            sb.append("\n&cLast Error:&r &f").append(lastError).append("&r");
+        }
+        sb.append('\n').append(dev.stonyperms.core.cmd.CommandPlatform.separator());
+        return sb.toString();
     }
 
     private void recordFailure(Exception error) {

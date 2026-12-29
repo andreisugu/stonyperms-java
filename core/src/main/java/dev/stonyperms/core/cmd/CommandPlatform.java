@@ -17,8 +17,131 @@ public interface CommandPlatform {
 
     String actorName(Object sender);
 
+    /** Canonical brand prefix matching Gate and Pumpkin single-line messages. */
+    String PREFIX = "&6[SP]&r ";
+
+    /** Horizontal divider matching Gate and Pumpkin card layouts. */
+    static String separator() {
+        return "&8----------------------------------------&r";
+    }
+
+    /** Centered header bar matching Gate's ~48-char Minecraft chat width. */
+    static String header(String title) {
+        String safe = title == null ? "" : title;
+        int visible = stripLegacyCodes(safe).length();
+        int pad = Math.clamp((48 - visible - 2) / 2, 3, 8);
+        String bars = "=".repeat(pad);
+        return "&b" + bars + " &e&l" + safe + " &b" + bars + "&r";
+    }
+
+    /** Subsection header matching Gate's card chrome. */
+    static String subHeader(String title) {
+        return "&3> &b&l" + (title == null ? "" : title) + ":&r";
+    }
+
+    /** Colored boolean value matching Gate's palette. */
+    static String formatBool(boolean value) {
+        return value ? "&atrue&r" : "&cfalse&r";
+    }
+
+    /** Strips legacy {@code &x} / {@code §x} formatting codes for plain console & test output. */
+    static String stripLegacyCodes(String input) {
+        if (input == null || input.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            if ((ch == '&' || ch == '\u00A7') && i + 1 < input.length()) {
+                char code = Character.toLowerCase(input.charAt(i + 1));
+                if ((code >= '0' && code <= '9')
+                        || (code >= 'a' && code <= 'f')
+                        || (code >= 'k' && code <= 'o')
+                        || code == 'r') {
+                    i++;
+                    continue;
+                }
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    /** One contiguous styled run produced by {@link #parseLegacySegments(String)}. */
+    record LegacySegment(
+            String text,
+            char colorCode,
+            boolean bold,
+            boolean italic,
+            boolean underlined,
+            boolean strikethrough,
+            boolean obfuscated) {
+    }
+
+    /** Parses legacy {@code &x} codes into styled text runs for vanilla Component builders. */
+    static List<LegacySegment> parseLegacySegments(String input) {
+        if (input == null || input.isEmpty()) {
+            return List.of();
+        }
+        List<LegacySegment> out = new java.util.ArrayList<>();
+        StringBuilder buf = new StringBuilder();
+        char color = '\0';
+        boolean bold = false;
+        boolean italic = false;
+        boolean underlined = false;
+        boolean strikethrough = false;
+        boolean obfuscated = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            if ((ch == '&' || ch == '\u00A7') && i + 1 < input.length()) {
+                char code = Character.toLowerCase(input.charAt(i + 1));
+                boolean isColor = (code >= '0' && code <= '9') || (code >= 'a' && code <= 'f');
+                boolean isFmt = (code >= 'k' && code <= 'o') || code == 'r';
+                if (isColor || isFmt) {
+                    if (!buf.isEmpty()) {
+                        out.add(new LegacySegment(buf.toString(), color, bold, italic, underlined, strikethrough, obfuscated));
+                        buf.setLength(0);
+                    }
+                    if (isColor) {
+                        color = code;
+                        bold = italic = underlined = strikethrough = obfuscated = false;
+                    } else if (code == 'r') {
+                        color = '\0';
+                        bold = italic = underlined = strikethrough = obfuscated = false;
+                    } else {
+                        switch (code) {
+                            case 'k' -> obfuscated = true;
+                            case 'l' -> bold = true;
+                            case 'm' -> strikethrough = true;
+                            case 'n' -> underlined = true;
+                            case 'o' -> italic = true;
+                            default -> {
+                            }
+                        }
+                    }
+                    i++;
+                    continue;
+                }
+            }
+            buf.append(ch);
+        }
+        if (!buf.isEmpty()) {
+            out.add(new LegacySegment(buf.toString(), color, bold, italic, underlined, strikethrough, obfuscated));
+        }
+        return out;
+    }
+
     /** Sends a message to the sender, dispatching to the main thread if needed. */
     void sendMessage(Object sender, String message);
+
+    /**
+     * Sends a legacy {@code &}-formatted line: rendered as rich colored chat for in-game players
+     * and stripped to clean plain text for console senders (preventing ANSI bleed and raw codes).
+     */
+    default void sendFormatted(Object sender, String legacyFormatted) {
+        sendMessage(sender, stripLegacyCodes(legacyFormatted));
+    }
 
     List<String> onlinePlayerNames();
 

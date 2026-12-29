@@ -49,8 +49,8 @@ class PaperChatRenderTest {
         assertTrue(playerPlain.contains("[Open Web Editor]"), playerPlain);
         assertTrue(playerPlain.contains("[Copy URL]"), playerPlain);
         assertFalse(playerPlain.contains("#data=sp1_"), playerPlain);
-        assertEquals(ClickEvent.openUrl(portable), playerComp.children().get(0).clickEvent());
-        assertEquals(ClickEvent.copyToClipboard(portable), playerComp.children().get(2).clickEvent());
+        assertEquals(ClickEvent.openUrl(portable), playerComp.children().get(1).clickEvent());
+        assertEquals(ClickEvent.copyToClipboard(portable), playerComp.children().get(3).clickEvent());
 
         Component consoleComp = StonyPermsPlugin.buildPaperUrlComponent(
                 false, "[StonyPerms] Web Editor link:", "Open Web Editor", portable, "Open in browser");
@@ -64,11 +64,11 @@ class PaperChatRenderTest {
         String runPlain = PlainTextComponentSerializer.plainText().serialize(run);
         assertTrue(runPlain.contains("/sp info"), runPlain);
         assertTrue(runPlain.contains("Show system stats"), runPlain);
-        assertEquals(ClickEvent.runCommand("/sp info"), run.clickEvent());
+        assertEquals(ClickEvent.runCommand("/sp info"), run.children().get(0).clickEvent());
 
         Component suggest = StonyPermsPlugin.buildPaperCommandLineComponent(
                 true, "/sp user <player> info", "/sp user Steve info", "Show user info", false);
-        assertEquals(ClickEvent.suggestCommand("/sp user Steve info"), suggest.clickEvent());
+        assertEquals(ClickEvent.suggestCommand("/sp user Steve info"), suggest.children().get(0).clickEvent());
 
         Component console = StonyPermsPlugin.buildPaperCommandLineComponent(
                 false, "/sp info", "/sp info", "Show system stats", true);
@@ -84,8 +84,8 @@ class PaperChatRenderTest {
         String playerPlain = PlainTextComponentSerializer.plainText().serialize(player);
         assertTrue(playerPlain.contains("&a[VIP] "), playerPlain);
         assertTrue(playerPlain.contains(syntax), playerPlain);
-        assertEquals(NamedTextColor.AQUA, player.color());
-        assertEquals(ClickEvent.suggestCommand(syntax), player.clickEvent());
+        assertEquals(NamedTextColor.AQUA, player.children().get(0).color());
+        assertEquals(ClickEvent.suggestCommand(syntax), player.children().get(0).clickEvent());
 
         Component console = StonyPermsPlugin.buildPaperCommandLineComponent(
                 false, syntax, syntax, "Set a green VIP prefix", false);

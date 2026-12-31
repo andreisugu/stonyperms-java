@@ -17,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -50,7 +51,8 @@ public final class StonyPermsEventStream implements AutoCloseable {
     }
 
     private final URI eventsUri;
-    private final String readToken;
+    private final List<String> readTokens;
+    private int tokenIndex;
     private final long reconnectMinMs;
     private final long reconnectMaxMs;
     private final Consumer<ChangeEvent> onEvent;
@@ -84,10 +86,32 @@ public final class StonyPermsEventStream implements AutoCloseable {
             long reconnectMinMs,
             long reconnectMaxMs,
             Consumer<ChangeEvent> onEvent) {
+        this(baseUri, readToken == null ? List.of() : List.of(readToken),
+                connectTimeout, reconnectMinMs, reconnectMaxMs, onEvent);
+    }
+
+    public StonyPermsEventStream(
+            URI baseUri,
+            List<String> readTokens,
+            Duration connectTimeout,
+            long reconnectMinMs,
+            long reconnectMaxMs,
+            Consumer<ChangeEvent> onEvent) {
         if (baseUri == null) {
             throw new IllegalArgumentException("baseUri is required");
         }
-        if (readToken == null || readToken.isBlank()) {
+        List<String> normalizedTokens = new ArrayList<>();
+        if (readTokens != null) {
+            for (String candidate : readTokens) {
+                if (candidate != null && !candidate.isBlank()) {
+                    String trimmed = candidate.trim();
+                    if (!normalizedTokens.contains(trimmed)) {
+                        normalizedTokens.add(trimmed);
+                    }
+                }
+            }
+        }
+        if (normalizedTokens.isEmpty()) {
             throw new IllegalArgumentException("readToken is required");
         }
         String base = baseUri.toString();
@@ -95,7 +119,7 @@ public final class StonyPermsEventStream implements AutoCloseable {
             base = base.substring(0, base.length() - 1);
         }
         this.eventsUri = URI.create(base + "/v1/events");
-        this.readToken = readToken.trim();
+        this.readTokens = List.copyOf(normalizedTokens);
         this.reconnectMinMs = Math.max(50L, reconnectMinMs);
         this.reconnectMaxMs = Math.max(this.reconnectMinMs, reconnectMaxMs);
         this.onEvent = Objects.requireNonNull(onEvent, "onEvent");
@@ -225,24 +249,45 @@ public final class StonyPermsEventStream implements AutoCloseable {
     }
 
     private boolean streamOnce(Runnable onConnected) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(eventsUri)
-                .header("Accept", "text/event-stream")
-                .header("Cache-Control", "no-cache")
-                .header("Authorization", "Bearer " + readToken)
-                .header("User-Agent", USER_AGENT)
-                .GET()
-                .build();
+        HttpResponse<InputStream> response = null;
+        for (int attempt = 0; attempt < readTokens.size(); attempt++) {
+            String token = readTokens.get(tokenIndex);
+            HttpRequest request = HttpRequest.newBuilder(eventsUri)
+                    .header("Accept", "text/event-stream")
+                    .header("Cache-Control", "no-cache")
+                    .header("Authorization", "Bearer " + token)
+                    .header("User-Agent", USER_AGENT)
+                    .GET()
+                    .build();
 
-        CompletableFuture<HttpResponse<InputStream>> future =
-                http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
-        this.activeFuture = future;
-        HttpResponse<InputStream> response;
-        try {
-            response = future.get(Math.max(100L, idleTimeoutMs), TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException timeout) {
-            future.cancel(true);
-            activeFuture = null;
-            throw new HttpTimeoutException("SSE response headers timed out");
+            CompletableFuture<HttpResponse<InputStream>> future =
+                    http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+            this.activeFuture = future;
+            try {
+                response = future.get(Math.max(100L, idleTimeoutMs), TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.TimeoutException timeout) {
+                future.cancel(true);
+                activeFuture = null;
+                throw new HttpTimeoutException("SSE response headers timed out");
+            }
+            InputStream attemptStream = response.body();
+            this.activeStream = attemptStream;
+            if (response.statusCode() == 401 && attempt + 1 < readTokens.size()) {
+                if (attemptStream != null) {
+                    try {
+                        attemptStream.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                closeActiveStream();
+                tokenIndex = (tokenIndex + 1) % readTokens.size();
+                response = null;
+                continue;
+            }
+            break;
+        }
+        if (response == null) {
+            throw new IOException("SSE stream could not open with any configured token");
         }
         InputStream stream = response.body();
         this.activeStream = stream;

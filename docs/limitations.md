@@ -110,9 +110,9 @@ Wildcards are expanded against that declared universe:
 - Like Fabric, mods that check raw vanilla OP levels without calling NeoForge's `PermissionAPI` are not intercepted. Upstream NeoForge does not wrap vanilla commands in `PermissionNode`s (and `DrexHD/VanillaPermissions` is Fabric/Quilt-only), so vanilla commands remain OP-level-only unless another mod routes them through `PermissionAPI`.
 - NeoForge `26.4.1.5-beta` is currently on a beta API line for Minecraft `26.4.1`; pin your NeoForge server build close to the tested version.
 
-## Single-token bridge token files
+## Bridge token files & rotation
 
-`stonyperms-gate` (`LoadTokens`) supports up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation. On Java, Paper/Folia (`PaperConfig`), Fabric/Quilt and NeoForge (`CanonicalAdapterConfig`), and Velocity (`VelocityConfig`) parse token files through `HttpServerConfig.parseFirstTokenLine(...)`: blank lines and `#` comments are skipped and the **first active token line** is used. They do not rotate across multiple tokens, so give each bridge backend a dedicated single-token `0600` file instead of a multi-token rotation file.
+`stonyperms-gate` (`LoadTokens`) and the Java/Pumpkin bridge adapters support up to 4 newline-separated tokens and `#` comments per tier for zero-downtime key rotation. `HttpServerConfig.parseTokenLines(...)` feeds Paper/Folia (`PaperConfig`), Fabric/Quilt and NeoForge (`CanonicalAdapterConfig`), and Velocity (`VelocityConfig`); `StonyPermsClient` sends the first token and retries with the next tier token on `401 Unauthorized` (the hub rejects the credential before handling, so replaying the request is safe). The last token's response is surfaced when every token is rejected. SSE event streams reconnect with the primary token and fall back to periodic refresh if it is revoked. Read and write rotation lists must not overlap.
 
 ## Write path & idempotency boundaries
 

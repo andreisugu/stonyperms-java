@@ -676,6 +676,44 @@ public final class StonyPermsNeoForgeMod {
         }
     }
 
+    static boolean hasNodePermission(PermissionSetSupplier target, String node) {
+        if (target == null) {
+            return false;
+        }
+        ServerPlayer player = target.player();
+        if (player == null) {
+            return true;
+        }
+        MinecraftServer srv = target instanceof CommandSourceStack stack ? stack.getServer() : currentServer();
+        return hasNodePermission(srv, player, node);
+    }
+
+    static boolean hasNodePermission(ServerPlayer player, String node) {
+        return hasNodePermission(currentServer(), player, node);
+    }
+
+    static boolean hasNodePermission(MinecraftServer srv, ServerPlayer player, String node) {
+        if (player == null) {
+            return false;
+        }
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        NeoForgeRuntime current = runtime;
+        if (current != null) {
+            if (isGranted(current.resolve(player, node))
+                    || isGranted(current.resolve(player, "stonyperms.admin"))
+                    || isGranted(current.resolve(player, "stonyperms.*"))) {
+                return true;
+            }
+        }
+        try {
+            return Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_ADMIN));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private static boolean isGranted(Decision decision) {
         return decision != null && decision.defined() && decision.value() == Tri.TRUE;
     }
@@ -885,6 +923,20 @@ public final class StonyPermsNeoForgeMod {
             if (sender instanceof SuggestionContext ctx) {
                 if (ctx.entity() instanceof ServerPlayer player) {
                     return StonyPermsNeoForgeMod.hasWritePermission(server, player);
+                }
+                return ctx.entity() == null;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean hasPermission(Object sender, String node) {
+            if (sender instanceof PermissionSetSupplier supplier) {
+                return StonyPermsNeoForgeMod.hasNodePermission(supplier, node);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return StonyPermsNeoForgeMod.hasNodePermission(server, player, node);
                 }
                 return ctx.entity() == null;
             }

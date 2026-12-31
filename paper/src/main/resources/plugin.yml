@@ -19,3 +19,60 @@ permissions:
   stonyperms.write:
     description: Mutate StonyPerms users, groups, and tracks via /stonyperms or /sp
     default: op
+  stonyperms.use:
+    description: Use /stonyperms help
+    default: op
+  stonyperms.info:
+    description: View status, info, health, and refresh diagnostics
+    default: op
+  stonyperms.check:
+    description: Evaluate permission checks
+    default: op
+  stonyperms.search:
+    description: Search users and groups by permission or parent
+    default: op
+  stonyperms.verbose:
+    description: Record and inspect verbose permission decisions
+    default: op
+  stonyperms.tree:
+    description: Open the permission tree viewer
+    default: op
+  stonyperms.log:
+    description: Read the audit log
+    default: op
+  stonyperms.log.notify:
+    description: Toggle audit-log editor broadcasts
+    default: op
+  stonyperms.group:
+    description: Access the group command subtree
+    default: op
+  stonyperms.user:
+    description: Access the user command subtree
+    default: op
+  stonyperms.track:
+    description: Access the track command subtree
+    default: op
+  stonyperms.listgroups:
+    description: List permission groups
+    default: op
+  stonyperms.listtracks:
+    description: List promotion tracks
+    default: op
+  stonyperms.sync:
+    description: Reload data from storage or sync across the network
+    default: op
+  stonyperms.export:
+    description: Export permissions data
+    default: op
+  stonyperms.import:
+    description: Import permissions data
+    default: op
+  stonyperms.editor:
+    description: Open the web editor
+    default: op
+  stonyperms.applyedits:
+    description: Apply web editor edits
+    default: op
+  stonyperms.bulkupdate:
+    description: Bulk update or delete permission entries
+    default: op

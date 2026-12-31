@@ -28,8 +28,32 @@ class PluginDescriptorTest {
     }
 
     @Test
-    void declaresExactlyTheTwoAdminPermissionNodes() throws Exception {
-        assertEquals(Set.of("stonyperms.admin", "stonyperms.write"), section("permissions").keySet());
+    void declaresAdminWriteAndFineGrainedReadPermissionNodes() throws Exception {
+        Map<?, ?> perms = section("permissions");
+        assertEquals(
+                Set.of(
+                        "stonyperms.admin",
+                        "stonyperms.write",
+                        "stonyperms.use",
+                        "stonyperms.info",
+                        "stonyperms.check",
+                        "stonyperms.search",
+                        "stonyperms.verbose",
+                        "stonyperms.tree",
+                        "stonyperms.log",
+                        "stonyperms.log.notify",
+                        "stonyperms.group",
+                        "stonyperms.user",
+                        "stonyperms.track",
+                        "stonyperms.listgroups",
+                        "stonyperms.listtracks",
+                        "stonyperms.sync",
+                        "stonyperms.export",
+                        "stonyperms.import",
+                        "stonyperms.editor",
+                        "stonyperms.applyedits",
+                        "stonyperms.bulkupdate"),
+                perms.keySet());
     }
 
     @Test

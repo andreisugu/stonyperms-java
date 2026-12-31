@@ -45,7 +45,18 @@ class VelocityHardeningTest {
         when(useOnly.hasPermission("stonyperms.use")).thenReturn(true);
         SimpleCommand.Invocation useInv = mock(SimpleCommand.Invocation.class);
         when(useInv.source()).thenReturn(useOnly);
-        assertFalse(cmd.hasPermission(useInv), "stonyperms.use alone must not pass VelocityCommand gate");
+        assertTrue(cmd.hasPermission(useInv), "stonyperms.use alone must pass VelocityCommand gate");
+
+        CommandSource infoOnly = mock(CommandSource.class);
+        when(infoOnly.hasPermission("stonyperms.info")).thenReturn(true);
+        SimpleCommand.Invocation infoInv = mock(SimpleCommand.Invocation.class);
+        when(infoInv.source()).thenReturn(infoOnly);
+        assertTrue(cmd.hasPermission(infoInv), "stonyperms.info alone must pass VelocityCommand gate");
+
+        CommandSource noNodes = mock(CommandSource.class);
+        SimpleCommand.Invocation noNodesInv = mock(SimpleCommand.Invocation.class);
+        when(noNodesInv.source()).thenReturn(noNodes);
+        assertFalse(cmd.hasPermission(noNodesInv), "players with no StonyPerms nodes must stay rejected");
 
         CommandSource writeOnly = mock(CommandSource.class);
         when(writeOnly.hasPermission("stonyperms.write")).thenReturn(true);

@@ -3,6 +3,7 @@ package dev.stonyperms.velocity;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.proxy.ConsoleCommandSource;
 import dev.stonyperms.core.cmd.CommandHandler;
+import dev.stonyperms.core.cmd.CommandPlatform;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -48,8 +49,14 @@ final class VelocityCommand implements SimpleCommand {
         if (source instanceof ConsoleCommandSource) {
             return true;
         }
-        return source.hasPermission("stonyperms.admin")
-                || source.hasPermission("stonyperms.write")
-                || source.hasPermission("stonyperms.*");
+        if (source.hasPermission("stonyperms.admin") || source.hasPermission("stonyperms.*")) {
+            return true;
+        }
+        for (String node : CommandPlatform.COMMAND_PERMISSION_NODES) {
+            if (source.hasPermission(node)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

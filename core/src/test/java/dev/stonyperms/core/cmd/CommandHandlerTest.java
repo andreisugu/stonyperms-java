@@ -84,9 +84,11 @@ class CommandHandlerTest {
             handler.execute(root, "stonyperms", new String[]{"reload"});
             assertEquals(1, platform.reloadDataCalls.get());
             assertEquals(0, platform.reloadCalls.get());
+            assertEquals(1, platform.refreshAllCalls.get(), "reloadData must refresh exactly once");
             handler.execute(root, "stonyperms", new String[]{"reloadconfig"});
             assertEquals(1, platform.reloadDataCalls.get());
             assertEquals(1, platform.reloadCalls.get());
+            assertEquals(2, platform.refreshAllCalls.get(), "reloadconfig refreshes once after the full reload");
 
             // Read nodes remain visible with the write tier disabled; mutations stay hidden.
             List<String> top = handler.tabComplete(writer, new String[]{""});
@@ -863,6 +865,23 @@ class CommandHandlerTest {
                 handler.execute(syncOnly, "sp", new String[]{"sync"});
                 assertTrue(syncOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
                 assertTrue(syncOnly.messages.getFirst().contains("standalone storage"), syncOnly.messages.toString());
+
+                // Scoped editor suggestions require the editor node in addition to subtree access.
+                FakeSender userOnly = new FakeSender("UserOnly", false, false, "stonyperms.user");
+                assertFalse(handler.tabComplete(userOnly, new String[]{"user", "Steve", ""}).contains("editor"));
+                FakeSender userEditor = new FakeSender("UserEditor", false, false, "stonyperms.user", "stonyperms.editor");
+                assertTrue(handler.tabComplete(userEditor, new String[]{"user", "Steve", ""}).contains("editor"));
+                FakeSender groupOnly = new FakeSender("GroupOnly", false, false, "stonyperms.group");
+                assertFalse(handler.tabComplete(groupOnly, new String[]{"group", "default", ""}).contains("editor"));
+                FakeSender trackOnly = new FakeSender("TrackOnly", false, false, "stonyperms.track");
+                assertFalse(handler.tabComplete(trackOnly, new String[]{"track", "ranks", ""}).contains("editor"));
+
+                // Gate intentionally authorizes import through its own node, not generic write.
+                FakeSender importOnly = new FakeSender("Importer", false, false, "stonyperms.import");
+                handler.execute(importOnly, "sp", new String[]{"import", "missing.json"});
+                assertTrue(importOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertFalse(importOnly.messages.getFirst().contains("do not have permission"),
+                        importOnly.messages.toString());
 
                 // Standalone lookup errors strip [code] (HTTP 404) bridge jargon
                 FakeSender adminLookup = new FakeSender("Admin", true, true);

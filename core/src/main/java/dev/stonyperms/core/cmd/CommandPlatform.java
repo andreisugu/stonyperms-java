@@ -15,6 +15,65 @@ public interface CommandPlatform {
 
     boolean hasWritePermission(Object sender);
 
+    /** Gate-compatible command nodes; holding any one admits the root command tree. */
+    List<String> COMMAND_PERMISSION_NODES = List.of(
+            "stonyperms.write",
+            "stonyperms.admin",
+            "stonyperms.use",
+            "stonyperms.info",
+            "stonyperms.sync",
+            "stonyperms.check",
+            "stonyperms.verbose",
+            "stonyperms.user",
+            "stonyperms.group",
+            "stonyperms.track",
+            "stonyperms.log",
+            "stonyperms.log.notify",
+            "stonyperms.listgroups",
+            "stonyperms.creategroup",
+            "stonyperms.deletegroup",
+            "stonyperms.listtracks",
+            "stonyperms.createtrack",
+            "stonyperms.deletetrack",
+            "stonyperms.editor",
+            "stonyperms.applyedits",
+            "stonyperms.tree",
+            "stonyperms.search",
+            "stonyperms.bulkupdate",
+            "stonyperms.export",
+            "stonyperms.import");
+
+    /** Maps a command literal to the node list accepted by Gate and the shared handler. */
+    static List<String> requiredNodesFor(String literal, boolean writeOnly) {
+        return switch (literal) {
+            case "status", "info", "health", "refresh" -> List.of("stonyperms.info", "stonyperms.write");
+            case "check" -> List.of("stonyperms.check", "stonyperms.write");
+            case "help", "?" -> List.of("stonyperms.use", "stonyperms.write");
+            case "reload", "reloadconfig", "sync", "networksync" -> List.of("stonyperms.sync");
+            case "search" -> List.of("stonyperms.search", "stonyperms.write");
+            case "creategroup" -> List.of("stonyperms.creategroup", "stonyperms.group", "stonyperms.write");
+            case "deletegroup" -> List.of("stonyperms.deletegroup", "stonyperms.group", "stonyperms.write");
+            case "listgroups", "groups" -> List.of("stonyperms.listgroups", "stonyperms.group", "stonyperms.write");
+            case "createtrack" -> List.of("stonyperms.createtrack", "stonyperms.track", "stonyperms.write");
+            case "deletetrack" -> List.of("stonyperms.deletetrack", "stonyperms.track", "stonyperms.write");
+            case "listtracks", "tracks" -> List.of("stonyperms.listtracks", "stonyperms.track", "stonyperms.write");
+            case "bulkupdate" -> List.of("stonyperms.bulkupdate", "stonyperms.write");
+            case "user", "u" -> List.of("stonyperms.user", "stonyperms.write");
+            case "group", "g" -> List.of("stonyperms.group", "stonyperms.write");
+            case "track", "t" -> List.of("stonyperms.track", "stonyperms.write");
+            case "log", "logs", "history" -> List.of("stonyperms.log");
+            case "editor", "ed" -> List.of("stonyperms.editor", "stonyperms.write");
+            case "applyedits", "applyedit" -> List.of("stonyperms.applyedits", "stonyperms.write");
+            case "tree" -> List.of("stonyperms.tree", "stonyperms.write");
+            case "verbose", "v" -> List.of("stonyperms.verbose", "stonyperms.write");
+            case "export" -> List.of("stonyperms.export");
+            case "import" -> List.of("stonyperms.import");
+            default -> writeOnly
+                    ? List.of("stonyperms.write")
+                    : List.of("stonyperms.use", "stonyperms.write");
+        };
+    }
+
     /**
      * Returns whether the sender holds a specific permission node
      * (for example {@code stonyperms.info} or {@code stonyperms.check}).

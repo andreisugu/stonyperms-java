@@ -391,18 +391,55 @@ public final class StonyPermsFabricMod implements ModInitializer {
         });
     }
 
-    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_ADMIN =
-            PermissionPredicates.custom(StonyPermsFabricMod::hasAdminPermission, true);
-    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_WRITE =
-            PermissionPredicates.custom(StonyPermsFabricMod::hasWritePermission, true);
-    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_ADMIN_OR_WRITE =
-            PermissionPredicates.custom(
-                    ctx -> hasAdminPermission(ctx) || hasWritePermission(ctx), true);
+    private static final java.util.function.Predicate<CommandSourceStack> REQUIRE_ANY_COMMAND =
+            PermissionPredicates.custom(StonyPermsFabricMod::hasAnyCommandPermission, true);
+
+    static List<String> requiredNodesFor(String literal, boolean writeOnly) {
+        return CommandPlatform.requiredNodesFor(literal, writeOnly);
+    }
+
+    private static java.util.function.Predicate<CommandSourceStack> requirementFor(
+            String literal, boolean writeOnly) {
+        List<String> nodes = requiredNodesFor(literal, writeOnly);
+        return PermissionPredicates.custom(ctx -> hasAnyNodePermission(ctx, nodes), true);
+    }
+
+    private static boolean hasAnyCommandPermission(PermissionContext ctx) {
+        return hasAnyNodePermission(ctx, CommandPlatform.COMMAND_PERMISSION_NODES);
+    }
+
+    private static boolean hasAnyNodePermission(PermissionContext ctx, List<String> nodes) {
+        if (ctx == null || ctx.type() != PermissionContext.Type.PLAYER) {
+            return true;
+        }
+        FabricRuntime current = runtime;
+        MinecraftServer srv = ctx.get(PermissionContext.SERVER);
+        if (srv == null && current != null) {
+            srv = current.server();
+        }
+        ServerPlayer player = resolvePlayer(ctx, srv);
+        if (player == null) {
+            return false;
+        }
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        if (Permissions.check(player, "stonyperms.admin", false)
+                || Permissions.check(player, "stonyperms.*", false)) {
+            return true;
+        }
+        for (String node : nodes) {
+            if (Permissions.check(player, node, false)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(
             String cmdLabel) {
         return Commands.literal(cmdLabel)
-                .requires(REQUIRE_ADMIN_OR_WRITE)
+                .requires(REQUIRE_ANY_COMMAND)
                 .executes(context -> {
                     FabricRuntime current = runtime;
                     if (current == null) {
@@ -414,14 +451,14 @@ public final class StonyPermsFabricMod implements ModInitializer {
                     return 1;
                 })
                 .then(Commands.literal("status")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> dispatchShared(context, cmdLabel, "status", "")))
                 .then(Commands.literal("info")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> dispatchShared(context, cmdLabel, "info", "")))
                 .then(sharedSubtree(cmdLabel, "health", false))
                 .then(Commands.literal("refresh")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> {
                             FabricRuntime current = runtime;
                             if (current == null) {
@@ -445,7 +482,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
                                     return 1;
                                 })))
                 .then(Commands.literal("check")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("check", false))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("permission", StringArgument.greedyString())
                                         .executes(context -> {
@@ -506,9 +543,7 @@ public final class StonyPermsFabricMod implements ModInitializer {
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> sharedSubtree(
             String cmdLabel, String literal, boolean writeOnly) {
         var builder = Commands.literal(literal);
-        if (writeOnly) {
-            builder.requires(REQUIRE_WRITE);
-        }
+        builder.requires(requirementFor(literal, writeOnly));
         return builder
                 .executes(context -> dispatchShared(context, cmdLabel, literal, ""))
                 .then(Commands.argument("args", StringArgument.greedyString())

@@ -310,8 +310,8 @@ public final class StonyPermsVelocityPlugin {
         } else {
             newBackend = new StonyPermsClient(
                     newConfig.bridgeUrl(),
-                    newConfig.bridgeToken(),
-                    newConfig.bridgeWriteToken(),
+                    newConfig.bridgeReadTokens(),
+                    newConfig.bridgeWriteTokens(),
                     Duration.ofMillis(newConfig.bridgeConnectTimeoutMs()),
                     Duration.ofMillis(newConfig.bridgeRequestTimeoutMs()));
             return finishReloadCutover(newConfig, newBackend, null, null, null);

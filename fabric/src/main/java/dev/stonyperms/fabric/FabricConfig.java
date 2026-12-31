@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -34,7 +36,35 @@ public record FabricConfig(
         boolean debug,
         int connectTimeoutMs,
         int requestTimeoutMs,
-        StandaloneConfig standalone) {
+        StandaloneConfig standalone,
+        List<String> readTokens,
+        List<String> writeTokens) {
+    public FabricConfig {
+        readTokens = normalizeTokenList(readTokens, token);
+        writeTokens = normalizeTokenList(writeTokens, writeToken);
+        token = readTokens.isEmpty() ? "" : readTokens.getFirst();
+        writeToken = writeTokens.isEmpty() ? "" : writeTokens.getFirst();
+    }
+
+    /** Trims/blanks/dedupes a rotation list, falling back to the primary token. */
+    private static List<String> normalizeTokenList(List<String> tokens, String primary) {
+        List<String> out = new ArrayList<>();
+        if (tokens != null) {
+            for (String raw : tokens) {
+                if (raw == null) {
+                    continue;
+                }
+                String token = raw.trim();
+                if (!token.isEmpty() && !out.contains(token)) {
+                    out.add(token);
+                }
+            }
+        }
+        if (out.isEmpty() && primary != null && !primary.isBlank()) {
+            out.add(primary.trim());
+        }
+        return List.copyOf(out);
+    }
 
     public enum Mode {
         BRIDGE,
@@ -62,7 +92,7 @@ public record FabricConfig(
             int requestTimeoutMs) {
         this(Mode.BRIDGE, apiUrl, token, "", serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, true, false, "", true, 1000L, 30_000L,
-                true, true, DisplayFormat.DEFAULT_CHAT_FORMAT, debug, connectTimeoutMs, requestTimeoutMs, null);
+                true, true, DisplayFormat.DEFAULT_CHAT_FORMAT, debug, connectTimeoutMs, requestTimeoutMs, null, null, null);
     }
 
     /** Backward-compatible 17-arg constructor. */
@@ -87,7 +117,7 @@ public record FabricConfig(
         this(Mode.BRIDGE, apiUrl, token, writeToken, serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, applyToOps, writeEnabled, defaultActor, sseEnabled, sseReconnectMinMs,
                 sseReconnectMaxMs, true, true, DisplayFormat.DEFAULT_CHAT_FORMAT, debug,
-                connectTimeoutMs, requestTimeoutMs, null);
+                connectTimeoutMs, requestTimeoutMs, null, null, null);
     }
 
     /** Backward-compatible 20-arg constructor. */
@@ -115,7 +145,7 @@ public record FabricConfig(
         this(Mode.BRIDGE, apiUrl, token, writeToken, serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, applyToOps, writeEnabled, defaultActor, sseEnabled, sseReconnectMinMs,
                 sseReconnectMaxMs, displayEnabled, chatEnabled, chatFormat, debug,
-                connectTimeoutMs, requestTimeoutMs, null);
+                connectTimeoutMs, requestTimeoutMs, null, null, null);
     }
 
     public boolean isStandalone() {
@@ -187,7 +217,9 @@ public record FabricConfig(
                     loaded.debug(),
                     loaded.connectTimeoutMs(),
                     loaded.requestTimeoutMs(),
-                    loaded.standalone());
+                    loaded.standalone(),
+                    loaded.readTokens(),
+                    loaded.writeTokens());
         } catch (CanonicalAdapterConfig.ParseException error) {
             throw new ConfigException(error.getMessage(), error);
         }

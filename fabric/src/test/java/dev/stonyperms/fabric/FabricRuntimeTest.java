@@ -114,7 +114,7 @@ class FabricRuntimeTest {
                 null, "", "", "smp",
                 30, 300, true, true, true, true, "",
                 false, 1000L, 30_000L, false, false, "{prefix}{name}: {message}",
-                false, 1500, 2500, st);
+                false, 1500, 2500, st, List.of(), List.of());
 
         List<String> events = new ArrayList<>();
         StonyPermsEvents.CHANGE_RECEIVED.register(ev -> events.add(ev.type()));
@@ -153,7 +153,7 @@ class FabricRuntimeTest {
                 null, "", "", "smp",
                 30, 300, true, true, true, true, "",
                 false, 1000L, 30_000L, false, false, "{prefix}{name}: {message}",
-                false, 1500, 2500, st);
+                false, 1500, 2500, st, List.of(), List.of());
 
         UUID id = UUID.randomUUID();
         try (FabricRuntime rt = new FabricRuntime(cfg, LoggerFactory.getLogger("test"))) {

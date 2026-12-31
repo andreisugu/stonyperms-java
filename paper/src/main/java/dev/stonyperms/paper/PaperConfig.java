@@ -17,6 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -42,7 +44,36 @@ public record PaperConfig(
         String chatFormat,
         boolean tablistEnabled,
         boolean debug,
-        StandaloneConfig standalone) {
+        StandaloneConfig standalone,
+        List<String> readTokens,
+        List<String> writeTokens) {
+
+    public PaperConfig {
+        readTokens = normalizeTokenList(readTokens, token);
+        writeTokens = normalizeTokenList(writeTokens, writeToken);
+        token = readTokens.isEmpty() ? "" : readTokens.getFirst();
+        writeToken = writeTokens.isEmpty() ? "" : writeTokens.getFirst();
+    }
+
+    /** Trims/blanks/dedupes a rotation list, falling back to the primary token. */
+    private static List<String> normalizeTokenList(List<String> tokens, String primary) {
+        List<String> out = new ArrayList<>();
+        if (tokens != null) {
+            for (String raw : tokens) {
+                if (raw == null) {
+                    continue;
+                }
+                String token = raw.trim();
+                if (!token.isEmpty() && !out.contains(token)) {
+                    out.add(token);
+                }
+            }
+        }
+        if (out.isEmpty() && primary != null && !primary.isBlank()) {
+            out.add(primary.trim());
+        }
+        return List.copyOf(out);
+    }
 
     public enum Mode {
         BRIDGE,
@@ -64,7 +95,7 @@ public record PaperConfig(
             boolean debug) {
         this(Mode.BRIDGE, apiUrl, token, "", serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, applyToOps, false, "", true, 1000L, 30_000L, true, true,
-                true, DisplayFormat.DEFAULT_CHAT_FORMAT, true, debug, null);
+                true, DisplayFormat.DEFAULT_CHAT_FORMAT, true, debug, null, null, null);
     }
 
     /** Backward-compatible 17-arg constructor. */
@@ -89,7 +120,7 @@ public record PaperConfig(
         this(Mode.BRIDGE, apiUrl, token, writeToken, serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, applyToOps, writeEnabled, defaultActor, sseEnabled, sseReconnectMinMs,
                 sseReconnectMaxMs, integrationsPlaceholderApi, integrationsVault,
-                true, DisplayFormat.DEFAULT_CHAT_FORMAT, true, debug, null);
+                true, DisplayFormat.DEFAULT_CHAT_FORMAT, true, debug, null, null, null);
     }
 
     /** Backward-compatible 20-arg constructor. */
@@ -117,7 +148,7 @@ public record PaperConfig(
         this(Mode.BRIDGE, apiUrl, token, writeToken, serverName, refreshSeconds, staleGraceSeconds, failClosed,
                 useStaleOnError, applyToOps, writeEnabled, defaultActor, sseEnabled, sseReconnectMinMs,
                 sseReconnectMaxMs, integrationsPlaceholderApi, integrationsVault,
-                chatEnabled, chatFormat, tablistEnabled, debug, null);
+                chatEnabled, chatFormat, tablistEnabled, debug, null, null, null);
     }
 
     public boolean isStandalone() {
@@ -153,6 +184,8 @@ public record PaperConfig(
         URI apiUrl = null;
         String token = "";
         String writeToken = "";
+        List<String> readTokens = List.of();
+        List<String> writeTokens = List.of();
         boolean writeEnabled;
         boolean sseEnabled;
         StandaloneConfig standaloneCfg = null;
@@ -251,29 +284,36 @@ public record PaperConfig(
 
             String inlineToken = firstNonBlankString(config, "", "bridge.token", "api.token");
             String tokenFile = firstNonBlankString(config, "", "bridge.token-file", "api.token-file");
-            token = resolveRequiredToken(
+            readTokens = resolveRequiredTokens(
                     inlineToken,
                     tokenFile,
                     dataFolder,
                     envToken,
                     "STONYPERMS_TOKEN, bridge.token, or bridge.token-file");
-            validateTokenFormat(token, "API token");
+            token = readTokens.getFirst();
+            for (String readToken : readTokens) {
+                validateTokenFormat(readToken, "API token");
+            }
 
             writeEnabled = firstBool(config, false, "bridge.write-enabled", "write.enabled");
             if (writeEnabled) {
                 String inlineWriteToken = firstNonBlankString(config, "", "bridge.write-token", "api.write-token");
                 String writeTokenFile = firstNonBlankString(config, "", "bridge.write-token-file", "api.write-token-file");
-                writeToken = resolveOptionalToken(
+                writeTokens = resolveOptionalTokens(
                         inlineWriteToken,
                         writeTokenFile,
                         dataFolder,
                         envWriteToken);
-                if (writeToken.isBlank()) {
+                if (writeTokens.isEmpty()) {
                     throw new PaperConfigException(
                             "bridge.write-enabled is true but no write token was found: set STONYPERMS_WRITE_TOKEN, bridge.write-token, or bridge.write-token-file");
                 }
-                validateTokenFormat(writeToken, "API write token");
-                if (HttpServerConfig.constantTimeEquals(token, writeToken)) {
+                writeToken = writeTokens.getFirst();
+                for (String writeTok : writeTokens) {
+                    validateTokenFormat(writeTok, "API write token");
+                }
+                boolean overlap = writeTokens.stream().anyMatch(readTokens::contains);
+                if (overlap || HttpServerConfig.constantTimeEquals(token, writeToken)) {
                     throw new PaperConfigException("API read and write tokens must be distinct");
                 }
             }
@@ -313,7 +353,9 @@ public record PaperConfig(
                 DisplayFormat.normalizeChatFormat(config.getString("chat.format", DisplayFormat.DEFAULT_CHAT_FORMAT)),
                 displayEnabled,
                 config.getBoolean("debug", false),
-                standaloneCfg);
+                standaloneCfg,
+                readTokens,
+                writeTokens);
     }
 
     private static boolean firstBool(FileConfiguration config, boolean fallback, String... paths) {
@@ -374,21 +416,21 @@ public record PaperConfig(
         return serverName.isEmpty() ? "paper" : "paper:" + serverName;
     }
 
-    private static String resolveRequiredToken(
+    private static List<String> resolveRequiredTokens(
             String inline, String tokenFile, Path dataFolder, String envToken, String hint)
             throws PaperConfigException {
-        String resolved = resolveOptionalToken(inline, tokenFile, dataFolder, envToken);
+        List<String> resolved = resolveOptionalTokens(inline, tokenFile, dataFolder, envToken);
         if (resolved.isEmpty()) {
             throw new PaperConfigException("no API token: set " + hint);
         }
         return resolved;
     }
 
-    private static String resolveOptionalToken(
+    private static List<String> resolveOptionalTokens(
             String inline, String tokenFile, Path dataFolder, String envToken)
             throws PaperConfigException {
         if (envToken != null && !envToken.isBlank()) {
-            return HttpServerConfig.parseFirstTokenLine(envToken);
+            return HttpServerConfig.parseTokenLines(envToken);
         }
         if (tokenFile != null && !tokenFile.isBlank()) {
             Path path = resolvePath(dataFolder, tokenFile.trim(), "token-file");
@@ -396,15 +438,15 @@ public record PaperConfig(
                 throw new PaperConfigException("token file not found or unreadable: " + path);
             }
             try {
-                return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
+                return HttpServerConfig.parseTokenLines(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new PaperConfigException("cannot read token file: " + path, error);
             }
         }
         if (inline != null && !inline.isBlank()) {
-            return inline.trim();
+            return List.of(inline.trim());
         }
-        return "";
+        return List.of();
     }
 
     private static Path resolvePath(Path baseDir, String raw, String field) throws PaperConfigException {

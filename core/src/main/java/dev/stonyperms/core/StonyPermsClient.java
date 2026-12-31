@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
@@ -44,7 +46,9 @@ public final class StonyPermsClient implements StonyPermsBackend {
 
     private final URI baseUri;
     private final String readToken;
+    private final List<String> readTokens;
     private final String writeToken;
+    private final List<String> writeTokens;
     private final Duration connectTimeout;
     private final Duration requestTimeout;
     private final Path dataDir;
@@ -52,7 +56,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
     public StonyPermsClient(URI baseUri, String readToken, Duration connectTimeout, Duration requestTimeout) {
-        this(baseUri, readToken, null, connectTimeout, requestTimeout, null);
+        this(baseUri, readToken, null, connectTimeout, requestTimeout);
     }
 
     public StonyPermsClient(
@@ -61,7 +65,37 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String writeToken,
             Duration connectTimeout,
             Duration requestTimeout) {
-        this(baseUri, readToken, writeToken, connectTimeout, requestTimeout, null);
+        this(baseUri,
+                readToken == null ? List.of() : List.of(readToken),
+                writeToken == null ? List.of() : List.of(writeToken),
+                connectTimeout, requestTimeout, null);
+    }
+
+    /** Trims, drops blanks, and de-duplicates a rotation token list, preserving order. */
+    private static List<String> normalizeTokenList(List<String> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String raw : tokens) {
+            if (raw == null) {
+                continue;
+            }
+            String token = raw.trim();
+            if (!token.isEmpty() && !out.contains(token)) {
+                out.add(token);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    public StonyPermsClient(
+            URI baseUri,
+            List<String> readTokens,
+            List<String> writeTokens,
+            Duration connectTimeout,
+            Duration requestTimeout) {
+        this(baseUri, readTokens, writeTokens, connectTimeout, requestTimeout, null);
     }
 
     public StonyPermsClient(
@@ -71,10 +105,24 @@ public final class StonyPermsClient implements StonyPermsBackend {
             Duration connectTimeout,
             Duration requestTimeout,
             Path dataDir) {
+        this(baseUri,
+                readToken == null ? List.of() : List.of(readToken),
+                writeToken == null ? List.of() : List.of(writeToken),
+                connectTimeout, requestTimeout, dataDir);
+    }
+
+    public StonyPermsClient(
+            URI baseUri,
+            List<String> readTokens,
+            List<String> writeTokens,
+            Duration connectTimeout,
+            Duration requestTimeout,
+            Path dataDir) {
         if (baseUri == null) {
             throw new IllegalArgumentException("baseUri is required");
         }
-        if (readToken == null || readToken.isBlank()) {
+        List<String> reads = normalizeTokenList(readTokens);
+        if (reads.isEmpty()) {
             throw new IllegalArgumentException("token is required");
         }
         String base = baseUri.toString();
@@ -82,8 +130,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             base = base.substring(0, base.length() - 1);
         }
         this.baseUri = URI.create(base);
-        this.readToken = readToken.trim();
-        this.writeToken = (writeToken == null || writeToken.isBlank()) ? null : writeToken.trim();
+        this.readTokens = reads;
+        this.readToken = reads.getFirst();
+        List<String> writes = normalizeTokenList(writeTokens);
+        this.writeTokens = writes;
+        this.writeToken = writes.isEmpty() ? null : writes.getFirst();
         this.connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;
         this.requestTimeout = requestTimeout == null ? Duration.ofSeconds(3) : requestTimeout;
         this.dataDir = dataDir;
@@ -110,7 +161,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
     // -------------------------------------------------------------------------
 
     public HealthInfo fetchHealth() throws IOException, InterruptedException {
-        HttpResponse<String> response = send(readRequest("/v1/health").GET().build());
+        HttpResponse<String> response = send(readRequest("/v1/health").GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -128,12 +179,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("uuid is required");
         }
         String path = "/v1/players/" + uuid + contextQuery(contexts);
-        HttpRequest.Builder builder = readRequest(path).GET();
+        RequestBuilder builder = readRequest(path).GET();
         if (etag != null && !etag.isBlank()) {
             builder.header("If-None-Match", etag);
         }
 
-        HttpResponse<String> response = send(builder.build());
+        HttpResponse<String> response = send(builder);
         String responseEtag = response.headers().firstValue("ETag").orElse(null);
         if (response.statusCode() == 304) {
             return new FetchResult(null, responseEtag != null ? responseEtag : etag, true);
@@ -161,10 +212,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (contexts != null && !contexts.isEmpty()) {
             body.put("contexts", contexts);
         }
-        HttpRequest request = readRequest("/v1/players/batch")
+        RequestBuilder request = readRequest("/v1/players/batch")
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8))
-                .build();
+                ;
         HttpResponse<String> response = send(request);
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
@@ -193,7 +244,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
 
     @Override
     public long fetchRevision() throws IOException, InterruptedException {
-        HttpResponse<String> response = send(readRequest("/v1/revision").GET().build());
+        HttpResponse<String> response = send(readRequest("/v1/revision").GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -209,10 +260,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         body.put("server", server);
         body.put("permissions", permissions == null ? List.of() : permissions);
         body.put("contexts", contexts == null ? Map.of() : contexts);
-        HttpRequest request = readRequest("/v1/backends/catalog")
+        RequestBuilder request = readRequest("/v1/backends/catalog")
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = send(request);
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
@@ -231,10 +282,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (contexts != null && !contexts.isEmpty()) {
             body.put("contexts", contexts);
         }
-        HttpRequest request = readRequest("/v1/check")
+        RequestBuilder request = readRequest("/v1/check")
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(body), StandardCharsets.UTF_8))
-                .build();
+                ;
         HttpResponse<String> response = send(request);
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
@@ -259,7 +310,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             query.add("limit=" + limit);
         }
         String suffix = query.length() == 0 ? "" : "?" + query;
-        HttpResponse<String> response = send(readRequest("/v1/users" + suffix).GET().build());
+        HttpResponse<String> response = send(readRequest("/v1/users" + suffix).GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -273,7 +324,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("user identifier is required");
         }
         HttpResponse<String> response = send(
-                readRequest("/v1/users/" + encodePathSegment(idOrName.trim())).GET().build());
+                readRequest("/v1/users/" + encodePathSegment(idOrName.trim())).GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -285,7 +336,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("username is required");
         }
         HttpResponse<String> response = send(
-                readRequest("/v1/users/by-name/" + encodePathSegment(username.trim())).GET().build());
+                readRequest("/v1/users/by-name/" + encodePathSegment(username.trim())).GET());
         if (response.statusCode() == 404) {
             return Optional.empty();
         }
@@ -303,7 +354,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         String ctx = Contexts.key(contexts);
         String query = ctx.isEmpty() ? "?effective=true" : "?effective=true&" + ctx;
         HttpResponse<String> response = send(
-                readRequest("/v1/users/by-name/" + encodePathSegment(username.trim()) + query).GET().build());
+                readRequest("/v1/users/by-name/" + encodePathSegment(username.trim()) + query).GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -311,7 +362,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
     }
 
     public List<GroupRecord> fetchGroups() throws IOException, InterruptedException {
-        HttpResponse<String> response = send(readRequest("/v1/groups").GET().build());
+        HttpResponse<String> response = send(readRequest("/v1/groups").GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -326,7 +377,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("group name is required");
         }
         HttpResponse<String> response = send(
-                readRequest("/v1/groups/" + encodePathSegment(name.trim())).GET().build());
+                readRequest("/v1/groups/" + encodePathSegment(name.trim())).GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -338,7 +389,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("group name is required");
         }
         HttpResponse<String> response = send(
-                readRequest("/v1/groups/" + encodePathSegment(name.trim()) + "/members").GET().build());
+                readRequest("/v1/groups/" + encodePathSegment(name.trim()) + "/members").GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -349,7 +400,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
     }
 
     public List<TrackRecord> fetchTracks() throws IOException, InterruptedException {
-        HttpResponse<String> response = send(readRequest("/v1/tracks").GET().build());
+        HttpResponse<String> response = send(readRequest("/v1/tracks").GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -364,7 +415,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throw new IllegalArgumentException("track name is required");
         }
         HttpResponse<String> response = send(
-                readRequest("/v1/tracks/" + encodePathSegment(name.trim())).GET().build());
+                readRequest("/v1/tracks/" + encodePathSegment(name.trim())).GET());
         if (response.statusCode() != 200) {
             throw failure(response.statusCode(), response.body());
         }
@@ -394,10 +445,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
             body.put("primaryGroup", primaryGroup.trim());
         }
         body.put("createOffline", createOffline);
-        HttpRequest request = writeRequest("/v1/users", actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/users", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200, 201);
         JsonObject obj = parseObject(response.body(), "ensure user");
         requireObject(obj, "user", "ensure user");
@@ -416,9 +467,9 @@ public final class StonyPermsClient implements StonyPermsBackend {
     public DeleteUserOutcome deleteUserWithResult(String idOrName, String actor, String idempotencyKey)
             throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest("/v1/users/" + encodePathSegment(requireId(idOrName, "user")), actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/users/" + encodePathSegment(requireId(idOrName, "user")), actor, idempotencyKey)
                 .DELETE()
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         DeleteResponse parsed = gson.fromJson(parseObject(response.body(), "delete user"), DeleteResponse.class);
         UUID deletedUuid = null;
@@ -459,11 +510,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (setPrimary) {
             body.put("setPrimary", true);
         }
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/parents", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -487,7 +538,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         String path = appendQueryParam("/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/parents/" + encodePathSegment(requireId(group, "group"))
                 + contextQuery(contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -495,11 +546,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throws IOException, InterruptedException {
         requireWriteToken();
         Map<String, Object> body = Map.of("group", requireId(group, "group"));
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/primary-group", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .PUT(jsonBody(body))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -527,11 +578,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
         Map<String, Object> body = permissionBody(key, value, durationSeconds, expiry, contexts, modifier);
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/permissions", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -554,7 +605,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = appendQueryParam("/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/permissions" + keyAndContextQuery(requireId(key, "permission"), contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -575,13 +626,13 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                         + "/meta/" + encodePathSegment(requireId(key, "meta key")),
                 actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .PUT(jsonBody(metaBody(value, durationSeconds, expiry, contexts, modifier)))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -601,7 +652,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         String path = appendQueryParam("/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/meta/" + encodePathSegment(requireId(key, "meta key"))
                 + contextQuery(contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -629,11 +680,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/prefixes", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(affixBody(priority, value, durationSeconds, expiry, contexts, mode, modifier)))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -653,7 +704,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = affixDeletePath("/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/prefixes/" + priority, value, contexts, tempOnly);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -681,11 +732,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/suffixes", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(affixBody(priority, value, durationSeconds, expiry, contexts, mode, modifier)))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -705,7 +756,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = affixDeletePath("/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/suffixes/" + priority, value, contexts, tempOnly);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -724,11 +775,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throws IOException, InterruptedException {
         requireWriteToken();
         String suffix = promote ? "/promote" : "/demote";
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + suffix, actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(Map.of("track", requireId(track, "track"))))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         JsonObject object = parseObject(response.body(), "track action");
         requireObject(object, "user", "track action");
@@ -744,11 +795,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
         } else {
             publisher = jsonBody(Map.of("scope", scope.trim()));
         }
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/clear", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(publisher)
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -759,11 +810,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (operations == null || operations.isEmpty()) {
             throw new IllegalArgumentException("operations must contain at least one item");
         }
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/batch", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(Map.of("operations", operations)))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         JsonObject object = parseObject(response.body(), "user batch");
         requireObject(object, "user", "user batch");
@@ -783,10 +834,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (displayName != null && !displayName.isEmpty()) {
             body.put("displayName", displayName);
         }
-        HttpRequest request = writeRequest("/v1/groups", actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/groups", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200, 201);
         GroupResponse parsed = parseGroupResponse(response.body());
         return MutationResult.forGroup(parsed.revision, isReplayed(response), response.statusCode() == 201, parsed.group);
@@ -806,19 +857,19 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (displayName != null) {
             body.put("displayName", displayName);
         }
-        HttpRequest request = writeRequest("/v1/groups/" + encodePathSegment(requireId(name, "group")), actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/groups/" + encodePathSegment(requireId(name, "group")), actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .method("PATCH", jsonBody(body))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
     public MutationResult deleteGroup(String name, String actor, String idempotencyKey)
             throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest("/v1/groups/" + encodePathSegment(requireId(name, "group")), actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/groups/" + encodePathSegment(requireId(name, "group")), actor, idempotencyKey)
                 .DELETE()
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         DeleteResponse parsed = gson.fromJson(parseObject(response.body(), "delete group"), DeleteResponse.class);
         return MutationResult.forDelete(parsed.revision, isReplayed(response), parsed.deleted);
@@ -847,11 +898,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group")) + "/permissions", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(permissionBody(key, value, durationSeconds, expiry, contexts, modifier)))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -874,7 +925,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = appendQueryParam("/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/permissions" + keyAndContextQuery(requireId(key, "permission"), contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
@@ -900,11 +951,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (contexts != null && !contexts.isEmpty()) {
             body.put("contexts", contexts);
         }
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group")) + "/parents", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -928,7 +979,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         String path = appendQueryParam("/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/parents/" + encodePathSegment(requireId(parentGroup, "parent group"))
                 + contextQuery(contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
@@ -949,13 +1000,13 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group"))
                         + "/meta/" + encodePathSegment(requireId(key, "meta key")),
                 actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .PUT(jsonBody(metaBody(value, durationSeconds, expiry, contexts, modifier)))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -975,7 +1026,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         String path = appendQueryParam("/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/meta/" + encodePathSegment(requireId(key, "meta key"))
                 + contextQuery(contexts), tempOnly ? "tempOnly=true" : null);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
@@ -1003,11 +1054,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group")) + "/prefixes", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(affixBody(priority, value, durationSeconds, expiry, contexts, mode, modifier)))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -1027,7 +1078,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = affixDeletePath("/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/prefixes/" + priority, value, contexts, tempOnly);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
@@ -1055,11 +1106,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             String actor,
             String idempotencyKey) throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group")) + "/suffixes", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(affixBody(priority, value, durationSeconds, expiry, contexts, mode, modifier)))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -1079,12 +1130,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = affixDeletePath("/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/suffixes/" + priority, value, contexts, tempOnly);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
     public SearchResultRecord search(String query) throws IOException, InterruptedException {
-        HttpRequest request = readRequest("/v1/search?q=" + Contexts.encode(requireId(query, "query"))).GET().build();
+        RequestBuilder request = readRequest("/v1/search?q=" + Contexts.encode(requireId(query, "query"))).GET();
         HttpResponse<String> response = sendExpecting(request, 200);
         return gson.fromJson(parseObject(response.body(), "search"), SearchResultRecord.class);
     }
@@ -1106,10 +1157,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (value != null) body.put("value", value);
         if (constraints != null && !constraints.isEmpty()) body.put("constraints", constraints);
         body.put("dryRun", dryRun);
-        HttpRequest request = writeRequest("/v1/bulkupdate", actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/bulkupdate", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         return gson.fromJson(parseObject(response.body(), "bulkupdate"), BulkUpdateSummaryRecord.class);
     }
@@ -1121,12 +1172,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("group", requireId(group, "group"));
         if (contexts != null && !contexts.isEmpty()) body.put("contexts", contexts);
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/users/" + encodePathSegment(requireId(idOrName, "user")) + "/tracks/" + encodePathSegment(requireId(track, "track")),
                 actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         return executeUserMutation(request);
     }
 
@@ -1136,7 +1187,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = "/v1/users/" + encodePathSegment(requireId(idOrName, "user"))
                 + "/tracks/" + encodePathSegment(requireId(track, "track")) + contextQuery(contexts);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeUserMutation(request);
     }
 
@@ -1147,12 +1198,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("group", requireId(group, "group"));
         if (contexts != null && !contexts.isEmpty()) body.put("contexts", contexts);
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/groups/" + encodePathSegment(requireId(name, "group")) + "/tracks/" + encodePathSegment(requireId(track, "track")),
                 actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         return executeGroupMutation(request);
     }
 
@@ -1162,7 +1213,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
         requireWriteToken();
         String path = "/v1/groups/" + encodePathSegment(requireId(name, "group"))
                 + "/tracks/" + encodePathSegment(requireId(track, "track")) + contextQuery(contexts);
-        HttpRequest request = writeRequest(path, actor, idempotencyKey).DELETE().build();
+        RequestBuilder request = writeRequest(path, actor, idempotencyKey).DELETE();
         return executeGroupMutation(request);
     }
 
@@ -1175,10 +1226,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", requireId(name, "track"));
         body.put("groups", groups == null ? List.of() : groups);
-        HttpRequest request = writeRequest("/v1/tracks", actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/tracks", actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200, 201);
         TrackResponse parsed = parseTrackResponse(response.body());
         return MutationResult.forTrack(parsed.revision, isReplayed(response), response.statusCode() == 201, parsed.track);
@@ -1189,11 +1240,11 @@ public final class StonyPermsClient implements StonyPermsBackend {
             throws IOException, InterruptedException {
         requireWriteToken();
         Map<String, Object> body = Map.of("groups", groups == null ? List.of() : groups);
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/tracks/" + encodePathSegment(requireId(name, "track")), actor, idempotencyKey)
                 .header("Content-Type", "application/json")
                 .PUT(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         TrackResponse parsed = parseTrackResponse(response.body());
         return MutationResult.forTrack(parsed.revision, isReplayed(response), false, parsed.track);
@@ -1202,10 +1253,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
     public MutationResult deleteTrack(String name, String actor, String idempotencyKey)
             throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest(
+        RequestBuilder request = writeRequest(
                 "/v1/tracks/" + encodePathSegment(requireId(name, "track")), actor, idempotencyKey)
                 .DELETE()
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         DeleteResponse parsed = gson.fromJson(parseObject(response.body(), "delete track"), DeleteResponse.class);
         return MutationResult.forDelete(parsed.revision, isReplayed(response), parsed.deleted);
@@ -1230,7 +1281,7 @@ public final class StonyPermsClient implements StonyPermsBackend {
             query.add("actor=" + Contexts.encode(actor.trim()));
         }
         String suffix = query.length() == 0 ? "" : "?" + query;
-        HttpRequest request = writeRequest("/v1/logs" + suffix, null, null).GET().build();
+        RequestBuilder request = writeRequest("/v1/logs" + suffix, null, null).GET();
         HttpResponse<String> response = sendExpecting(request, 200);
         JsonObject object = parseObject(response.body(), "logs");
         requireArray(object, "logs", "logs");
@@ -1241,9 +1292,9 @@ public final class StonyPermsClient implements StonyPermsBackend {
     public MutationResult triggerRemoteReload(String actor, String idempotencyKey)
             throws IOException, InterruptedException {
         requireWriteToken();
-        HttpRequest request = writeRequest("/v1/reload", actor, idempotencyKey)
+        RequestBuilder request = writeRequest("/v1/reload", actor, idempotencyKey)
                 .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, 200);
         ReloadResponse parsed = gson.fromJson(parseObject(response.body(), "reload"), ReloadResponse.class);
         return MutationResult.forReload(parsed.revision, isReplayed(response), parsed.reloaded);
@@ -1269,10 +1320,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (extraContexts != null && !extraContexts.isEmpty()) body.put("extraContexts", extraContexts);
 
         Duration timeout = webSessionTimeout();
-        HttpRequest request = writeRequest("/v1/editor/sessions", actor, null, timeout)
+        RequestBuilder request = writeRequest("/v1/editor/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "editor session");
         require(obj, "token", "editor session");
@@ -1288,10 +1339,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (actor != null && !actor.isBlank()) body.put("actor", actor.trim());
 
         Duration timeout = webSessionTimeout();
-        HttpRequest request = writeRequest("/v1/editor/applyedits", actor, null, timeout)
+        RequestBuilder request = writeRequest("/v1/editor/applyedits", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, timeout, 200);
         return gson.fromJson(parseObject(response.body(), "apply edits"), EditorApplyResult.class);
     }
@@ -1332,10 +1383,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (contexts != null && !contexts.isEmpty()) body.put("contexts", contexts);
 
         Duration timeout = webSessionTimeout();
-        HttpRequest request = writeRequest("/v1/tree/sessions", actor, null, timeout)
+        RequestBuilder request = writeRequest("/v1/tree/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "tree session");
         require(obj, "token", "tree session");
@@ -1351,10 +1402,10 @@ public final class StonyPermsClient implements StonyPermsBackend {
         if (commandAlias != null && !commandAlias.isBlank()) body.put("commandAlias", commandAlias.trim());
 
         Duration timeout = webSessionTimeout();
-        HttpRequest request = writeRequest("/v1/verbose/sessions", actor, null, timeout)
+        RequestBuilder request = writeRequest("/v1/verbose/sessions", actor, null, timeout)
                 .header("Content-Type", "application/json")
                 .POST(jsonBody(body))
-                .build();
+                ;
         HttpResponse<String> response = sendExpecting(request, timeout, 200, 201);
         JsonObject obj = parseObject(response.body(), "verbose session");
         require(obj, "token", "verbose session");
@@ -1372,13 +1423,13 @@ public final class StonyPermsClient implements StonyPermsBackend {
         }
     }
 
-    private MutationResult executeUserMutation(HttpRequest request) throws IOException, InterruptedException {
+    private MutationResult executeUserMutation(RequestBuilder request) throws IOException, InterruptedException {
         HttpResponse<String> response = sendExpecting(request, 200);
         UserRecordResponse parsed = parseUserRecordResponse(response.body());
         return MutationResult.forUser(parsed.revision, isReplayed(response), parsed.user);
     }
 
-    private MutationResult executeGroupMutation(HttpRequest request) throws IOException, InterruptedException {
+    private MutationResult executeGroupMutation(RequestBuilder request) throws IOException, InterruptedException {
         HttpResponse<String> response = sendExpecting(request, 200);
         GroupResponse parsed = parseGroupResponse(response.body());
         return MutationResult.forGroup(parsed.revision, isReplayed(response), false, parsed.group);
@@ -1388,12 +1439,12 @@ public final class StonyPermsClient implements StonyPermsBackend {
         return requestTimeout.compareTo(MIN_WEB_SESSION_TIMEOUT) < 0 ? MIN_WEB_SESSION_TIMEOUT : requestTimeout;
     }
 
-    private HttpResponse<String> sendExpecting(HttpRequest request, int... expectedStatuses)
+    private HttpResponse<String> sendExpecting(RequestBuilder request, int... expectedStatuses)
             throws IOException, InterruptedException {
         return sendExpecting(request, requestTimeout, expectedStatuses);
     }
 
-    private HttpResponse<String> sendExpecting(HttpRequest request, Duration timeout, int... expectedStatuses)
+    private HttpResponse<String> sendExpecting(RequestBuilder request, Duration timeout, int... expectedStatuses)
             throws IOException, InterruptedException {
         HttpResponse<String> response = send(request, timeout);
         for (int status : expectedStatuses) {
@@ -1469,11 +1520,29 @@ public final class StonyPermsClient implements StonyPermsBackend {
         }
     }
 
-    private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
-        return send(request, requestTimeout);
+    private HttpResponse<String> send(RequestBuilder spec) throws IOException, InterruptedException {
+        return send(spec, spec.timeoutOverride != null ? spec.timeoutOverride : requestTimeout);
     }
 
-    private HttpResponse<String> send(HttpRequest request, Duration timeout) throws IOException, InterruptedException {
+    private HttpResponse<String> send(RequestBuilder spec, Duration timeout)
+            throws IOException, InterruptedException {
+        // Token rotation: on a 401 (hub rejected the credential before
+        // handling) rebuild the identical request with the next token of the
+        // same tier; bodies are String/noBody publishers captured in the
+        // spec, so the replayed payload is exact. The last token's response
+        // is returned as-is.
+        List<String> tier = spec.writeTier ? writeTokens : readTokens;
+        for (int i = 0; i < tier.size(); i++) {
+            HttpResponse<String> response = sendOnce(spec.build(tier.get(i)), timeout);
+            if (response.statusCode() != 401 || i + 1 == tier.size()) {
+                return response;
+            }
+        }
+        throw new IllegalStateException("unreachable: rotation loop always returns");
+    }
+
+    private HttpResponse<String> sendOnce(HttpRequest request, Duration timeout)
+            throws IOException, InterruptedException {
         CompletableFuture<HttpResponse<String>> future =
                 http.sendAsync(request, boundedUtf8BodyHandler(MAX_RESPONSE_BYTES));
         try {
@@ -1568,24 +1637,83 @@ public final class StonyPermsClient implements StonyPermsBackend {
         }
     }
 
-    private HttpRequest.Builder readRequest(String path) {
-        return HttpRequest.newBuilder(URI.create(baseUri + path))
-                .timeout(requestTimeout)
-                .header("Accept", "application/json")
-                .header("Authorization", "Bearer " + readToken)
-                .header("User-Agent", USER_AGENT);
+    /**
+     * Replayable request spec: records builder mutations so rotation retries
+     * can rebuild the identical request with the next tier token. Bodies are
+     * captured publishers (String/noBody), which replay identically.
+     */
+    private final class RequestBuilder {
+        private final boolean writeTier;
+        private final String path;
+        private final List<Consumer<HttpRequest.Builder>> ops = new ArrayList<>();
+        private Duration timeoutOverride;
+
+        private RequestBuilder(boolean writeTier, String path) {
+            this.writeTier = writeTier;
+            this.path = path;
+        }
+
+        RequestBuilder header(String name, String value) {
+            ops.add(builder -> builder.header(name, value));
+            return this;
+        }
+
+        RequestBuilder timeout(Duration timeout) {
+            this.timeoutOverride = timeout;
+            return this;
+        }
+
+        RequestBuilder GET() {
+            ops.add(builder -> builder.GET());
+            return this;
+        }
+
+        RequestBuilder POST(HttpRequest.BodyPublisher publisher) {
+            ops.add(builder -> builder.POST(publisher));
+            return this;
+        }
+
+        RequestBuilder PUT(HttpRequest.BodyPublisher publisher) {
+            ops.add(builder -> builder.PUT(publisher));
+            return this;
+        }
+
+        RequestBuilder DELETE() {
+            ops.add(builder -> builder.DELETE());
+            return this;
+        }
+
+        RequestBuilder method(String method, HttpRequest.BodyPublisher publisher) {
+            ops.add(builder -> builder.method(method, publisher));
+            return this;
+        }
+
+        HttpRequest build(String token) {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUri + path))
+                    .timeout(timeoutOverride != null ? timeoutOverride : requestTimeout)
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + token)
+                    .header("User-Agent", USER_AGENT);
+            for (Consumer<HttpRequest.Builder> op : ops) {
+                op.accept(builder);
+            }
+            return builder.build();
+        }
     }
 
-    private HttpRequest.Builder writeRequest(String path, String actor, String idempotencyKey) {
+    private RequestBuilder readRequest(String path) {
+        return new RequestBuilder(false, path);
+    }
+
+    private RequestBuilder writeRequest(String path, String actor, String idempotencyKey) {
         return writeRequest(path, actor, idempotencyKey, requestTimeout);
     }
 
-    private HttpRequest.Builder writeRequest(String path, String actor, String idempotencyKey, Duration timeout) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUri + path))
-                .timeout(timeout)
-                .header("Accept", "application/json")
-                .header("Authorization", "Bearer " + writeToken)
-                .header("User-Agent", USER_AGENT);
+    private RequestBuilder writeRequest(String path, String actor, String idempotencyKey, Duration timeout) {
+        RequestBuilder builder = new RequestBuilder(true, path);
+        if (timeout != null) {
+            builder.timeout(timeout);
+        }
         if (actor != null && !actor.isBlank()) {
             builder.header("X-StonyPerms-Actor", actor.trim());
         }

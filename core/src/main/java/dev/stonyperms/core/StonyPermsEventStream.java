@@ -394,13 +394,13 @@ public final class StonyPermsEventStream implements AutoCloseable {
             if (handshake.revision() >= 0L) {
                 hubRevision = handshake.revision();
             }
+            onConnected.run();
             for (Consumer<ConnectedHandshake> listener : handshakeListeners) {
                 try {
                     listener.accept(handshake);
                 } catch (RuntimeException ignored) {
                 }
             }
-            onConnected.run();
             return true;
         }
         if (payload == null || payload.isBlank()) {

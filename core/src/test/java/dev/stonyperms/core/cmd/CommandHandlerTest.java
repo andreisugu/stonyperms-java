@@ -69,20 +69,31 @@ class CommandHandlerTest {
             handler.execute(pleb, "stonyperms", new String[]{"status"});
             assertTrue(pleb.messages.getFirst().contains("do not have permission"));
 
-            // Admin without write denied write command
+            // Admin satisfies command nodes but cannot mutate while the write tier is disabled.
             FakeSender adminOnly = new FakeSender("Mod", true, false);
             handler.execute(adminOnly, "stonyperms", new String[]{"user", "Steve", "group", "add", "vip"});
-            assertTrue(adminOnly.messages.getFirst().contains("stonyperms.write"));
+            assertTrue(adminOnly.messages.getFirst().contains("write.enabled=false"));
 
             // Write sender blocked when write.enabled=false
             FakeSender writer = new FakeSender("Admin", true, true);
             handler.execute(writer, "stonyperms", new String[]{"user", "Steve", "group", "add", "vip", "30d", "server=survival"});
             assertTrue(writer.messages.getFirst().contains("write.enabled=false"));
 
-            // Tab completion hides write-only commands when write is disabled
+            // Plain reload refreshes data only; reloadconfig performs the full platform reload.
+            FakeSender root = new FakeSender("Root", true, true);
+            handler.execute(root, "stonyperms", new String[]{"reload"});
+            assertEquals(1, platform.reloadDataCalls.get());
+            assertEquals(0, platform.reloadCalls.get());
+            handler.execute(root, "stonyperms", new String[]{"reloadconfig"});
+            assertEquals(1, platform.reloadDataCalls.get());
+            assertEquals(1, platform.reloadCalls.get());
+
+            // Read nodes remain visible with the write tier disabled; mutations stay hidden.
             List<String> top = handler.tabComplete(writer, new String[]{""});
             assertTrue(top.contains("status"));
-            assertFalse(top.contains("log"));
+            assertTrue(top.contains("log"));
+            assertFalse(top.contains("bulkupdate"));
+            assertFalse(top.contains("editor"));
         }
     }
 
@@ -581,6 +592,8 @@ class CommandHandlerTest {
     private static final class FakePlatform implements CommandPlatform {
         private final UUID steveId;
         final AtomicInteger refreshAllCalls = new AtomicInteger();
+        final AtomicInteger reloadCalls = new AtomicInteger();
+        final AtomicInteger reloadDataCalls = new AtomicInteger();
 
         FakePlatform(UUID steveId) {
             this.steveId = steveId;
@@ -638,6 +651,14 @@ class CommandHandlerTest {
 
         @Override
         public boolean reload() {
+            reloadCalls.incrementAndGet();
+            return true;
+        }
+
+        @Override
+        public boolean reloadData(String actor) {
+            reloadDataCalls.incrementAndGet();
+            requestRefreshAll();
             return true;
         }
 
@@ -823,6 +844,8 @@ class CommandHandlerTest {
                 FakeSender infoOnly = new FakeSender("Helper", false, false, "stonyperms.info");
                 handler.execute(infoOnly, "sp", new String[]{"info"});
                 assertFalse(infoOnly.messages.getFirst().contains("do not have permission"), infoOnly.messages.toString());
+                assertTrue(handler.tabComplete(infoOnly, new String[]{""}).contains("info"));
+                assertFalse(handler.tabComplete(infoOnly, new String[]{""}).contains("sync"));
                 FakeSender checkOnly = new FakeSender("Checker", false, false, "stonyperms.check");
                 handler.execute(checkOnly, "sp", new String[]{"check", "Steve", "x.y"});
                 assertTrue(checkOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
@@ -835,6 +858,7 @@ class CommandHandlerTest {
                 handler.execute(groupReader, "sp", new String[]{"listgroups"});
                 assertTrue(groupReader.awaitMessages(1, 5, TimeUnit.SECONDS));
                 assertFalse(groupReader.messages.getFirst().contains("do not have permission"), groupReader.messages.toString());
+                assertTrue(handler.tabComplete(groupReader, new String[]{""}).contains("listgroups"));
                 FakeSender syncOnly = new FakeSender("Syncer", false, false, "stonyperms.sync");
                 handler.execute(syncOnly, "sp", new String[]{"sync"});
                 assertTrue(syncOnly.awaitMessages(1, 5, TimeUnit.SECONDS));

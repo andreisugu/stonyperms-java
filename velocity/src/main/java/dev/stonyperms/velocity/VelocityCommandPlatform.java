@@ -182,6 +182,11 @@ final class VelocityCommandPlatform implements CommandPlatform {
     }
 
     @Override
+    public boolean reloadData(String actor) {
+        return plugin.reloadData(actor);
+    }
+
+    @Override
     public String statusSummary() {
         return plugin.statusSummary();
     }

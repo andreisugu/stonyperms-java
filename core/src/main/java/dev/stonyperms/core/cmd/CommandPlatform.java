@@ -172,6 +172,17 @@ public interface CommandPlatform {
 
     boolean reload();
 
+    /**
+     * Reloads permission data without re-reading platform configuration or
+     * requiring write credentials. Standalone implementations reload local
+     * storage; bridge implementations clear snapshots and pull fresh ones
+     * from the configured hub.
+     */
+    default boolean reloadData(String actor) {
+        requestRefreshAll();
+        return true;
+    }
+
     String statusSummary();
 
     Map<String, String> defaultContexts();

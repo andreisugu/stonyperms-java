@@ -380,6 +380,24 @@ public final class NeoForgeRuntime implements AutoCloseable {
         srv.execute(() -> refreshAll(srv));
     }
 
+    /** Reloads local storage or clears cached snapshots and pulls fresh hub data. */
+    public boolean reloadData(String actor) {
+        if (closed.get()) {
+            return false;
+        }
+        if (localBackend != null) {
+            try {
+                localBackend.manager().reload(actor);
+            } catch (IOException error) {
+                logger.error("Failed to reload StonyPerms data", error);
+                return false;
+            }
+        }
+        service.cache().clear();
+        refreshServerAll();
+        return true;
+    }
+
     public void ensureAndRefreshSync(ServerPlayer player) {
         ensureAndRefreshSync(player, contexts(player));
     }

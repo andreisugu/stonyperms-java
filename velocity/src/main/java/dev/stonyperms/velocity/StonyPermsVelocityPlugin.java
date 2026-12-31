@@ -494,6 +494,25 @@ public final class StonyPermsVelocityPlugin {
         return VelocityPermissionProvider.contextsFor(player, true);
     }
 
+    /** Reloads local storage or clears cached snapshots and pulls fresh hub data. */
+    boolean reloadData(String actor) {
+        LocalStonyPermsBackend local = localBackend;
+        if (local != null) {
+            try {
+                local.manager().reload(actor);
+            } catch (IOException error) {
+                logger.error("Failed to reload StonyPerms data", error);
+                return false;
+            }
+        }
+        PermissionService current = service;
+        if (current != null) {
+            current.cache().clear();
+        }
+        refreshAllOnline();
+        return true;
+    }
+
     void refreshAllOnline() {
         if (proxy == null || service == null) {
             return;

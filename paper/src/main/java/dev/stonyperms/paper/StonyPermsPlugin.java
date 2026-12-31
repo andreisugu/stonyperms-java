@@ -1327,6 +1327,24 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         @Override
+        public boolean reloadData(String actor) {
+            if (localBackend != null) {
+                try {
+                    localBackend.manager().reload(actor);
+                } catch (IOException error) {
+                    getLogger().log(Level.SEVERE, "Failed to reload StonyPerms data", error);
+                    return false;
+                }
+            }
+            PermissionService current = service;
+            if (current != null) {
+                current.cache().clear();
+            }
+            refreshAllAsync();
+            return true;
+        }
+
+        @Override
         public String statusSummary() {
             String platformName = PaperScheduler.isFolia() ? "Folia" : "Paper";
             String version = getPluginMeta().getVersion();

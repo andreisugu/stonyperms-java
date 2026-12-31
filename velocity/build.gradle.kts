@@ -12,7 +12,7 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
-val velocityApiVersion = "4.4.1"
+val velocityApiVersion = "4.4.2"
 
 val generatedBuildConstantsDir = layout.buildDirectory.dir("generated/sources/buildconstants/java/main")
 

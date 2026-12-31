@@ -2,7 +2,7 @@
 
 [![Paper](https://img.shields.io/badge/Paper-26.4.1-ef4444?style=flat-square)](https://papermc.io/software/paper)
 [![Folia](https://img.shields.io/badge/Folia-26.4.1-dc2626?style=flat-square)](https://papermc.io/software/folia)
-[![Velocity](https://img.shields.io/badge/Velocity-4.4.1-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
+[![Velocity](https://img.shields.io/badge/Velocity-4.4.2-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
 [![Java](https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 
@@ -55,7 +55,7 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 
 | Variant | Platform | Source & Docs |
 | :--- | :--- | :--- |
-| **StonyPerms Paper & Velocity** *(this listing)* | Paper `26.4.1` / Folia & Velocity `4.4.1` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Paper & Velocity** *(this listing)* | Paper `26.4.1` / Folia & Velocity `4.4.2` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Fabric & NeoForge** | Fabric / Quilt `26.4.1` & NeoForge `26.4.1` | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [GitHub](https://github.com/andreisugu/stonyperms-gate) |
 | **StonyPerms Pumpkin** | PumpkinMC WebAssembly Plugin (Rust) | [GitHub](https://github.com/andreisugu/stonyperms-pumpkin) |

@@ -1,10 +1,10 @@
 ![StonyPerms Velocity](https://raw.githubusercontent.com/andreisugu/stonyperms-java/main/docs/assets/storefront-banner-velocity.png)
 
-[![Velocity](https://img.shields.io/badge/Velocity-4.4.1-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
+[![Velocity](https://img.shields.io/badge/Velocity-4.4.2-7c3aed?style=flat-square)](https://papermc.io/software/velocity)
 [![Java](https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://adoptium.net/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](https://github.com/andreisugu/stonyperms-java/blob/main/LICENSE)
 
-**StonyPerms Velocity** is a full proxy permissions engine, Gate-compatible HTTP + live SSE permissions hub, and embedded **StonyPermsWeb** UI host for **Velocity 4.4.x** (built against Velocity API `4.4.1`, Java `25+`).
+**StonyPerms Velocity** is a full proxy permissions engine, Gate-compatible HTTP + live SSE permissions hub, and embedded **StonyPermsWeb** UI host for **Velocity 4.4.x** (built against Velocity API `4.4.2`, Java `25+`).
 
 Run Velocity as your network's standalone single source of truth — Paper / Folia, Fabric / Quilt, and PumpkinMC backends can bridge directly to Velocity over HTTP + SSE with zero Gate requirement — or connect Velocity in `bridge` mode to an upstream Gate or Velocity hub.
 
@@ -87,7 +87,7 @@ Aliases on Velocity: `/spv`, `/stonypermsvelocity` (`/sp` and `/stonyperms` are 
 
 | Variant | Platform | Source & Docs |
 | :--- | :--- | :--- |
-| **StonyPerms Velocity** *(this listing)* | Velocity `4.4.1` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Velocity** *(this listing)* | Velocity `4.4.2` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api`) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms NeoForge** | NeoForge `26.4.1` (`PermissionAPI`) | [GitHub](https://github.com/andreisugu/stonyperms-java) |

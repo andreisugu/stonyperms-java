@@ -88,7 +88,7 @@ sse_enabled = true
 | Variant | Platform | Source & Docs |
 | :--- | :--- | :--- |
 | **StonyPerms NeoForge** *(this listing)* | NeoForge `26.4.1` (Java 25+) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
-| **StonyPerms Velocity** | Velocity `4.4.1` Proxy Hub & Bridge | [GitHub](https://github.com/andreisugu/stonyperms-java) |
+| **StonyPerms Velocity** | Velocity `4.4.2` Proxy Hub & Bridge | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Paper** | Paper `26.4.1` / Folia (Vault + PlaceholderAPI) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Fabric** | Fabric `26.4.1` / Quilt (`fabric-permissions-api`) | [GitHub](https://github.com/andreisugu/stonyperms-java) |
 | **StonyPerms Gate** | Minekube Gate Proxy (Go) | [GitHub](https://github.com/andreisugu/stonyperms-gate) |

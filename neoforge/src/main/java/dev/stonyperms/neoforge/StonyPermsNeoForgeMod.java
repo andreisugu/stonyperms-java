@@ -1042,6 +1042,11 @@ public final class StonyPermsNeoForgeMod {
         }
 
         @Override
+        public boolean reloadData(String actor) {
+            return runtime.reloadData(actor);
+        }
+
+        @Override
         public String statusSummary() {
             return runtime.status();
         }

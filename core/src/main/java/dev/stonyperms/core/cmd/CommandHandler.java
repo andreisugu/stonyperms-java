@@ -124,8 +124,12 @@ public final class CommandHandler {
                 handleSearch(sender, label, args);
                 return true;
             }
-            case "reload", "reloadconfig" -> {
-                handleReload(sender, args);
+            case "reload" -> {
+                handleReload(sender, label, args, false);
+                return true;
+            }
+            case "reloadconfig" -> {
+                handleReload(sender, label, args, true);
                 return true;
             }
             case "sync", "networksync" -> {
@@ -134,17 +138,17 @@ public final class CommandHandler {
                 return true;
             }
             case "bulkupdate" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.bulkupdate", "stonyperms.write")) return true;
                 handleBulkUpdate(sender, label, args);
                 return true;
             }
             case "creategroup" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.creategroup", "stonyperms.group", "stonyperms.write")) return true;
                 handleCreateGroupShortcut(sender, label, args);
                 return true;
             }
             case "deletegroup" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.deletegroup", "stonyperms.group", "stonyperms.write")) return true;
                 handleDeleteGroupShortcut(sender, label, args);
                 return true;
             }
@@ -154,12 +158,12 @@ public final class CommandHandler {
                 return true;
             }
             case "createtrack" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.createtrack", "stonyperms.track", "stonyperms.write")) return true;
                 handleCreateTrackShortcut(sender, label, args);
                 return true;
             }
             case "deletetrack" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.deletetrack", "stonyperms.track", "stonyperms.write")) return true;
                 handleDeleteTrackShortcut(sender, label, args);
                 return true;
             }
@@ -186,12 +190,12 @@ public final class CommandHandler {
                 return true;
             }
             case "editor", "ed" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.editor", "stonyperms.write")) return true;
                 handleEditor(sender, label, "all", "", args.size() >= 2 ? joinArgs(args, 1) : "");
                 return true;
             }
             case "applyedits", "applyedit" -> {
-                if (!requireWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.applyedits", "stonyperms.write")) return true;
                 handleApplyEdits(sender, label, args);
                 return true;
             }
@@ -289,8 +293,12 @@ public final class CommandHandler {
         });
     }
 
-    private void handleReload(Object sender, List<String> args) {
+    private void handleReload(Object sender, String label, List<String> args, boolean reloadConfig) {
         if (args.size() >= 2 && args.get(1).equalsIgnoreCase("remote")) {
+            if (reloadConfig) {
+                sendErr(sender, "Usage: /" + label + " reloadconfig (local configuration only)");
+                return;
+            }
             if (!requireNode(sender, "stonyperms.sync")) return;
             if (!api.isWriteEnabled()) {
                 sendErr(sender, writeDisabledMessage());
@@ -307,9 +315,14 @@ public final class CommandHandler {
             return;
         }
         if (!requireNode(sender, "stonyperms.sync")) return;
-        if (platform.reload()) {
+        boolean reloaded = reloadConfig
+                ? platform.reload()
+                : platform.reloadData(platform.actorName(sender));
+        if (reloaded) {
             platform.requestRefreshAll();
-            sendOk(sender, "StonyPerms Java reloaded");
+            sendOk(sender, reloadConfig
+                    ? "StonyPerms Java configuration and permission data reloaded"
+                    : "StonyPerms Java permission data reloaded");
         } else {
             sendErr(sender, "Reload failed; see console");
         }
@@ -652,7 +665,7 @@ public final class CommandHandler {
             }
         }
 
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, "stonyperms.user", "stonyperms.write")) return;
         String actor = platform.actorName(sender);
 
         switch (action) {
@@ -791,7 +804,7 @@ public final class CommandHandler {
             }
         }
 
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, "stonyperms.group", "stonyperms.write")) return;
         String actor = platform.actorName(sender);
 
         try {
@@ -964,7 +977,7 @@ public final class CommandHandler {
             return;
         }
         if (sub.equals("clear")) {
-            if (!requireWrite(sender)) return;
+            if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             String actor = platform.actorName(sender);
             if (isUser) {
                 withOnlineAutoEnsure(target, actor, id -> api.clearUser(id, "permissions", actor, null))
@@ -975,7 +988,7 @@ public final class CommandHandler {
             return;
         }
 
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
         if (args.size() < 5) {
             String usage = switch (sub) {
                 case "set" -> "Usage: /" + label + " " + kind + target
@@ -1071,7 +1084,7 @@ public final class CommandHandler {
         }
 
         if (sub.equals("clear")) {
-            if (!requireWrite(sender)) return;
+            if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             String actor = platform.actorName(sender);
             if (isUser) {
                 withOnlineAutoEnsure(target, actor, id -> api.clearUser(id, "parents", actor, null))
@@ -1082,7 +1095,7 @@ public final class CommandHandler {
             return;
         }
 
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
         if (args.size() < 5) {
             boolean trackSub = sub.equals("settrack") || sub.equals("cleartrack");
             sendErrorWithHint(sender, label,
@@ -1211,7 +1224,7 @@ public final class CommandHandler {
             return;
         }
         if (sub.equals("clear")) {
-            if (!requireWrite(sender)) return;
+            if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             String actor = platform.actorName(sender);
             String scope = args.size() >= 5 ? args.get(4).toLowerCase(Locale.ROOT) : "meta";
             String normalizedScope = switch (scope) {
@@ -1250,7 +1263,7 @@ public final class CommandHandler {
             }
             return;
         }
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
         if (args.size() < 5) {
             sendErr(sender,
                     "Usage: /" + label + " " + kind + target + " meta <info|set|settemp|unset|unsettemp|setprefix|addprefix|settempprefix|addtempprefix|removeprefix|removetempprefix|setsuffix|addsuffix|settempsuffix|addtempsuffix|removesuffix|removetempsuffix|clear> ...");
@@ -1463,7 +1476,7 @@ public final class CommandHandler {
             return;
         }
 
-        if (!requireWrite(sender)) return;
+        if (!requireWriteNode(sender, "stonyperms.track", "stonyperms.write")) return;
         String actor = platform.actorName(sender);
 
         switch (action) {
@@ -2088,44 +2101,65 @@ public final class CommandHandler {
     // -------------------------------------------------------------------------
 
     public List<String> tabComplete(Object sender, String[] rawArgs) {
-        boolean canAdmin = platform.hasAdminPermission(sender);
-        boolean canRead = canAdmin || platform.hasWritePermission(sender);
-        boolean canWrite = platform.hasWritePermission(sender) && api.isWriteEnabled();
-        boolean canDiagnostic = api.isStandalone() ? canRead : canWrite;
-        boolean canLog = canAdmin && (api.isStandalone() || api.isWriteEnabled());
-        if (!canRead) {
-            return List.of();
-        }
+        boolean writeTier = api.isWriteEnabled();
+        boolean canUse = hasAnyNode(sender, "stonyperms.use", "stonyperms.write");
+        boolean canInfo = hasAnyNode(sender, "stonyperms.info", "stonyperms.write");
+        boolean canCheck = hasAnyNode(sender, "stonyperms.check", "stonyperms.write");
+        boolean canSearch = hasAnyNode(sender, "stonyperms.search", "stonyperms.write");
+        boolean canSync = hasAnyNode(sender, "stonyperms.sync");
+        boolean canLog = hasAnyNode(sender, "stonyperms.log");
+        boolean canTree = hasAnyNode(sender, "stonyperms.tree", "stonyperms.write");
+        boolean canVerbose = hasAnyNode(sender, "stonyperms.verbose", "stonyperms.write");
+        boolean canExport = hasAnyNode(sender, "stonyperms.export");
+        boolean canUser = hasAnyNode(sender, "stonyperms.user", "stonyperms.write");
+        boolean canGroup = hasAnyNode(sender, "stonyperms.group", "stonyperms.write");
+        boolean canTrack = hasAnyNode(sender, "stonyperms.track", "stonyperms.write");
+        boolean canUserWrite = writeTier && canUser;
+        boolean canGroupWrite = writeTier && canGroup;
+        boolean canTrackWrite = writeTier && canTrack;
+        boolean canBulk = writeTier && hasAnyNode(sender, "stonyperms.bulkupdate", "stonyperms.write");
+        boolean canEditor = writeTier && hasAnyNode(sender, "stonyperms.editor", "stonyperms.write");
+        boolean canApply = writeTier && hasAnyNode(sender, "stonyperms.applyedits", "stonyperms.write");
+        boolean canImport = writeTier && hasAnyNode(sender, "stonyperms.import");
+        boolean canCreateGroup = writeTier && hasAnyNode(sender, "stonyperms.creategroup", "stonyperms.group", "stonyperms.write");
+        boolean canDeleteGroup = writeTier && hasAnyNode(sender, "stonyperms.deletegroup", "stonyperms.group", "stonyperms.write");
+        boolean canCreateTrack = writeTier && hasAnyNode(sender, "stonyperms.createtrack", "stonyperms.track", "stonyperms.write");
+        boolean canDeleteTrack = writeTier && hasAnyNode(sender, "stonyperms.deletetrack", "stonyperms.track", "stonyperms.write");
+        boolean canListGroups = hasAnyNode(sender, "stonyperms.listgroups", "stonyperms.group", "stonyperms.write");
+        boolean canListTracks = hasAnyNode(sender, "stonyperms.listtracks", "stonyperms.track", "stonyperms.write");
 
         List<String> args = normalizeTabArgs(rawArgs);
         if (args.size() <= 1) {
             String prefix = args.isEmpty() ? "" : args.getFirst();
             List<String> top = new ArrayList<>();
-            top.addAll(List.of("help", "status", "info", "health", "refresh", "check", "search",
-                    "listgroups", "listtracks", "user", "group", "track"));
-            if (canAdmin) {
+            if (canUse) top.add("help");
+            if (canInfo) top.addAll(List.of("status", "info", "health", "refresh"));
+            if (canCheck) top.add("check");
+            if (canSearch) top.add("search");
+            if (canListGroups) top.add("listgroups");
+            if (canListTracks) top.add("listtracks");
+            if (canUser) top.add("user");
+            if (canGroup) top.add("group");
+            if (canTrack) top.add("track");
+            if (canSync) {
                 top.add("reload");
                 top.add("reloadconfig");
-                if (api.isStandalone()) {
-                    top.add("export");
-                }
-            }
-            if (canLog) {
-                top.add("log");
-            }
-            if (canDiagnostic) {
-                top.addAll(List.of("tree", "verbose"));
-            }
-            if (canWrite) {
-                top.addAll(List.of("creategroup", "deletegroup", "createtrack", "deletetrack",
-                        "bulkupdate", "editor", "applyedits"));
-                if (canAdmin) {
+                if (writeTier) {
                     top.addAll(List.of("sync", "networksync"));
-                    if (api.isStandalone()) {
-                        top.add("import");
-                    }
                 }
             }
+            if (canLog) top.add("log");
+            if (canTree) top.add("tree");
+            if (canVerbose) top.add("verbose");
+            if (canExport && api.isStandalone()) top.add("export");
+            if (canImport && api.isStandalone()) top.add("import");
+            if (canCreateGroup) top.add("creategroup");
+            if (canDeleteGroup) top.add("deletegroup");
+            if (canCreateTrack) top.add("createtrack");
+            if (canDeleteTrack) top.add("deletetrack");
+            if (canBulk) top.add("bulkupdate");
+            if (canEditor) top.add("editor");
+            if (canApply) top.add("applyedits");
             return filter(top, prefix);
         }
 
@@ -2134,69 +2168,83 @@ public final class CommandHandler {
         int idx = args.size() - 1;
 
         if ((root.equals("help") || root.equals("?")) && idx >= 1) {
-            return filter(HELP_SUGGESTIONS, current);
+            return canUse ? filter(HELP_SUGGESTIONS, current) : List.of();
         }
-        if ((root.equals("refresh") || root.equals("check")) && idx == 1 && canRead) {
+        if (root.equals("refresh") && idx == 1 && canInfo) {
             return filter(platform.onlinePlayerNames(), current);
         }
-        if (root.equals("check") && idx == 2 && canRead) {
-            return filter(platform.collectKnownPermissions(), current);
+        if (root.equals("check") && canCheck) {
+            if (idx == 1) {
+                return filter(platform.onlinePlayerNames(), current);
+            }
+            if (idx == 2) {
+                return filter(platform.collectKnownPermissions(), current);
+            }
         }
-        if (root.equals("reload") && idx == 1 && canAdmin && canWrite) {
+        if (root.equals("reload") && idx == 1 && canSync && writeTier) {
             return filter(List.of("remote"), current);
         }
-        if (root.equals("bulkupdate") && canWrite) {
+        if (root.equals("bulkupdate") && canBulk) {
             return tabCompleteBulkUpdate(args, idx, current);
         }
-        if (root.equals("deletegroup") && canWrite && idx == 1) {
+        if (root.equals("deletegroup") && canDeleteGroup && idx == 1) {
             return filter(platform.knownGroupNames(), current);
         }
-        if (root.equals("deletetrack") && canWrite && idx == 1) {
+        if (root.equals("deletetrack") && canDeleteTrack && idx == 1) {
             return filter(platform.knownTrackNames(), current);
         }
         if (root.equals("user") || root.equals("u")) {
+            if (!canUser) {
+                return List.of();
+            }
             if (idx == 1) {
                 return filter(platform.onlinePlayerNames(), current);
             }
             if (idx == 2) {
                 List<String> subs = new ArrayList<>(List.of("info", "permission", "parent", "group", "meta", "showtracks"));
-                if (canWrite) subs.addAll(List.of("promote", "demote", "editor", "clear", "clone", "primarygroup"));
+                if (canUserWrite) subs.addAll(List.of("promote", "demote", "editor", "clear", "clone", "primarygroup"));
                 return filter(subs, current);
             }
             if (idx == 3) {
-                return tabCompleteEntitySub(true, args.get(2).toLowerCase(Locale.ROOT), canRead, canWrite, current);
+                return tabCompleteEntitySub(true, args.get(2).toLowerCase(Locale.ROOT), canUser, canUserWrite, current);
             }
-            if (canWrite && idx >= 4) {
+            if (canUserWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("group") || root.equals("g")) {
-            if (idx == 1 && canRead) {
+            if (!canGroup) {
+                return List.of();
+            }
+            if (idx == 1) {
                 List<String> opts = new ArrayList<>(List.of("list"));
                 opts.addAll(platform.knownGroupNames());
                 return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>(List.of("info", "listmembers", "members", "showtracks", "permission", "parent", "meta"));
-                if (canWrite) subs.addAll(List.of("create", "delete", "rename", "clone", "clear", "setweight", "setdisplayname", "prefix", "suffix", "editor"));
+                if (canGroupWrite) subs.addAll(List.of("create", "delete", "rename", "clone", "clear", "setweight", "setdisplayname", "prefix", "suffix", "editor"));
                 return filter(subs, current);
             }
             if (idx == 3) {
-                return tabCompleteEntitySub(false, args.get(2).toLowerCase(Locale.ROOT), canRead, canWrite, current);
+                return tabCompleteEntitySub(false, args.get(2).toLowerCase(Locale.ROOT), canGroup, canGroupWrite, current);
             }
-            if (canWrite && idx >= 4) {
+            if (canGroupWrite && idx >= 4) {
                 return tabCompleteEntityArgs(args, idx, current);
             }
         }
         if (root.equals("track") || root.equals("t")) {
-            if (idx == 1 && canRead) {
+            if (!canTrack) {
+                return List.of();
+            }
+            if (idx == 1) {
                 List<String> opts = new ArrayList<>(List.of("list"));
                 opts.addAll(platform.knownTrackNames());
                 return filter(opts, current);
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>(List.of("info"));
-                if (canWrite) subs.addAll(List.of("create", "delete", "rename", "set", "append", "insert", "remove", "clear", "clone", "editor"));
+                if (canTrackWrite) subs.addAll(List.of("create", "delete", "rename", "set", "append", "insert", "remove", "clear", "clone", "editor"));
                 return filter(subs, current);
             }
         }
@@ -2209,7 +2257,7 @@ public final class CommandHandler {
                 return tabCompleteLogArgs(args, idx, current);
             }
         }
-        if (root.equals("tree") && canDiagnostic) {
+        if (root.equals("tree") && canTree) {
             if (idx == 1) {
                 return filter(List.of(".", "bukkit", "minecraft", "stonyperms", "gate"), current);
             }
@@ -2217,10 +2265,10 @@ public final class CommandHandler {
                 return filter(platform.onlinePlayerNames(), current);
             }
         }
-        if (root.equals("export") && canAdmin && idx == 1) {
+        if (root.equals("export") && canExport && idx == 1) {
             return filter(List.of("backup.json", "backup.json.gz"), current);
         }
-        if (root.equals("import") && canAdmin && canWrite) {
+        if (root.equals("import") && canImport) {
             if (idx == 1) {
                 return filter(List.of("luckperms"), current);
             }
@@ -2228,7 +2276,7 @@ public final class CommandHandler {
                 return filter(List.of("--replace"), current);
             }
         }
-        if (root.equals("verbose") && canDiagnostic) {
+        if (root.equals("verbose") && canVerbose) {
             if (idx == 1) {
                 List<String> opts = api.isStandalone()
                         ? List.of("record", "stop", "paste", "upload", "on", "off")
@@ -2790,6 +2838,9 @@ public final class CommandHandler {
     }
 
     private void handleEditor(Object sender, String label, String targetType, String target, String filter) {
+        if (!requireWriteNode(sender, "stonyperms.editor", "stonyperms.write")) {
+            return;
+        }
         String actor = platform.actorName(sender);
         List<String> known = platform.collectKnownPermissions();
         Map<String, List<String>> extraContexts = platform.collectExtraContexts();
@@ -3230,8 +3281,9 @@ public final class CommandHandler {
                     entry(label, "verbose [record|stop|paste]", "Record and inspect permission checks"),
                     entry(label, "editor [filter]", "Open the web editor for users, groups, and tracks"),
                     entry(label, "tree [root] [player]", "Open the permission tree viewer"),
-                    entry(label, "sync", "Force a proxy and local cache refresh"),
-                    entry(label, "reload | reloadconfig", "Reload configuration")),
+                    entry(label, "sync | networksync", "Reload authoritative storage and refresh connected backends"),
+                    entry(label, "reload [remote]", "Reload permission data/caches only (remote asks the hub)"),
+                    entry(label, "reloadconfig", "Re-read config, apply safe changes, then reload data")),
                     List.of(),
                     List.of());
             case "user" -> new HelpContent("Users", 2, List.of(

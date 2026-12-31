@@ -131,6 +131,12 @@ Wildcards are expanded against that declared universe:
 - SSE (`GET /v1/events`) pushes changes immediately when connected, dropping events only if a single slow subscriber fills its 64-event proxy buffer. Periodic polling (`refresh-seconds = 30`) with `If-None-Match` (`304 Not Modified`) heals any missed frame.
 - Proxy `expiry_cleanup` ticks once per minute; the Java `PermissionResolver` also checks `expiry` locally at evaluation time so expired nodes stop granting immediately even before the next refresh tick.
 
+## Reload and sync command semantics
+
+- **`reload`** reloads permission data only: local storage in standalone mode, or cached snapshots from the already-configured hub in bridge mode. It does not re-read platform configuration. `reload remote` asks the configured hub to reload its own storage.
+- **`reloadconfig`** re-reads local configuration, applies settings that are safe to change live, then reloads permission data. Structural changes (mode, storage, hub URL/credentials, scheduler intervals, and similar backend construction settings) are reported as requiring a restart rather than partially applied.
+- **`sync` / `networksync`** reload authoritative storage (the local store in standalone mode or the configured hub in bridge mode) and refresh connected backends; `networksync` also broadcasts the change where the host supports it.
+
 ## Mid-session command-tree refreshes (`0x11`)
 
 - **Paper / Folia, Fabric / Quilt, and NeoForge:** Automatically resend `ClientboundCommandsPacket` (`0x11`) mid-session via `player.updateCommands()` / `sendCommands(player)` when permissions change, so newly granted or revoked commands update in client tab-complete without reconnecting.

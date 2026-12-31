@@ -64,6 +64,19 @@ final class VelocityCommandPlatform implements CommandPlatform {
     }
 
     @Override
+    public boolean hasPermission(Object sender, String node) {
+        if (!(sender instanceof CommandSource source)) {
+            return false;
+        }
+        if (source instanceof ConsoleCommandSource) {
+            return true;
+        }
+        return source.hasPermission(node)
+                || source.hasPermission("stonyperms.admin")
+                || source.hasPermission("stonyperms.*");
+    }
+
+    @Override
     public String actorName(Object sender) {
         if (sender instanceof Player player) {
             return player.getUsername();

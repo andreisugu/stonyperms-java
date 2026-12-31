@@ -15,6 +15,25 @@ public interface CommandPlatform {
 
     boolean hasWritePermission(Object sender);
 
+    /**
+     * Returns whether the sender holds a specific permission node
+     * (for example {@code stonyperms.info} or {@code stonyperms.check}).
+     * Admin and {@code stonyperms.*} grants satisfy every node.
+     */
+    default boolean hasPermission(Object sender, String node) {
+        if (node == null || node.isBlank()) {
+            return false;
+        }
+        if ("stonyperms.admin".equals(node)) {
+            return hasAdminPermission(sender);
+        }
+        if ("stonyperms.write".equals(node)
+                || "stonyperms.admin".equals(node)) {
+            return hasWritePermission(sender);
+        }
+        return hasAdminPermission(sender);
+    }
+
     String actorName(Object sender);
 
     /** Canonical brand prefix matching Gate and Pumpkin single-line messages. */

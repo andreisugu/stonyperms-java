@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -544,12 +545,18 @@ class CommandHandlerTest {
         final String name;
         final boolean admin;
         final boolean write;
+        final Set<String> extraPermissions;
         final List<String> messages = new CopyOnWriteArrayList<>();
 
         FakeSender(String name, boolean admin, boolean write) {
+            this(name, admin, write, new String[0]);
+        }
+
+        FakeSender(String name, boolean admin, boolean write, String... extraPermissions) {
             this.name = name;
             this.admin = admin;
             this.write = write;
+            this.extraPermissions = Set.of(extraPermissions);
         }
 
         synchronized void addMessage(String msg) {
@@ -587,6 +594,12 @@ class CommandHandlerTest {
         @Override
         public boolean hasWritePermission(Object sender) {
             return sender instanceof FakeSender fs && fs.write;
+        }
+
+        @Override
+        public boolean hasPermission(Object sender, String node) {
+            return sender instanceof FakeSender fs
+                    && (fs.admin || fs.extraPermissions.contains(node));
         }
 
         @Override
@@ -802,9 +815,30 @@ class CommandHandlerTest {
                     FakeSender writeDenied = new FakeSender("Writer", false, true);
                     handler.execute(writeDenied, "sp", adminCmd);
                     assertFalse(writeDenied.messages.isEmpty(), "expected denial for " + String.join(" ", adminCmd));
-                    assertTrue(writeDenied.messages.getFirst().contains("requires stonyperms.admin"),
+                    assertTrue(writeDenied.messages.getFirst().contains("requires stonyperms."),
                             String.join(" ", adminCmd) + " -> " + writeDenied.messages);
                 }
+
+                // Fine-grained Gate read nodes authorize read-only helpers without write/admin.
+                FakeSender infoOnly = new FakeSender("Helper", false, false, "stonyperms.info");
+                handler.execute(infoOnly, "sp", new String[]{"info"});
+                assertFalse(infoOnly.messages.getFirst().contains("do not have permission"), infoOnly.messages.toString());
+                FakeSender checkOnly = new FakeSender("Checker", false, false, "stonyperms.check");
+                handler.execute(checkOnly, "sp", new String[]{"check", "Steve", "x.y"});
+                assertTrue(checkOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertFalse(checkOnly.messages.getFirst().contains("do not have permission"), checkOnly.messages.toString());
+                FakeSender infoOnlyCheck = new FakeSender("Helper2", false, false, "stonyperms.info");
+                handler.execute(infoOnlyCheck, "sp", new String[]{"check", "Steve", "x.y"});
+                assertTrue(infoOnlyCheck.messages.getFirst().contains("requires stonyperms.check"),
+                        infoOnlyCheck.messages.toString());
+                FakeSender groupReader = new FakeSender("Reader", false, false, "stonyperms.group");
+                handler.execute(groupReader, "sp", new String[]{"listgroups"});
+                assertTrue(groupReader.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertFalse(groupReader.messages.getFirst().contains("do not have permission"), groupReader.messages.toString());
+                FakeSender syncOnly = new FakeSender("Syncer", false, false, "stonyperms.sync");
+                handler.execute(syncOnly, "sp", new String[]{"sync"});
+                assertTrue(syncOnly.awaitMessages(1, 5, TimeUnit.SECONDS));
+                assertTrue(syncOnly.messages.getFirst().contains("standalone storage"), syncOnly.messages.toString());
 
                 // Standalone lookup errors strip [code] (HTTP 404) bridge jargon
                 FakeSender adminLookup = new FakeSender("Admin", true, true);

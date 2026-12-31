@@ -1231,6 +1231,14 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         }
 
         @Override
+        public boolean hasPermission(Object sender, String node) {
+            return sender instanceof CommandSender cs
+                    && (cs.hasPermission(node)
+                    || cs.hasPermission("stonyperms.admin")
+                    || cs.hasPermission("stonyperms.*"));
+        }
+
+        @Override
         public String actorName(Object sender) {
             if (sender instanceof Player player) {
                 return player.getName();

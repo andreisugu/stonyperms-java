@@ -80,7 +80,7 @@ public final class CommandHandler {
     public boolean execute(Object sender, String label, String[] rawArgs) {
         List<String> args = normalizeQuotedArgs(rawArgs);
         if (args.isEmpty()) {
-            if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
+            if (!hasAnyNode(sender, "stonyperms.use", "stonyperms.write")) {
                 sendErr(sender, "You do not have permission to use /" + label + ".");
                 return true;
             }
@@ -91,37 +91,36 @@ public final class CommandHandler {
         String root = args.getFirst().toLowerCase(Locale.ROOT);
         switch (root) {
             case "help", "?" -> {
-                if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
-                    sendErr(sender, "You do not have permission to use /" + label + ".");
-                } else {
-                    sendHelp(sender, label, args);
+                if (!requireNode(sender, "stonyperms.use", "stonyperms.write")) {
+                    return true;
                 }
+                sendHelp(sender, label, args);
                 return true;
             }
             case "status", "info" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.info", "stonyperms.write")) return true;
                 for (String line : platform.statusSummary().split("\n")) {
                     sendFmt(sender, line);
                 }
                 return true;
             }
             case "health" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.info", "stonyperms.write")) return true;
                 handleHealth(sender);
                 return true;
             }
             case "refresh" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.info", "stonyperms.write")) return true;
                 handleRefresh(sender, args);
                 return true;
             }
             case "check" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.check", "stonyperms.write")) return true;
                 handleCheck(sender, label, args);
                 return true;
             }
             case "search" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.search", "stonyperms.write")) return true;
                 handleSearch(sender, label, args);
                 return true;
             }
@@ -130,7 +129,7 @@ public final class CommandHandler {
                 return true;
             }
             case "sync", "networksync" -> {
-                if (!requireAdminWrite(sender)) return true;
+                if (!requireNode(sender, "stonyperms.sync")) return true;
                 handleSync(sender);
                 return true;
             }
@@ -150,7 +149,7 @@ public final class CommandHandler {
                 return true;
             }
             case "listgroups", "groups" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.listgroups", "stonyperms.group", "stonyperms.write")) return true;
                 handleListGroups(sender, label);
                 return true;
             }
@@ -165,7 +164,7 @@ public final class CommandHandler {
                 return true;
             }
             case "listtracks", "tracks" -> {
-                if (!requireRead(sender)) return true;
+                if (!requireNode(sender, "stonyperms.listtracks", "stonyperms.track", "stonyperms.write")) return true;
                 handleListTracks(sender, label);
                 return true;
             }
@@ -182,7 +181,7 @@ public final class CommandHandler {
                 return true;
             }
             case "log", "logs", "history" -> {
-                if (!requireAdminLog(sender)) return true;
+                if (!requireNode(sender, "stonyperms.log")) return true;
                 handleLog(sender, label, args);
                 return true;
             }
@@ -197,27 +196,27 @@ public final class CommandHandler {
                 return true;
             }
             case "tree" -> {
-                if (!requireDiagnostic(sender)) return true;
+                if (!requireNode(sender, "stonyperms.tree", "stonyperms.write")) return true;
                 handleTree(sender, label, args);
                 return true;
             }
             case "verbose", "v" -> {
-                if (!requireDiagnostic(sender)) return true;
+                if (!requireNode(sender, "stonyperms.verbose", "stonyperms.write")) return true;
                 handleVerbose(sender, label, args);
                 return true;
             }
             case "export" -> {
-                if (!requireAdmin(sender)) return true;
+                if (!requireNode(sender, "stonyperms.export")) return true;
                 handleExport(sender, label, args);
                 return true;
             }
             case "import" -> {
-                if (!requireAdminWrite(sender)) return true;
+                if (!requireWriteNode(sender, "stonyperms.import")) return true;
                 handleImport(sender, label, args);
                 return true;
             }
             default -> {
-                if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
+                if (!hasAnyNode(sender, "stonyperms.use", "stonyperms.write")) {
                     sendErr(sender, "You do not have permission to use /" + label + ".");
                 } else {
                     sendHelp(sender, label, List.of());
@@ -292,7 +291,11 @@ public final class CommandHandler {
 
     private void handleReload(Object sender, List<String> args) {
         if (args.size() >= 2 && args.get(1).equalsIgnoreCase("remote")) {
-            if (!requireAdminWrite(sender)) return;
+            if (!requireNode(sender, "stonyperms.sync")) return;
+            if (!api.isWriteEnabled()) {
+                sendErr(sender, writeDisabledMessage());
+                return;
+            }
             String actor = platform.actorName(sender);
             api.triggerRemoteReload(actor, null).whenComplete((result, error) -> {
                 if (error != null) {
@@ -303,7 +306,7 @@ public final class CommandHandler {
             });
             return;
         }
-        if (!requireAdmin(sender)) return;
+        if (!requireNode(sender, "stonyperms.sync")) return;
         if (platform.reload()) {
             platform.requestRefreshAll();
             sendOk(sender, "StonyPerms Java reloaded");
@@ -616,7 +619,7 @@ public final class CommandHandler {
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
 
         if (action.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.user", "stonyperms.write")) return;
             api.fetchUserRecord(target).whenComplete((user, error) -> {
                 if (error != null) {
                     sendErr(sender, "User lookup failed: " + formatError(error));
@@ -641,7 +644,7 @@ public final class CommandHandler {
                 return;
             }
             case "showtracks" -> {
-                if (!requireRead(sender)) return;
+                if (!requireNode(sender, "stonyperms.user", "stonyperms.write")) return;
                 handleUserShowTracks(sender, target);
                 return;
             }
@@ -726,7 +729,7 @@ public final class CommandHandler {
         }
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.group", "stonyperms.write")) return;
             handleListGroups(sender, label);
             return;
         }
@@ -734,7 +737,7 @@ public final class CommandHandler {
         String group = first;
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
         if (action.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.group", "stonyperms.write")) return;
             api.fetchGroup(group).whenComplete((g, error) -> {
                 if (error != null) {
                     sendErr(sender, "Group lookup failed: " + formatError(error));
@@ -745,7 +748,7 @@ public final class CommandHandler {
             return;
         }
         if (action.equals("members") || action.equals("listmembers")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.group", "stonyperms.write")) return;
             api.fetchGroupMembers(group).whenComplete((members, error) -> {
                 if (error != null) {
                     sendErr(sender, "Group members lookup failed: " + formatError(error));
@@ -766,7 +769,7 @@ public final class CommandHandler {
             return;
         }
         if (action.equals("showtracks")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.group", "stonyperms.write")) return;
             handleGroupShowTracks(sender, group);
             return;
         }
@@ -865,7 +868,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             int page = args.size() >= 5 ? parsePositiveInt(args.get(4), 1) : 1;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
@@ -890,7 +893,7 @@ public final class CommandHandler {
         }
 
         if (sub.equals("check")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             if (args.size() < 5) {
                 sendErr(sender, "Usage: /" + label + " " + kind + target + " permission check <permission>");
                 return;
@@ -1046,7 +1049,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
                     if (err != null) {
@@ -1187,7 +1190,7 @@ public final class CommandHandler {
         }
         String sub = args.get(3).toLowerCase(Locale.ROOT);
         if (sub.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, isUser ? "stonyperms.user" : "stonyperms.group", "stonyperms.write")) return;
             if (isUser) {
                 api.fetchUserRecord(target).whenComplete((user, err) -> {
                     if (err != null) {
@@ -1435,7 +1438,7 @@ public final class CommandHandler {
         }
         String first = args.get(1);
         if (first.equalsIgnoreCase("list")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.track", "stonyperms.write")) return;
             handleListTracks(sender, label);
             return;
         }
@@ -1443,7 +1446,7 @@ public final class CommandHandler {
         String track = first;
         String action = args.size() >= 3 ? args.get(2).toLowerCase(Locale.ROOT) : "info";
         if (action.equals("info")) {
-            if (!requireRead(sender)) return;
+            if (!requireNode(sender, "stonyperms.track", "stonyperms.write")) return;
             api.fetchTrack(track).whenComplete((t, error) -> {
                 if (error != null) {
                     sendErr(sender, "Track lookup failed: " + formatError(error));
@@ -2729,31 +2732,37 @@ public final class CommandHandler {
         return rem > 0 ? " (expires in " + DurationParser.formatDuration(rem) + ")" : " (expired)";
     }
 
-    private boolean requireRead(Object sender) {
-        if (platform.hasAdminPermission(sender) || platform.hasWritePermission(sender)) {
-            return true;
-        }
-        sendErr(sender, "You do not have permission (requires stonyperms.write or stonyperms.admin).");
-        return false;
-    }
-
-    private boolean requireAdmin(Object sender) {
+    /** True when sender holds admin or any of the listed permission nodes. */
+    private boolean hasAnyNode(Object sender, String... nodes) {
         if (platform.hasAdminPermission(sender)) {
             return true;
         }
-        sendErr(sender, "You do not have permission (requires stonyperms.admin).");
+        for (String node : nodes) {
+            if ("stonyperms.write".equals(node)) {
+                if (platform.hasWritePermission(sender)) {
+                    return true;
+                }
+            } else if (platform.hasPermission(sender, node)) {
+                return true;
+            }
+        }
         return false;
     }
 
-    private boolean requireAdminWrite(Object sender) {
-        return requireAdmin(sender) && requireWrite(sender);
+    private boolean requireNode(Object sender, String... nodes) {
+        if (hasAnyNode(sender, nodes)) {
+            return true;
+        }
+        sendErr(sender, "You do not have permission (requires " + String.join(" or ", nodes) + ").");
+        return false;
     }
 
-    private boolean requireAdminLog(Object sender) {
-        if (!requireAdmin(sender)) {
+    /** Permission-node check for mutating commands: node/admin must pass and write tier must be enabled. */
+    private boolean requireWriteNode(Object sender, String... nodes) {
+        if (!requireNode(sender, nodes)) {
             return false;
         }
-        if (!api.isStandalone() && !api.isWriteEnabled()) {
+        if (!api.isWriteEnabled()) {
             sendErr(sender, writeDisabledMessage());
             return false;
         }
@@ -2766,18 +2775,6 @@ public final class CommandHandler {
             return false;
         }
         if (!api.isWriteEnabled()) {
-            sendErr(sender, writeDisabledMessage());
-            return false;
-        }
-        return true;
-    }
-
-    private boolean requireDiagnostic(Object sender) {
-        if (!platform.hasAdminPermission(sender) && !platform.hasWritePermission(sender)) {
-            sendErr(sender, "You do not have permission (requires stonyperms.admin or stonyperms.write).");
-            return false;
-        }
-        if (!api.isStandalone() && !api.isWriteEnabled()) {
             sendErr(sender, writeDisabledMessage());
             return false;
         }

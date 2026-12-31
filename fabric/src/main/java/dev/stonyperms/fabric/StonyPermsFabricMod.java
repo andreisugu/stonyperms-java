@@ -652,6 +652,19 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 || Permissions.check(source, "stonyperms.*", false);
     }
 
+    private static boolean hasNodePermission(CommandSourceStack source, String node) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            return true;
+        }
+        if (source.getServer().getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        return Permissions.check(source, node, false)
+                || Permissions.check(source, "stonyperms.admin", false)
+                || Permissions.check(source, "stonyperms.*", false);
+    }
+
     private static boolean reload(MinecraftServer server) {
         FabricRuntime old = runtime;
         try {
@@ -855,6 +868,23 @@ public final class StonyPermsFabricMod implements ModInitializer {
                 if (ctx.entity() instanceof ServerPlayer player) {
                     return server.getPlayerList().isOp(new NameAndId(player.getGameProfile()))
                             || Permissions.check(player, "stonyperms.write", false)
+                            || Permissions.check(player, "stonyperms.admin", false)
+                            || Permissions.check(player, "stonyperms.*", false);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean hasPermission(Object sender, String node) {
+            if (sender instanceof CommandSourceStack stack) {
+                return StonyPermsFabricMod.hasNodePermission(stack, node);
+            }
+            if (sender instanceof SuggestionContext ctx) {
+                if (ctx.entity() instanceof ServerPlayer player) {
+                    return server.getPlayerList().isOp(new NameAndId(player.getGameProfile()))
+                            || Permissions.check(player, node, false)
                             || Permissions.check(player, "stonyperms.admin", false)
                             || Permissions.check(player, "stonyperms.*", false);
                 }

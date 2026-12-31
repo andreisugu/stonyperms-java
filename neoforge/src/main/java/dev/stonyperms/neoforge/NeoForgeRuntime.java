@@ -86,8 +86,8 @@ public final class NeoForgeRuntime implements AutoCloseable {
             this.localBackend = null;
             this.backend = new StonyPermsClient(
                     config.apiUrl(),
-                    config.token(),
-                    config.writeToken(),
+                    config.readTokens(),
+                    config.writeTokens(),
                     Duration.ofMillis(config.connectTimeoutMs()),
                     Duration.ofMillis(config.requestTimeoutMs()),
                     dataDir);

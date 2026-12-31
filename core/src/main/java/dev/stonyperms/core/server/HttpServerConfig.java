@@ -252,6 +252,30 @@ public record HttpServerConfig(
     }
 
     /**
+     * Parses a token file or inline value into its rotation list: every
+     * non-blank, non-comment line in order, de-duplicated and capped at
+     * {@code MAX_TOKENS_PER_TIER} like the hub-side {@code LoadTokens}.
+     * Supports Gate-compatible multi-line rotation files with {@code #} comments.
+     */
+    public static List<String> parseTokenLines(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<String> split = new ArrayList<>();
+        splitTokenLines(raw, split);
+        List<String> out = new ArrayList<>();
+        for (String token : split) {
+            if (!out.contains(token)) {
+                out.add(token);
+            }
+            if (out.size() >= MAX_TOKENS_PER_TIER) {
+                break;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
      * Extracts the first non-blank, non-comment token line from a token file or inline value.
      * Supports Gate-compatible multi-line rotation files with {@code #} comments.
      */

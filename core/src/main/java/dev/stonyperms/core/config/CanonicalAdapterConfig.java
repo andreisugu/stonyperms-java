@@ -17,6 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -70,7 +72,36 @@ public final class CanonicalAdapterConfig {
             boolean debug,
             int connectTimeoutMs,
             int requestTimeoutMs,
-            StandaloneConfig standalone) {
+            StandaloneConfig standalone,
+            List<String> readTokens,
+            List<String> writeTokens) {
+
+        public Loaded {
+            readTokens = normalizeTokenList(readTokens, token);
+            writeTokens = normalizeTokenList(writeTokens, writeToken);
+            token = readTokens.isEmpty() ? "" : readTokens.getFirst();
+            writeToken = writeTokens.isEmpty() ? "" : writeTokens.getFirst();
+        }
+
+        /** Trims/blanks/dedupes a rotation list, falling back to the primary token. */
+        private static List<String> normalizeTokenList(List<String> tokens, String primary) {
+            List<String> out = new ArrayList<>();
+            if (tokens != null) {
+                for (String raw : tokens) {
+                    if (raw == null) {
+                        continue;
+                    }
+                    String token = raw.trim();
+                    if (!token.isEmpty() && !out.contains(token)) {
+                        out.add(token);
+                    }
+                }
+            }
+            if (out.isEmpty() && primary != null && !primary.isBlank()) {
+                out.add(primary.trim());
+            }
+            return List.copyOf(out);
+        }
     }
 
     public static String defaultTemplate(String platformTitle) {
@@ -155,6 +186,7 @@ public final class CanonicalAdapterConfig {
                 # Hub API URL (Gate or Velocity). Prefer loopback or a private network + HTTPS.
                 url = "http://127.0.0.1:8737"
                 # Read token resolution order: STONYPERMS_TOKEN env var, bridge.token_file, bridge.token.
+                # Token files may list up to 4 rotation tokens (one per line); the client retries the next on 401.
                 token = ""
                 token_file = "token"
                 # Write-tier mutations (fail-closed by default in bridge mode; requires a distinct write token).
@@ -426,6 +458,8 @@ public final class CanonicalAdapterConfig {
         URI apiUrl = null;
         String token = "";
         String writeToken = "";
+        List<String> readTokens = List.of();
+        List<String> writeTokens = List.of();
         boolean writeEnabled;
         boolean sseEnabled;
         StandaloneConfig standaloneCfg = null;
@@ -527,11 +561,14 @@ public final class CanonicalAdapterConfig {
             String tokenFile = bridge.has("token_file")
                     ? bridge.string("token_file", "")
                     : legacyApi.string("token_file", "");
-            token = resolveToken(inlineToken, tokenFile, configDir, envToken);
-            if (token.isEmpty()) {
+            readTokens = resolveTokens(inlineToken, tokenFile, configDir, envToken);
+            if (readTokens.isEmpty()) {
                 throw new ParseException("no API token: set STONYPERMS_TOKEN, bridge.token, or bridge.token_file");
             }
-            validateTokenFormat(token, "API token");
+            token = readTokens.getFirst();
+            for (String readToken : readTokens) {
+                validateTokenFormat(readToken, "API token");
+            }
 
             writeEnabled = bridge.has("write_enabled")
                     ? bridge.bool("write_enabled", false)
@@ -543,14 +580,18 @@ public final class CanonicalAdapterConfig {
                 String writeFile = bridge.has("write_token_file")
                         ? bridge.string("write_token_file", "")
                         : legacyApi.string("write_token_file", "");
-                writeToken = resolveToken(inlineWrite, writeFile, configDir, envWriteToken);
-                if (writeToken.isEmpty()) {
+                writeTokens = resolveTokens(inlineWrite, writeFile, configDir, envWriteToken);
+                if (writeTokens.isEmpty()) {
                     throw new ParseException(
                             "bridge.write_enabled is true but no write token was found: "
                                     + "set STONYPERMS_WRITE_TOKEN, bridge.write_token, or bridge.write_token_file");
                 }
-                validateTokenFormat(writeToken, "API write token");
-                if (HttpServerConfig.constantTimeEquals(token, writeToken)) {
+                writeToken = writeTokens.getFirst();
+                for (String writeTok : writeTokens) {
+                    validateTokenFormat(writeTok, "API write token");
+                }
+                boolean overlap = writeTokens.stream().anyMatch(readTokens::contains);
+                if (overlap || HttpServerConfig.constantTimeEquals(token, writeToken)) {
                     throw new ParseException("API read and write tokens must be distinct");
                 }
             }
@@ -611,13 +652,15 @@ public final class CanonicalAdapterConfig {
                 root.bool("debug", false),
                 connectTimeout,
                 requestTimeout,
-                standaloneCfg);
+                standaloneCfg,
+                readTokens,
+                writeTokens);
     }
 
-    private static String resolveToken(String inline, String tokenFile, Path configDir, String envToken)
+    private static List<String> resolveTokens(String inline, String tokenFile, Path configDir, String envToken)
             throws ParseException {
         if (envToken != null && !envToken.isBlank()) {
-            return HttpServerConfig.parseFirstTokenLine(envToken);
+            return HttpServerConfig.parseTokenLines(envToken);
         }
         if (tokenFile != null && !tokenFile.isBlank()) {
             Path path = resolvePath(configDir, tokenFile.trim(), "token_file");
@@ -625,15 +668,15 @@ public final class CanonicalAdapterConfig {
                 throw new ParseException("token file not found or unreadable: " + path);
             }
             try {
-                return HttpServerConfig.parseFirstTokenLine(Files.readString(path, StandardCharsets.UTF_8));
+                return HttpServerConfig.parseTokenLines(Files.readString(path, StandardCharsets.UTF_8));
             } catch (IOException error) {
                 throw new ParseException("cannot read token file: " + path, error);
             }
         }
         if (inline != null && !inline.isBlank()) {
-            return inline.trim();
+            return List.of(inline.trim());
         }
-        return "";
+        return List.of();
     }
 
     private static Path resolvePath(Path baseDir, String raw, String field) throws ParseException {

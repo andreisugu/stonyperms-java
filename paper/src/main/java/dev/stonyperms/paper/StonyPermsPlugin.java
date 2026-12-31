@@ -296,8 +296,8 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         } else {
             newBackend = new StonyPermsClient(
                     newConfig.apiUrl(),
-                    newConfig.token(),
-                    newConfig.writeToken(),
+                    newConfig.readTokens(),
+                    newConfig.writeTokens(),
                     connectTimeout,
                     requestTimeout,
                     getDataFolder().toPath().resolve("data"));

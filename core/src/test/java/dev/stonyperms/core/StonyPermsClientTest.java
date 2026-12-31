@@ -10,8 +10,10 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -102,6 +104,68 @@ class StonyPermsClientTest {
                     () -> bad.fetchSnapshot(id, Map.of(), null));
             assertEquals(401, error.status());
             assertFalse(error.getMessage().contains("wrong-token"));
+        }
+    }
+
+    @Test
+    void rotationRetriesNextTokenOn401() throws Exception {
+        UUID id = UUID.randomUUID();
+        AtomicInteger attempts = new AtomicInteger();
+        start(exchange -> {
+            attempts.incrementAndGet();
+            String auth = exchange.getRequestHeaders().getFirst("Authorization");
+            if (!"Bearer test-token-0123456789".equals(auth)) {
+                respond(exchange, 401, "{}");
+                return;
+            }
+            exchange.getResponseHeaders().add("ETag", "\"rev-3\"");
+            respond(exchange, 200, """
+                    {
+                      "schemaVersion": 1,
+                      "revision": 3,
+                      "generatedAt": "2026-11-20T00:00:00Z",
+                      "ttlSeconds": 30,
+                      "user": {
+                        "uuid": "%s",
+                        "username": "Steve",
+                        "primaryGroup": "vip",
+                        "synthetic": false,
+                        "meta": {},
+                        "prefix": "",
+                        "suffix": ""
+                      },
+                      "groups": [],
+                      "nodes": []
+                    }
+                    """.formatted(id));
+        });
+
+        try (StonyPermsClient client = new StonyPermsClient(
+                URI.create(baseUrl()),
+                List.of("stale-token-0123456789", "test-token-0123456789"),
+                List.of(),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(2),
+                null)) {
+            SnapshotSource.FetchResult result = client.fetchSnapshot(id, Map.of(), null);
+            assertFalse(result.notModified());
+            assertEquals(3, result.snapshot().revision());
+            assertEquals(2, attempts.get(), "expected one 401 retry");
+        }
+
+        // Exhausting every rotation token surfaces the final 401.
+        attempts.set(0);
+        try (StonyPermsClient bad = new StonyPermsClient(
+                URI.create(baseUrl()),
+                List.of("stale-token-0123456789", "stale-token-abcdefghij"),
+                List.of(),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(2),
+                null)) {
+            ApiException error = assertThrows(ApiException.class,
+                    () -> bad.fetchSnapshot(id, Map.of(), null));
+            assertEquals(401, error.status());
+            assertEquals(2, attempts.get(), "expected one attempt per rotation token");
         }
     }
 

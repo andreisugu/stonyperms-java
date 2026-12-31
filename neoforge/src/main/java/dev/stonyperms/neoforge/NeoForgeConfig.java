@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.nio.file.Path;
 
 public record NeoForgeConfig(
@@ -31,7 +33,35 @@ public record NeoForgeConfig(
         boolean debug,
         int connectTimeoutMs,
         int requestTimeoutMs,
-        StandaloneConfig standalone) {
+        StandaloneConfig standalone,
+        List<String> readTokens,
+        List<String> writeTokens) {
+    public NeoForgeConfig {
+        readTokens = normalizeTokenList(readTokens, token);
+        writeTokens = normalizeTokenList(writeTokens, writeToken);
+        token = readTokens.isEmpty() ? "" : readTokens.getFirst();
+        writeToken = writeTokens.isEmpty() ? "" : writeTokens.getFirst();
+    }
+
+    /** Trims/blanks/dedupes a rotation list, falling back to the primary token. */
+    private static List<String> normalizeTokenList(List<String> tokens, String primary) {
+        List<String> out = new ArrayList<>();
+        if (tokens != null) {
+            for (String raw : tokens) {
+                if (raw == null) {
+                    continue;
+                }
+                String token = raw.trim();
+                if (!token.isEmpty() && !out.contains(token)) {
+                    out.add(token);
+                }
+            }
+        }
+        if (out.isEmpty() && primary != null && !primary.isBlank()) {
+            out.add(primary.trim());
+        }
+        return List.copyOf(out);
+    }
 
     public enum Mode {
         BRIDGE,
@@ -89,7 +119,9 @@ public record NeoForgeConfig(
                     loaded.debug(),
                     loaded.connectTimeoutMs(),
                     loaded.requestTimeoutMs(),
-                    loaded.standalone());
+                    loaded.standalone(),
+                    loaded.readTokens(),
+                    loaded.writeTokens());
         } catch (CanonicalAdapterConfig.ParseException error) {
             throw new ConfigException(error.getMessage(), error);
         }

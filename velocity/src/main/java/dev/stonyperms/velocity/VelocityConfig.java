@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -53,7 +54,9 @@ public final class VelocityConfig {
 
     private final URI bridgeUrl;
     private final String bridgeToken;
+    private final List<String> bridgeReadTokens;
     private final String bridgeWriteToken;
+    private final List<String> bridgeWriteTokens;
     private final boolean bridgeWriteEnabled;
     private final int bridgeConnectTimeoutMs;
     private final int bridgeRequestTimeoutMs;
@@ -78,7 +81,9 @@ public final class VelocityConfig {
             HttpServerConfig httpServerConfig,
             URI bridgeUrl,
             String bridgeToken,
+            List<String> bridgeReadTokens,
             String bridgeWriteToken,
+            List<String> bridgeWriteTokens,
             boolean bridgeWriteEnabled,
             int bridgeConnectTimeoutMs,
             int bridgeRequestTimeoutMs,
@@ -100,8 +105,11 @@ public final class VelocityConfig {
         this.httpApiEnabled = httpApiEnabled;
         this.httpServerConfig = httpServerConfig;
         this.bridgeUrl = bridgeUrl;
-        this.bridgeToken = bridgeToken;
-        this.bridgeWriteToken = bridgeWriteToken;
+        this.bridgeReadTokens = normalizeTokenList(bridgeReadTokens, bridgeToken);
+        this.bridgeToken = this.bridgeReadTokens.isEmpty() ? "" : this.bridgeReadTokens.getFirst();
+        this.bridgeWriteTokens = normalizeTokenList(bridgeWriteTokens, bridgeWriteToken);
+        this.bridgeWriteToken =
+                this.bridgeWriteTokens.isEmpty() ? "" : this.bridgeWriteTokens.getFirst();
         this.bridgeWriteEnabled = bridgeWriteEnabled;
         this.bridgeConnectTimeoutMs = bridgeConnectTimeoutMs;
         this.bridgeRequestTimeoutMs = bridgeRequestTimeoutMs;
@@ -254,7 +262,9 @@ public final class VelocityConfig {
                     httpCfg,
                     null,
                     "",
+                    List.of(),
                     "",
+                    List.of(),
                     true,
                     1500,
                     2500,
@@ -283,29 +293,37 @@ public final class VelocityConfig {
         Path bridgeTokenFile = br.contains("token_file")
                 ? resolveOptionalPath(dataDir, str(br, "token_file", ""))
                 : null;
-        String readToken = resolveBridgeToken(
+        List<String> readTokens = resolveBridgeTokens(
                 "STONYPERMS_TOKEN", str(br, "token", ""), bridgeTokenFile, "Bridge read token");
-        if (readToken.isEmpty()) {
+        if (readTokens.isEmpty()) {
             throw new ConfigException("Bridge mode requires a read token via STONYPERMS_TOKEN, bridge.token, or bridge.token_file");
         }
+        String readToken = readTokens.getFirst();
         if (readToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
             throw new ConfigException("Bridge read token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
         }
-        validateTokenFormat(readToken, "Bridge read token");
+        for (String token : readTokens) {
+            validateTokenFormat(token, "Bridge read token");
+        }
         boolean writeEnabled = bool(br, "write_enabled", false);
         String writeToken = "";
+        List<String> writeTokens = List.of();
         if (writeEnabled) {
-            writeToken = resolveBridgeToken("STONYPERMS_WRITE_TOKEN", str(br, "write_token", ""),
+            writeTokens = resolveBridgeTokens("STONYPERMS_WRITE_TOKEN", str(br, "write_token", ""),
                     resolveOptionalPath(dataDir, str(br, "write_token_file", "")), "Bridge write token");
-            if (writeToken.isEmpty()) {
+            if (writeTokens.isEmpty()) {
                 throw new ConfigException(
                         "bridge.write_enabled is true but no write token was found via STONYPERMS_WRITE_TOKEN, bridge.write_token, or bridge.write_token_file");
             }
+            writeToken = writeTokens.getFirst();
             if (writeToken.length() < HttpServerConfig.MIN_TOKEN_LENGTH) {
                 throw new ConfigException("Bridge write token must be at least " + HttpServerConfig.MIN_TOKEN_LENGTH + " characters");
             }
-            validateTokenFormat(writeToken, "Bridge write token");
-            if (HttpServerConfig.constantTimeEquals(readToken, writeToken)) {
+            for (String token : writeTokens) {
+                validateTokenFormat(token, "Bridge write token");
+            }
+            boolean overlap = writeTokens.stream().anyMatch(readTokens::contains);
+            if (overlap || HttpServerConfig.constantTimeEquals(readToken, writeToken)) {
                 throw new ConfigException("Bridge read and write tokens must be distinct");
             }
         }
@@ -332,7 +350,9 @@ public final class VelocityConfig {
                 null,
                 bridgeUri,
                 readToken,
+                readTokens,
                 writeToken,
+                writeTokens,
                 writeEnabled,
                 connectTimeoutMs,
                 requestTimeoutMs,
@@ -391,36 +411,59 @@ public final class VelocityConfig {
         }
     }
 
-    private static String resolveBridgeToken(
+    private static List<String> resolveBridgeTokens(
             String envVar, String inline, Path file, String label) throws ConfigException {
         String fromEnv = System.getenv(envVar);
         if (fromEnv != null && !fromEnv.isBlank()) {
-            String token = HttpServerConfig.parseFirstTokenLine(fromEnv);
-            if (!token.isEmpty()) {
+            List<String> tokens = HttpServerConfig.parseTokenLines(fromEnv);
+            for (String token : tokens) {
                 validateTokenFormat(token, label);
             }
-            return token;
+            return tokens;
         }
         if (file != null) {
             try {
                 List<String> loaded = HttpServerConfig.loadTokens(envVar, "", file);
-                String token = loaded.isEmpty() ? "" : loaded.getFirst();
-                if (!token.isEmpty()) {
+                List<String> tokens = normalizeTokenList(loaded, "");
+                for (String token : tokens) {
                     validateTokenFormat(token, label);
                 }
-                return token;
+                return tokens;
             } catch (IOException error) {
                 throw new ConfigException("Failed reading token file: " + error.getMessage(), error);
             }
         }
         if (inline != null && !inline.isBlank()) {
-            String token = HttpServerConfig.parseFirstTokenLine(inline);
-            if (!token.isEmpty()) {
+            List<String> tokens = HttpServerConfig.parseTokenLines(inline);
+            for (String token : tokens) {
                 validateTokenFormat(token, label);
             }
-            return token;
+            return tokens;
         }
-        return "";
+        return List.of();
+    }
+
+    /** Trims/blanks/dedupes a rotation list, capping at the hub's per-tier token limit. */
+    private static List<String> normalizeTokenList(List<String> tokens, String primary) {
+        List<String> out = new ArrayList<>();
+        if (tokens != null) {
+            for (String raw : tokens) {
+                if (raw == null) {
+                    continue;
+                }
+                String token = raw.trim();
+                if (!token.isEmpty() && !out.contains(token)) {
+                    out.add(token);
+                }
+                if (out.size() >= 4) {
+                    break;
+                }
+            }
+        }
+        if (out.isEmpty() && primary != null && !primary.isBlank()) {
+            out.add(primary.trim());
+        }
+        return List.copyOf(out);
     }
 
     private static Path resolvePath(Path baseDir, String raw) throws ConfigException {
@@ -583,8 +626,16 @@ public final class VelocityConfig {
         return bridgeToken;
     }
 
+    public List<String> bridgeReadTokens() {
+        return bridgeReadTokens;
+    }
+
     public String bridgeWriteToken() {
         return bridgeWriteToken;
+    }
+
+    public List<String> bridgeWriteTokens() {
+        return bridgeWriteTokens;
     }
 
     public boolean bridgeWriteEnabled() {

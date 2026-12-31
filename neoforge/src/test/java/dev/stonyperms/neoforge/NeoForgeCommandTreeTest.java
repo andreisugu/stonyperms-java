@@ -8,7 +8,10 @@ import net.minecraft.commands.arguments.SerializableArgument;
 import net.minecraft.commands.suggestions.CustomSuggestion;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
@@ -25,6 +28,20 @@ class NeoForgeCommandTreeTest {
             assertFalse(root.getChildren().isEmpty());
             validateSubtree(root);
         }
+    }
+
+    @Test
+    void literalRequirementsUseFineGrainedNodes() {
+        assertEquals(List.of("stonyperms.info", "stonyperms.write"),
+                StonyPermsNeoForgeMod.requiredNodesFor("info", false));
+        assertEquals(List.of("stonyperms.check", "stonyperms.write"),
+                StonyPermsNeoForgeMod.requiredNodesFor("check", false));
+        assertEquals(List.of("stonyperms.creategroup", "stonyperms.group", "stonyperms.write"),
+                StonyPermsNeoForgeMod.requiredNodesFor("creategroup", true));
+        assertEquals(List.of("stonyperms.sync"),
+                StonyPermsNeoForgeMod.requiredNodesFor("reload", false));
+        assertEquals(List.of("stonyperms.user", "stonyperms.write"),
+                StonyPermsNeoForgeMod.requiredNodesFor("user", false));
     }
 
     private static void validateSubtree(CommandNode<CommandSourceStack> node) {

@@ -389,17 +389,61 @@ public final class StonyPermsNeoForgeMod {
         event.getDispatcher().register(buildCommandTree("sp"));
     }
 
-    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ADMIN =
-            new NeoPermissionProviderCheck<>(StonyPermsNeoForgeMod::hasAdminPermission);
-    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_WRITE =
-            new NeoPermissionProviderCheck<>(StonyPermsNeoForgeMod::hasWritePermission);
-    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ADMIN_OR_WRITE =
-            new NeoPermissionProviderCheck<>(
-                    target -> hasAdminPermission(target) || hasWritePermission(target));
+    private static final NeoPermissionProviderCheck<CommandSourceStack> REQUIRE_ANY_COMMAND =
+            new NeoPermissionProviderCheck<>(StonyPermsNeoForgeMod::hasAnyCommandPermission);
+
+    static List<String> requiredNodesFor(String literal, boolean writeOnly) {
+        return CommandPlatform.requiredNodesFor(literal, writeOnly);
+    }
+
+    private static NeoPermissionProviderCheck<CommandSourceStack> requirementFor(
+            String literal, boolean writeOnly) {
+        List<String> nodes = requiredNodesFor(literal, writeOnly);
+        return new NeoPermissionProviderCheck<>(target -> hasAnyNodePermission(target, nodes));
+    }
+
+    private static boolean hasAnyCommandPermission(PermissionSetSupplier target) {
+        return hasAnyNodePermission(target, CommandPlatform.COMMAND_PERMISSION_NODES);
+    }
+
+    private static boolean hasAnyNodePermission(PermissionSetSupplier target, List<String> nodes) {
+        if (target == null) {
+            return false;
+        }
+        ServerPlayer player = target.player();
+        if (player == null) {
+            return true;
+        }
+        MinecraftServer srv = target instanceof CommandSourceStack stack ? stack.getServer() : currentServer();
+        if (srv != null && srv.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
+            return true;
+        }
+        NeoForgeRuntime current = runtime;
+        if (current != null) {
+            if (isGranted(current.resolve(player, "stonyperms.admin"))
+                    || isGranted(current.resolve(player, "stonyperms.*"))) {
+                return true;
+            }
+            for (String node : nodes) {
+                if (isGranted(current.resolve(player, node))) {
+                    return true;
+                }
+            }
+        }
+        try {
+            if (Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_ADMIN))) {
+                return true;
+            }
+            return nodes.contains("stonyperms.write")
+                    && Boolean.TRUE.equals(PermissionAPI.getPermission(player, PERM_WRITE));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
 
     static LiteralArgumentBuilder<CommandSourceStack> buildCommandTree(String cmdLabel) {
         return Commands.literal(cmdLabel)
-                .requires(REQUIRE_ADMIN_OR_WRITE)
+                .requires(REQUIRE_ANY_COMMAND)
                 .executes(context -> {
                     NeoForgeRuntime current = runtime;
                     if (current == null) {
@@ -411,14 +455,14 @@ public final class StonyPermsNeoForgeMod {
                     return 1;
                 })
                 .then(Commands.literal("status")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> dispatchShared(context, cmdLabel, "status", "")))
                 .then(Commands.literal("info")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> dispatchShared(context, cmdLabel, "info", "")))
                 .then(sharedSubtree(cmdLabel, "health", false))
                 .then(Commands.literal("refresh")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("info", false))
                         .executes(context -> {
                             NeoForgeRuntime current = runtime;
                             if (current == null) {
@@ -442,7 +486,7 @@ public final class StonyPermsNeoForgeMod {
                                     return 1;
                                 })))
                 .then(Commands.literal("check")
-                        .requires(REQUIRE_ADMIN_OR_WRITE)
+                        .requires(requirementFor("check", false))
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("permission", StringArgument.greedyString())
                                         .executes(context -> {
@@ -503,9 +547,7 @@ public final class StonyPermsNeoForgeMod {
     private static LiteralArgumentBuilder<CommandSourceStack> sharedSubtree(
             String cmdLabel, String literal, boolean writeOnly) {
         var builder = Commands.literal(literal);
-        if (writeOnly) {
-            builder.requires(REQUIRE_WRITE);
-        }
+        builder.requires(requirementFor(literal, writeOnly));
         return builder
                 .executes(context -> dispatchShared(context, cmdLabel, literal, ""))
                 .then(Commands.argument("args", StringArgument.greedyString())

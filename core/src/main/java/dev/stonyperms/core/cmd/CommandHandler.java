@@ -319,7 +319,9 @@ public final class CommandHandler {
                 ? platform.reload()
                 : platform.reloadData(platform.actorName(sender));
         if (reloaded) {
-            platform.requestRefreshAll();
+            if (reloadConfig) {
+                platform.requestRefreshAll();
+            }
             sendOk(sender, reloadConfig
                     ? "StonyPerms Java configuration and permission data reloaded"
                     : "StonyPerms Java permission data reloaded");
@@ -2202,7 +2204,8 @@ public final class CommandHandler {
             }
             if (idx == 2) {
                 List<String> subs = new ArrayList<>(List.of("info", "permission", "parent", "group", "meta", "showtracks"));
-                if (canUserWrite) subs.addAll(List.of("promote", "demote", "editor", "clear", "clone", "primarygroup"));
+                if (canUserWrite) subs.addAll(List.of("promote", "demote", "clear", "clone", "primarygroup"));
+                if (canUserWrite && canEditor) subs.add("editor");
                 return filter(subs, current);
             }
             if (idx == 3) {
@@ -2223,7 +2226,8 @@ public final class CommandHandler {
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>(List.of("info", "listmembers", "members", "showtracks", "permission", "parent", "meta"));
-                if (canGroupWrite) subs.addAll(List.of("create", "delete", "rename", "clone", "clear", "setweight", "setdisplayname", "prefix", "suffix", "editor"));
+                if (canGroupWrite) subs.addAll(List.of("create", "delete", "rename", "clone", "clear", "setweight", "setdisplayname", "prefix", "suffix"));
+                if (canGroupWrite && canEditor) subs.add("editor");
                 return filter(subs, current);
             }
             if (idx == 3) {
@@ -2244,7 +2248,8 @@ public final class CommandHandler {
             }
             if (idx == 2 && !args.get(1).equalsIgnoreCase("list")) {
                 List<String> subs = new ArrayList<>(List.of("info"));
-                if (canTrackWrite) subs.addAll(List.of("create", "delete", "rename", "set", "append", "insert", "remove", "clear", "clone", "editor"));
+                if (canTrackWrite) subs.addAll(List.of("create", "delete", "rename", "set", "append", "insert", "remove", "clear", "clone"));
+                if (canTrackWrite && canEditor) subs.add("editor");
                 return filter(subs, current);
             }
         }

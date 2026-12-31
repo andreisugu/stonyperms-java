@@ -9,9 +9,11 @@ import net.minecraft.commands.suggestions.CustomSuggestion;
 import net.minecraft.server.permissions.PermissionProviderCheck;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +33,20 @@ class FabricCommandTreeTest {
             assertFalse(root.getChildren().isEmpty());
             validateSubtree(root);
         }
+    }
+
+    @Test
+    void literalRequirementsUseFineGrainedNodes() {
+        assertEquals(List.of("stonyperms.info", "stonyperms.write"),
+                StonyPermsFabricMod.requiredNodesFor("info", false));
+        assertEquals(List.of("stonyperms.check", "stonyperms.write"),
+                StonyPermsFabricMod.requiredNodesFor("check", false));
+        assertEquals(List.of("stonyperms.creategroup", "stonyperms.group", "stonyperms.write"),
+                StonyPermsFabricMod.requiredNodesFor("creategroup", true));
+        assertEquals(List.of("stonyperms.sync"),
+                StonyPermsFabricMod.requiredNodesFor("reload", false));
+        assertEquals(List.of("stonyperms.user", "stonyperms.write"),
+                StonyPermsFabricMod.requiredNodesFor("user", false));
     }
 
     private static void validateSubtree(CommandNode<CommandSourceStack> node) {

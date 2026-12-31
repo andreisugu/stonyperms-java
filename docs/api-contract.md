@@ -10,7 +10,7 @@ The authoritative specification lives in [`stonyperms-gate/docs/http-api.md`](ht
 - **Two token tiers:**
   - **Read token** (`STONYPERMS_TOKEN`, `api.token`, or `api.token-file` / `tokenFile`): required on startup (`>= 16` chars). Used for SSE, player/group/user/track reads, and `/v1/check`.
   - **Write token** (`STONYPERMS_WRITE_TOKEN`, `api.write-token` / `writeToken`, or `api.write-token-file` / `writeTokenFile`): required only when `write.enabled = true` (`false` by default). Used exclusively for mutations, `GET /v1/logs`, and `POST /v1/reload`.
-- All bridge adapters (`Paper`, `Folia`, `Fabric`, `Quilt`, `NeoForge`, and `Velocity` bridge) parse token files line-by-line via `HttpServerConfig.parseFirstTokenLine`, skipping blank lines and `#` comments and using the first active token line (rejecting tokens < 16 chars, tokens with control/whitespace characters, or overlapping read/write tokens).
+- All bridge adapters (`Paper`, `Folia`, `Fabric`, `Quilt`, `NeoForge`, and `Velocity` bridge) parse token files via `HttpServerConfig.parseTokenLines`, skipping blank lines and `#` comments and keeping up to 4 de-duplicated rotation tokens per tier (rejecting tokens < 16 chars, tokens with control/whitespace characters, or overlapping read/write tokens). Requests try tokens in file order and retry with the next token after `401 Unauthorized`.
 
 ## Read & Event Endpoints Used
 

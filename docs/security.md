@@ -27,7 +27,7 @@ The only routes that do not require a bearer token are:
 - **Bridge resolution precedence:**
   - Read: `STONYPERMS_TOKEN` env var -> `bridge.token_file` (`bridge.token-file` on Paper) -> inline `bridge.token`.
   - Write (resolved only when `bridge.write_enabled` / `bridge.write-enabled` is `true`): `STONYPERMS_WRITE_TOKEN` env var -> `bridge.write_token_file` (`bridge.write-token-file` on Paper) -> inline `bridge.write_token`.
-- **Multi-line & secret-file handling:** All Java adapters (`PaperConfig`, `CanonicalAdapterConfig` for Fabric/Quilt and NeoForge, and `VelocityConfig`) parse bridge tokens with `HttpServerConfig.parseFirstTokenLine(...)`, which strips trailing newlines (Docker/systemd secrets), skips blank lines and `#` comment lines, and extracts the first token line from rotation files. Proxy hubs (`stonyperms-gate` and Velocity `[http_api]`) accept up to 4 newline-separated tokens per tier for zero-downtime rotation.
+- **Multi-line & secret-file handling:** All Java adapters (`PaperConfig`, `CanonicalAdapterConfig` for Fabric/Quilt and NeoForge, and `VelocityConfig`) parse bridge tokens with `HttpServerConfig.parseTokenLines(...)`, which strips trailing newlines (Docker/systemd secrets), skips blank lines and `#` comment lines, de-duplicates entries, and accepts up to 4 rotation tokens per tier. `StonyPermsClient` tries tokens in file order and retries with the next token after `401 Unauthorized`; the last token's response is surfaced when all are rejected. Proxy hubs (`stonyperms-gate` and Velocity `[http_api]`) use the same rotation limit.
 
 ## Network & Transport
 
@@ -37,9 +37,10 @@ The only routes that do not require a bearer token are:
 
 ## Backend Command & Platform Isolation
 
-- **Two command permission nodes** (both default `op`):
-  - `stonyperms.admin`: diagnostics (`status`, `refresh`, `check`), local `reload`, and read-only lookups (`user info`, `group list|info|members`, `track list|info`).
-  - `stonyperms.write`: cross-server mutations (`user`, `group`, `track`), `log`, and `reload remote`. Mutating `/stonyperms` commands also fail closed whenever `write.enabled: false`.
+- **Command permission nodes** (default `op`):
+  - `stonyperms.admin` and `stonyperms.*` satisfy every command node.
+  - `stonyperms.write` authorizes generic mutations and serves as a fallback for read commands.
+  - Fine-grained nodes (`stonyperms.info`, `check`, `search`, `sync`, `log`, `verbose`, `tree`, `export`, `import`, `user`, `group`, `track`, `listgroups`, `listtracks`, `editor`, `applyedits`, `bulkupdate`, and related shortcut nodes) authorize only their matching commands or subtrees. Mutating routes still fail closed whenever `write.enabled: false`.
 - **Fabric `applyToOps` (`true` default) & break-glass:**
   - When `applyToOps: false`, `FabricRuntime.isOpBypassed` defers `fabric-permissions-api` checks for server ops (`TriState.DEFAULT`) rather than enforcing StonyPerms grants/denials on ops.
   - Independently, Fabric `/stonyperms` retains console and `ops.json` (`playerList.isOp(...)`) break-glass access so admins can always inspect or reload a broken bridge.

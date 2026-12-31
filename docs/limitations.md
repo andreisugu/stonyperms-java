@@ -134,7 +134,7 @@ Wildcards are expanded against that declared universe:
 ## Reload and sync command semantics
 
 - **`reload`** reloads permission data only: local storage in standalone mode, or cached snapshots from the already-configured hub in bridge mode. It does not re-read platform configuration. `reload remote` asks the configured hub to reload its own storage.
-- **`reloadconfig`** re-reads local configuration, applies settings that are safe to change live, then reloads permission data. Structural changes (mode, storage, hub URL/credentials, scheduler intervals, and similar backend construction settings) are reported as requiring a restart rather than partially applied.
+- **`reloadconfig`** re-reads local configuration, then reloads permission data. Java adapters perform their full platform reload, so structural changes such as mode, storage, or hub URL can replace the active backend immediately. Pumpkin applies only settings that are safe to change live (chat/display, IPC allowlists, web URLs, and bridge failure/stale/OP policy); its structural changes are reported as requiring a restart rather than partially applied.
 - **`sync` / `networksync`** reload authoritative storage (the local store in standalone mode or the configured hub in bridge mode) and refresh connected backends; `networksync` also broadcasts the change where the host supports it.
 
 ## Mid-session command-tree refreshes (`0x11`)

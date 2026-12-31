@@ -15,7 +15,7 @@
 
 ## Migrating from LuckPerms
 
-Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` (`/stonyperms`) maintains full LuckPerms CLI command parity.
+Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` into StonyPerms' `exports/` folder, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` (`/stonyperms`) maintains broad LuckPerms-style CLI compatibility for migration and common administration.
 
 > **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **NeoForge 26.4.1+ / Java 25+**. Legacy Minecraft `1.8`–`1.21` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
@@ -38,7 +38,7 @@ Export from LuckPerms (`/lp export lp-migration`), copy `lp-migration.json.gz` i
 - **Chat & Tablist Formatting:** Built-in prefix/suffix scoreboard team sorting and chat formatting with synced nickname support (`meta.nickname` / `meta.nick`).
 - **Self-Contained `jarJar` Packaging:** Bundles `core`, RE2J, HikariCP, and SQLite/MariaDB/PostgreSQL drivers inside one server-only mod jar — vanilla clients connect without installing any mods. *(Note: upstream NeoForge does not wrap vanilla commands in `PermissionAPI`; only mods registering `PermissionNode`s are intercepted.)*
 - **Interactive `/sp` & `/stonyperms` CLI:** 4-page / 9-topic clickable help (`/sp help <topic>`), runnable error hints, inline clickable pagination & `bulkupdate` confirm buttons, and full Brigadier tab-completion across both standalone and bridge modes.
-- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge `PermissionNode`s for `/sp editor` and `/sp tree`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat buttons (Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes standalone; opt-out or self-hostable with automatic offline fallback), and posts `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
+- **StonyPermsWeb Integration & Mod Events:** Automatically collects all registered NeoForge `PermissionNode`s for `/sp editor` and `/sp tree`, opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable chat buttons (Live Save over a Gate/Velocity hub or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes standalone; opt-out or self-hostable with automatic relay-free fallback), and posts `NeoForgeEvents` on `NeoForge.EVENT_BUS`.
 
 ---
 
@@ -78,7 +78,8 @@ sse_enabled = true
 - **Open source & zero telemetry:** Licensed under Apache-2.0 with zero analytics, zero background update checks, zero obfuscation, and zero dynamic binary downloads.
 - **Explicit, admin-controlled network access only:**
   - Optional `bridge` mode connects solely to the server admin's own configured Gate or Velocity hub URL.
-  - In standalone mode, running `/sp editor`, `/sp tree`, or `/sp verbose paste` encrypts the session **locally** with AES-256-GCM (the 256-bit key stays strictly in the URL `#fragment`, never sent to any server; 1-hour expiry; deleted on apply) and uploads only ciphertext to the open-source relay `https://stonyperms-paste.192015145.xyz`. Set `[standalone] web_paste_url = ""` to opt out completely (offline `#data=sp1_` URLs) or point it at your own self-hosted relay.
+  - In standalone mode, running `/sp editor`, `/sp tree`, or `/sp verbose paste` encrypts the session **locally** with AES-256-GCM (the 256-bit key stays strictly in the URL `#fragment`, never sent to any server; 1-hour expiry; deleted on apply) and uploads only ciphertext to the open-source relay `https://stonyperms-paste.192015145.xyz`. Set `[standalone] web_paste_url = ""` to opt out completely (relay-free `#data=sp1_` URLs) or point it at your own self-hosted relay.
+  - **Uploaded payloads:** Standalone `/sp editor` can include up to 500 stored user records (usernames, UUIDs, primary groups, parents, permissions, metadata, prefixes/suffixes, expiries, and contexts), all groups/tracks, known permission nodes (up to 5,000), and observed context keys/values. `/sp tree` includes the filtered permission catalog and, when a player is selected, that player's username/UUID and per-node results. `/sp verbose paste` includes recorded subjects, queried permissions, results, sources, and captured call stacks. Nothing uploads until an administrator explicitly runs one of these commands. The public relay reports `ttlSeconds=3600` and in-memory storage at its [health endpoint](https://stonyperms-paste.192015145.xyz/v1/health); apply payloads are deleted on apply and expired session blobs are unavailable after TTL.
 
 ---
 

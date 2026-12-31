@@ -17,7 +17,7 @@
 
 ## Migrating from LuckPerms
 
-Export from LuckPerms (`/lp export lp-migration`), drop `lp-migration.json.gz` into `plugins/StonyPerms/exports/`, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains full LuckPerms CLI command parity.
+Export from LuckPerms (`/lp export lp-migration`), drop `lp-migration.json.gz` into `plugins/StonyPerms/exports/`, and run `/sp import luckperms lp-migration.json.gz --replace`. Groups, weights, prefixes/suffixes, contexts, regex `r=` nodes, temporary expiries, tracks, and users import natively, and `/sp` maintains broad LuckPerms-style CLI compatibility for migration and common administration.
 
 > **Supported Versions Policy:** StonyPerms targets the modern unobfuscated Minecraft era: **Paper / Folia 26.4.1+ / Java 25+**. Legacy Minecraft `1.8`–`1.21` backports are not supported today and are not a committed roadmap item; a low-priority Paper/Folia compatibility investigation is tracked internally. If you need older versions today, LuckPerms remains the right tool for that line.
 
@@ -39,8 +39,8 @@ Export from LuckPerms (`/lp export lp-migration`), drop `lp-migration.json.gz` i
 - **Vault & PlaceholderAPI Built In:** Zero-shade soft integrations for **Vault** (`Permission` and `Chat`) and **PlaceholderAPI** (`2.12.3` compatible, `%stonyperms_*%` placeholders).
 - **Chat & Tablist Formatting:** Built-in prefix/suffix chat and tablist formatting with network nickname support (`meta.nickname` / `meta.nick`).
 - **Interactive `/sp` & `/stonyperms` CLI:** 4-page / 9-topic clickable Adventure help (`/sp help <topic>`), runnable error hints, inline clickable pagination & `bulkupdate` confirm buttons, and full tab-completion across both standalone and bridge modes.
-- **StonyPermsWeb Editor Integration (Live Save & Zero-Knowledge E2E Paste):** Running `/sp editor`, `/sp tree`, or `/sp verbose paste` collects registered Bukkit plugin permissions and live world names automatically and opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure buttons — using Live Save through a Gate/Velocity hub, or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes (opt-out or self-hostable, automatic offline `#data=sp1_` fallback) in standalone mode.
-- **Resilient Failure Handling:** Configurable `fail-closed`, `use-stale-on-error`, `stale-grace-seconds`, and `apply-to-ops` policies so transient network glitches never lock out online players.
+- **StonyPermsWeb Editor Integration (Live Save & Zero-Knowledge E2E Paste):** Running `/sp editor`, `/sp tree`, or `/sp verbose paste` collects registered Bukkit plugin permissions and live world names automatically and opens [StonyPermsWeb](https://stonyperms.192015145.xyz/) with clickable Adventure buttons — using Live Save through a Gate/Velocity hub, or **SP1E zero-knowledge AES-256-GCM encrypted links** with short `p1_` apply codes (opt-out or self-hostable, automatic relay-free `#data=sp1_` fallback) in standalone mode.
+- **Resilient Failure Handling:** Configurable `fail-closed`, `use-stale-on-error`, `stale-grace-seconds`, and `apply-to-ops` policies for bounded stale serving during the grace window, predictable denial when no valid snapshot remains, and explicit control over operator application.
 - **Developer API:** Exposes `StonyPermsAPI` via Bukkit `ServicesManager` and fires `StonyPermsUserUpdateEvent`.
 
 ---
@@ -101,7 +101,8 @@ bridge:
 - **Open source & zero telemetry:** Licensed under Apache-2.0 with zero analytics, zero background update checks, zero obfuscation, and zero dynamic binary downloads.
 - **Explicit, admin-controlled network access only:**
   - Optional `bridge` mode connects solely to the server admin's own configured Gate or Velocity hub URL.
-  - In standalone mode, running `/sp editor`, `/sp tree`, or `/sp verbose paste` encrypts the session **locally** with AES-256-GCM (the 256-bit key stays strictly in the URL `#fragment`, never sent to any server; 1-hour expiry; deleted on apply) and uploads only ciphertext to the open-source relay `https://stonyperms-paste.192015145.xyz`. Set `standalone.web-paste-url: ""` to opt out completely (offline `#data=sp1_` URLs) or point it at your own self-hosted relay.
+  - In standalone mode, running `/sp editor`, `/sp tree`, or `/sp verbose paste` encrypts the session **locally** with AES-256-GCM (the 256-bit key stays strictly in the URL `#fragment`, never sent to any server; 1-hour expiry; deleted on apply) and uploads only ciphertext to the open-source relay `https://stonyperms-paste.192015145.xyz`. Set `standalone.web-paste-url: ""` to opt out completely (relay-free `#data=sp1_` URLs) or point it at your own self-hosted relay.
+  - **Uploaded payloads:** Standalone `/sp editor` can include up to 500 stored user records (usernames, UUIDs, primary groups, parents, permissions, metadata, prefixes/suffixes, expiries, and contexts), all groups/tracks, known permission nodes (up to 5,000), and observed context keys/values. `/sp tree` includes the filtered permission catalog and, when a player is selected, that player's username/UUID and per-node results. `/sp verbose paste` includes recorded subjects, queried permissions, results, sources, and captured call stacks. Nothing uploads until an administrator explicitly runs one of these commands. The public relay reports `ttlSeconds=3600` and in-memory storage at its [health endpoint](https://stonyperms-paste.192015145.xyz/v1/health); apply payloads are deleted on apply and expired session blobs are unavailable after TTL.
 
 ---
 

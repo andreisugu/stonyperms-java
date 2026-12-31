@@ -285,6 +285,7 @@ def main() -> int:
                     "relations": {
                         "projects": [
                             {"slug": "fabric-api", "type": "requiredDependency"},
+                            {"slug": "essential-permissions", "type": "optionalDependency"},
                         ]
                     },
                 },

@@ -3,6 +3,7 @@ package dev.stonyperms.core.local;
 import dev.stonyperms.core.ExportResult;
 import dev.stonyperms.core.GroupRecord;
 import dev.stonyperms.core.ImportResult;
+import dev.stonyperms.core.Node;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -66,6 +67,29 @@ class LuckPermsImporterTest {
               }
             }
             """;
+
+    @Test
+    void importsUppercaseRegexPrefixAndPreservesPatternCase() throws Exception {
+        String raw = """
+                {
+                  "groups": {
+                    "vip": {
+                      "nodes": [
+                        { "type": "regex_permission", "key": "R=kit\\\\D", "value": true }
+                      ]
+                    }
+                  }
+                }
+                """;
+        LuckPermsImporter.ExportBundle bundle = LuckPermsImporter.convert(raw.getBytes(StandardCharsets.UTF_8));
+        Node node = bundle.groups().getFirst().nodes().stream()
+                .filter(candidate -> candidate.key().startsWith("r="))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("r=kit\\D", node.key());
+        assertTrue(node.matchesPermission("kitA"));
+        assertFalse(node.matchesPermission("kit1"));
+    }
 
     @Test
     void detectsAndImportsGzippedLuckPermsExportIntoLocalManager(@TempDir Path tempDir) throws Exception {

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -123,6 +124,51 @@ class StonyPermsEventStreamTest {
             assertTrue(attempts.get() >= 2);
             assertEquals(21L, stream.lastRevision());
             assertEquals("gen-rotated", stream.lastGeneration());
+        }
+    }
+
+    @Test
+    void marksConnectedBeforeHandshakeListenersAndInvokesOnConnectAfterThem() throws Exception {
+        CountDownLatch handshake = new CountDownLatch(1);
+        CountDownLatch connectedCallback = new CountDownLatch(1);
+        AtomicBoolean connectedInListener = new AtomicBoolean(false);
+        List<String> order = new CopyOnWriteArrayList<>();
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/events", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                write(out, "event: connected\ndata: {\"revision\":22,\"generation\":\"gen-order\"}\n\n");
+                Thread.sleep(250);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsEventStream stream = new StonyPermsEventStream(
+                base,
+                "read-token-0123456789",
+                Duration.ofSeconds(1),
+                50L,
+                150L,
+                ignored -> {})) {
+            stream.setOnHandshake(ignored -> {
+                connectedInListener.set(stream.connected());
+                order.add("handshake");
+                handshake.countDown();
+            });
+            stream.setOnConnect(() -> {
+                order.add("connect");
+                connectedCallback.countDown();
+            });
+            stream.start();
+            assertTrue(handshake.await(5, TimeUnit.SECONDS), "SSE should deliver the connected handshake");
+            assertTrue(connectedCallback.await(5, TimeUnit.SECONDS), "SSE should invoke onConnect");
+            assertTrue(connectedInListener.get(), "connected() should be true when handshake listeners run");
+            assertEquals(List.of("handshake", "connect"), order);
         }
     }
 

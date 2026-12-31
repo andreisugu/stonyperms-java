@@ -377,7 +377,7 @@ public final class StonyPermsPlugin extends JavaPlugin implements Listener, TabC
         } else if (newConfig.sseEnabled()) {
             StonyPermsEventStream stream = new StonyPermsEventStream(
                     newConfig.apiUrl(),
-                    newConfig.token(),
+                    newConfig.readTokens(),
                     connectTimeout,
                     newConfig.sseReconnectMinMs(),
                     newConfig.sseReconnectMaxMs(),

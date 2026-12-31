@@ -218,7 +218,7 @@ public final class FabricRuntime implements AutoCloseable {
         if (!config.isStandalone() && config.sseEnabled()) {
             StonyPermsEventStream stream = new StonyPermsEventStream(
                     config.apiUrl(),
-                    config.token(),
+                    config.readTokens(),
                     Duration.ofMillis(config.connectTimeoutMs()),
                     config.sseReconnectMinMs(),
                     config.sseReconnectMaxMs(),

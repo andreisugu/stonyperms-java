@@ -80,6 +80,53 @@ class StonyPermsEventStreamTest {
     }
 
     @Test
+    void rotatesReadTokenAfter401BeforeStreaming() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        AtomicInteger unauthorized = new AtomicInteger();
+        CountDownLatch handshake = new CountDownLatch(1);
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/events", exchange -> {
+            attempts.incrementAndGet();
+            if (!"Bearer good-token-0123456789".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                unauthorized.incrementAndGet();
+                byte[] err = "{\"error\":\"unauthorized\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, err.length);
+                exchange.getResponseBody().write(err);
+                exchange.close();
+                return;
+            }
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                write(out, "event: connected\ndata: {\"revision\":21,\"generation\":\"gen-rotated\"}\n\n");
+                Thread.sleep(250);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+
+        URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (StonyPermsEventStream stream = new StonyPermsEventStream(
+                base,
+                List.of("bad-token-0123456789", "good-token-0123456789"),
+                Duration.ofSeconds(1),
+                50L,
+                150L,
+                ignored -> {})) {
+            stream.setOnHandshake(ignored -> handshake.countDown());
+            stream.start();
+            assertTrue(handshake.await(5, TimeUnit.SECONDS), "SSE should connect with the second token");
+            assertTrue(stream.connected());
+            assertEquals(1, unauthorized.get());
+            assertTrue(attempts.get() >= 2);
+            assertEquals(21L, stream.lastRevision());
+            assertEquals("gen-rotated", stream.lastGeneration());
+        }
+    }
+
+    @Test
     void closeStopsConnectingPromptlyOnFailure() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/events", exchange -> {

@@ -419,7 +419,7 @@ public final class StonyPermsVelocityPlugin {
         if (!newConfig.isStandalone() && newConfig.bridgeSseEnabled()) {
             StonyPermsEventStream stream = new StonyPermsEventStream(
                     newConfig.bridgeUrl(),
-                    newConfig.bridgeToken(),
+                    newConfig.bridgeReadTokens(),
                     Duration.ofMillis(newConfig.bridgeConnectTimeoutMs()),
                     newConfig.bridgeSseReconnectMinMs(),
                     newConfig.bridgeSseReconnectMaxMs(),

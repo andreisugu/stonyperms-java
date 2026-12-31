@@ -217,8 +217,6 @@ public final class StonyPermsEventStream implements AutoCloseable {
             boolean wasConnected = false;
             try {
                 wasConnected = streamOnce(() -> {
-                    connected.set(true);
-                    lastError = "";
                     try {
                         onConnect.run();
                     } catch (RuntimeException ignored) {
@@ -394,6 +392,8 @@ public final class StonyPermsEventStream implements AutoCloseable {
             if (handshake.revision() >= 0L) {
                 hubRevision = handshake.revision();
             }
+            connected.set(true);
+            lastError = "";
             for (Consumer<ConnectedHandshake> listener : handshakeListeners) {
                 try {
                     listener.accept(handshake);

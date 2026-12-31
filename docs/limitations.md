@@ -134,8 +134,8 @@ Wildcards are expanded against that declared universe:
 ## Mid-session command-tree refreshes (`0x11`)
 
 - **Paper / Folia, Fabric / Quilt, and NeoForge:** Automatically resend `ClientboundCommandsPacket` (`0x11`) mid-session via `player.updateCommands()` / `sendCommands(player)` when permissions change, so newly granted or revoked commands update in client tab-complete without reconnecting.
-- **Velocity and Gate:** Neither proxy API exposes a standalone `updateCommands()` call. When a player is connected to a bridged Paper, Fabric, or NeoForge backend with SSE enabled, even proxy-only permission changes bounce through the backend's `updateCommands()` push and re-inject proxy commands live. On backends without a StonyPerms SSE bridge (or on PumpkinMC), proxy command suggestions refresh on server switch or reconnect.
-- **PumpkinMC:** PumpkinMC's WIT v0.2 plugin API exposes no `send_commands`/`update_commands` method to WASM plugins. Execution permission checks update immediately, while connected clients refresh command suggestions on reconnect.
+- **Velocity and Gate:** Neither proxy API exposes a standalone `updateCommands()` call. When a player is connected to a bridged Paper, Fabric, or NeoForge backend with SSE enabled, even proxy-only permission changes bounce through the backend's `updateCommands()` push and re-inject proxy commands live. On backends without a StonyPerms SSE bridge, proxy command suggestions refresh on server switch or reconnect.
+- **PumpkinMC:** The WIT v0.2 plugin API exposes `reload-commands-for-everyone` on the host context (whole-server, no per-player variant); the adapter resends command trees after refreshes that store a new or changed snapshot, after a snapshot becomes usable again, and after failed refreshes. Execution permission checks update immediately, and root literals filtered from the spawn-time packet (evaluated before the delayed join refresh lands) reappear mid-session without reconnecting.
 
 ## Prefix, suffix, and metadata formatting
 
